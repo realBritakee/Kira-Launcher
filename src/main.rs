@@ -1001,3 +1001,74 @@ fn main() {
         std::process::exit(1);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    fn read(path: &Path) -> String {
+        std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    }
+
+    /// The command names inside `generate_handler![...]` of this file.
+    fn registered() -> Vec<String> {
+        let text = read(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("main.rs"));
+        let start = text.find("generate_handler![").expect("generate_handler! in main.rs") + "generate_handler![".len();
+        let end = start + text[start..].find(']').expect("end of generate_handler!");
+        text[start..end].split(',').map(|c| c.trim().to_owned()).filter(|c| !c.is_empty()).collect()
+    }
+
+    /// The method names of demo.js' `HANDLERS` object (`    name(` or `    async name(`).
+    fn demo_handlers() -> Vec<String> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        // Private repository: launcher\public\docs\demo; the public copy has public\ at its root.
+        let file = [root.join("public/docs/demo/demo.js"), root.join("docs/demo/demo.js")]
+            .into_iter()
+            .find(|p| p.is_file())
+            .expect("demo.js of the website demo");
+        let text = read(&file);
+        let start = text.find("const HANDLERS = {").expect("HANDLERS in demo.js");
+        let end = start + text[start..].find("\n  };").expect("end of HANDLERS");
+        text[start..end]
+            .lines()
+            .filter(|l| l.starts_with("    ") && !l.starts_with("     ") && l.trim_end().ends_with('{'))
+            .filter_map(|l| {
+                let name = l.trim().trim_start_matches("async ");
+                let name = &name[..name.find('(')?];
+                name.chars().all(|c| c.is_ascii_lowercase() || c == '_').then(|| name.to_owned())
+            })
+            .collect()
+    }
+
+    /// The command names app.js passes as text to `invoke`, `act` or `profAct`.
+    fn page_calls() -> Vec<String> {
+        let text = read(&Path::new(env!("CARGO_MANIFEST_DIR")).join("ui").join("app.js"));
+        let mut found = Vec::new();
+        for call in ["invoke('", "act('", "profAct('"] {
+            for (at, _) in text.match_indices(call) {
+                let rest = &text[at + call.len()..];
+                if let Some(end) = rest.find('\'') {
+                    found.push(rest[..end].to_owned());
+                }
+            }
+        }
+        found.sort();
+        found.dedup();
+        found
+    }
+
+    #[test]
+    fn demo_answers_every_command() {
+        let commands = registered();
+        assert!(commands.len() > 40, "{commands:?}");
+        let demo = demo_handlers();
+        let missing: Vec<_> = commands.iter().filter(|c| !demo.contains(c)).collect();
+        assert!(missing.is_empty(), "demo.js has no answer for {missing:?}");
+        let stale: Vec<_> = demo.iter().filter(|d| !commands.contains(d)).collect();
+        assert!(stale.is_empty(), "demo.js answers commands the launcher no longer has: {stale:?}");
+        let calls = page_calls();
+        assert!(calls.len() > 30, "{calls:?}");
+        let unknown: Vec<_> = calls.iter().filter(|c| !commands.contains(c)).collect();
+        assert!(unknown.is_empty(), "app.js calls commands the launcher does not register: {unknown:?}");
+    }
+}
