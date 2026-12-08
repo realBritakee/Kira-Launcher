@@ -27,12 +27,14 @@ install on the Runtimes page with "Install from file".
 
 ## Install
 
-1. Download `kira-<version>.zip` from the [releases](https://git.gtahub.st/realBritakee/Kira-Launcher/releases).
+1. Download `kira-<version>.zip` from the [releases](https://github.com/realBritakee/Kira-Launcher/releases)
+   (backup copy: [GTAHub](https://git.gtahub.st/realBritakee/Kira-Launcher/releases)).
 2. Unpack it anywhere and start `kira-launcher.exe`.
 3. Choose your game file under Settings > Game.
 
 Kira needs Windows 10 or 11 (64-bit) and Microsoft Edge WebView2 (part of Windows 11). It keeps its own data in
-`%LOCALAPPDATA%\kira`. The launcher updates itself from this repository's releases (Settings > Updates).
+`%LOCALAPPDATA%\kira`. The launcher updates itself from the GitHub releases (Settings > Updates) and checks each
+download's SHA-256.
 
 ## FAQ
 

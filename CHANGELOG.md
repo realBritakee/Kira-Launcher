@@ -2,6 +2,11 @@
 
 All notable changes to the Kira Launcher. Newest first.
 
+## 0.7.1 - updates from GitHub
+
+- The launcher reads its updates from github.com/realBritakee/Kira-Launcher and checks each download's SHA-256.
+  GTAHub keeps a backup copy of the source and the releases.
+
 ## 0.7.0 - first public source
 
 - Play page: start the game with the chosen runtime and save profile, with a wallpaper slideshow (release

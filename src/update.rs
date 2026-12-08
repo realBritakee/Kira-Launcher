@@ -1,8 +1,9 @@
 //! Full update from the public repository's releases (P1). One release is one
 //! version (tag `v<version>`) with one asset `kira-<version>.zip` holding
 //! kira-launcher.exe (`launcher/release.ps1` makes it). The list comes from
-//! GTAHub's API (Forgejo, Gitea's API) without a sign-in, read like the runtimes' lists (`github.rs`);
-//! the zip from its download link by curl. When the repository is gone (taken
+//! GitHub's API without a sign-in, read and kept like the runtimes' lists (`github.rs`);
+//! the zip from its download link by curl, checked against GitHub's sha256. GTAHub holds a backup
+//! copy of the repository and its releases; this copy does not read it. When the repository is gone (taken
 //! down, renamed) the check says so and this copy keeps working as it is.
 //! The installed copy lives in `%LOCALAPPDATA%\kira\app`; a running exe cannot
 //! be overwritten but can be renamed, so the old file becomes `.old` and is
@@ -16,11 +17,11 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-/// The public repository on GTAHub (a Forgejo server, Gitea's API).
-pub const REPO: &str = "git.gtahub.st/realBritakee/Kira-Launcher";
-const API: &str = "https://git.gtahub.st/api/v1/repos/realBritakee/Kira-Launcher/releases?limit=20";
+/// The public repository on GitHub.
+pub const REPO: &str = "github.com/realBritakee/Kira-Launcher";
+const API: &str = "https://api.github.com/repos/realBritakee/Kira-Launcher/releases?per_page=20";
 /// Release downloads must come from the repository itself.
-const DOWNLOADS: &str = "https://git.gtahub.st/realBritakee/Kira-Launcher/releases/download/";
+const DOWNLOADS: &str = "https://github.com/realBritakee/Kira-Launcher/releases/download/";
 /// The files of one release, in the zip and in the install folder (kira.exe left with P0/P1).
 pub const FILES: [&str; 1] = ["kira-launcher.exe"];
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -45,8 +46,8 @@ pub struct Release {
     pub url: String,
 }
 
-/// One release as Gitea's API gives it (`/api/v1/repos/<owner>/<name>/releases`; GitHub's has the
-/// same fields, plus an asset `digest` that Gitea lacks).
+/// One release as GitHub's API gives it (`/repos/<owner>/<name>/releases`; Gitea's has the same
+/// fields without the asset `digest`).
 #[derive(Deserialize)]
 struct Answer {
     tag_name: String,
@@ -95,7 +96,7 @@ fn release_of(answer: Answer) -> Option<Release> {
 /// The highest version in the release list `json` (test releases, drafts and releases
 /// without their zip are skipped).
 pub fn parse_releases(json: &str) -> Result<Release, String> {
-    let list: Vec<Answer> = serde_json::from_str(json).map_err(|e| format!("GTAHub's answer was not understood: {e}"))?;
+    let list: Vec<Answer> = serde_json::from_str(json).map_err(|e| format!("GitHub's answer was not understood: {e}"))?;
     let best = list.into_iter().filter_map(release_of).max_by_key(|r| version(&r.version));
     best.ok_or_else(|| "No release has been published yet.".into())
 }
@@ -116,7 +117,7 @@ fn missing_text(error: &str) -> String {
 }
 
 /// The newest release of the public repository, and the end of a used-up limit when the answer
-/// is the last kept list (GTAHub names none today). `ask`: the player's own check, never the kept copy.
+/// is the last kept list. `ask`: the player's own check, never the kept copy.
 pub fn newest(ask: bool) -> Result<(Release, Option<u64>), String> {
     let fetched = crate::github::releases(API, REPO, ask);
     let json = fetched.json.map_err(|e| missing_text(&e))?;
@@ -468,16 +469,18 @@ mod tests {
     }
 
     fn answer(tag: &str, draft: bool, pre: bool, zip: &str, digest: &str) -> String {
-        // Field names and shapes of Gitea's release list (its API documentation; GTAHub has no
-        // release yet to take a real sample from). `digest` only for GitHub-shaped lists.
-        let base = "https://git.gtahub.st/realBritakee/Kira-Launcher/releases/download";
+        // Field names and shapes of GitHub's real list for v0.7.0 (2026-12-08), shortened.
+        // `digest` "null" leaves the field out, as Gitea does.
+        let base = "https://github.com/realBritakee/Kira-Launcher/releases/download";
         let digest = if digest == "null" { String::new() } else { format!(r#","digest":{digest}"#) };
         format!(
-            r#"{{"id":1,"tag_name":"{tag}","target_commitish":"main","name":"Kira","body":"Notes.","url":"https://git.gtahub.st/api/v1/repos/realBritakee/Kira-Launcher/releases/1",
-            "html_url":"https://git.gtahub.st/realBritakee/Kira-Launcher/releases/tag/{tag}","draft":{draft},"prerelease":{pre},
-            "created_at":"2026-12-08T10:00:00Z","published_at":"2026-12-08T10:00:00Z","author":{{"id":2148,"login":"realBritakee"}},"assets":[
-            {{"id":10,"name":"notes.txt","size":3,"download_count":0,"created_at":"2026-12-08T10:00:00Z","uuid":"a","browser_download_url":"{base}/{tag}/notes.txt"}},
-            {{"id":11,"name":"{zip}","size":9000,"download_count":0,"created_at":"2026-12-08T10:00:00Z","uuid":"b","browser_download_url":"{base}/{tag}/{zip}"{digest}}}]}}"#
+            r#"{{"url":"https://api.github.com/repos/realBritakee/Kira-Launcher/releases/474223172","id":474223172,
+            "html_url":"https://github.com/realBritakee/Kira-Launcher/releases/tag/{tag}","author":{{"login":"realBritakee","id":127439938}},
+            "tag_name":"{tag}","target_commitish":"main","name":"Kira","draft":{draft},"immutable":false,"prerelease":{pre},
+            "created_at":"2026-12-08T18:53:42Z","updated_at":"2026-12-08T19:23:34Z","published_at":"2026-12-08T19:23:34Z","assets":[
+            {{"id":10,"name":"notes.txt","label":"","content_type":"text/plain","state":"uploaded","size":3,"download_count":0,"browser_download_url":"{base}/{tag}/notes.txt"}},
+            {{"id":851935808,"name":"{zip}","label":"","content_type":"application/x-zip-compressed","state":"uploaded","size":9000,"download_count":0,"browser_download_url":"{base}/{tag}/{zip}"{digest}}}],
+            "body":"Notes."}}"#
         )
     }
 
@@ -503,7 +506,7 @@ mod tests {
 
     #[test]
     fn a_missing_repository_is_said_plainly() {
-        let gone = missing_text("git.gtahub.st/realBritakee/Kira-Launcher did not answer (HTTP 404: Not Found).");
+        let gone = missing_text("github.com/realBritakee/Kira-Launcher did not answer (HTTP 404: Not Found).");
         assert!(gone.contains("taken down") && gone.ends_with("keeps working as it is."), "{gone}");
         let other = missing_text("github.com/x did not answer (Could not resolve host).");
         assert!(other.starts_with("github.com/x did not answer") && other.ends_with("keeps working as it is."));
