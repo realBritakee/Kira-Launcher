@@ -1,0 +1,263 @@
+//! What the launcher remembers and offers: the presets (`presets.json` beside
+//! kira-launcher.exe, written from the built-in copy the first time, so a new
+//! preset needs no code) and the player's choices (`%LOCALAPPDATA%\kira\launcher.json`:
+//! the game file and the last preset).
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+/// The presets the launcher was built with (`launcher/presets.json`).
+const BUILT_IN: &str = include_str!("../presets.json");
+/// The game file Kira suggests before the player picks one.
+const DEFAULT_GAME: &str = r"C:\Games\Grand Theft Auto VI\game\game_scarlett_master.exe";
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct Preset {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub hint: String,
+    pub args: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct PresetFile {
+    presets: Vec<Preset>,
+}
+
+/// The presets, their file, and why the file was not taken (then the built-in ones are used).
+pub struct Presets {
+    pub list: Vec<Preset>,
+    pub file: Option<PathBuf>,
+    pub problem: Option<String>,
+}
+
+fn parse(text: &str) -> Result<Vec<Preset>, String> {
+    let file: PresetFile = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    if file.presets.is_empty() {
+        return Err("it lists no presets".into());
+    }
+    if let Some(p) = file.presets.iter().find(|p| p.id.trim().is_empty() || p.name.trim().is_empty()) {
+        return Err(format!("a preset has no id or name ({:?})", p.name));
+    }
+    Ok(file.presets)
+}
+
+fn built_in() -> Vec<Preset> {
+    parse(BUILT_IN).expect("launcher/presets.json is valid (tested)")
+}
+
+/// The presets from `file`, writing the built-in ones there when it is missing.
+pub fn load_presets(file: Option<PathBuf>) -> Presets {
+    let Some(path) = file else {
+        return Presets { list: built_in(), file: None, problem: None };
+    };
+    if !path.is_file()
+        && let Err(e) = std::fs::write(&path, BUILT_IN)
+    {
+        let problem = format!("Could not write {}: {e}", path.display());
+        return Presets { list: built_in(), file: None, problem: Some(problem) };
+    }
+    match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| parse(&t)) {
+        Ok(list) => Presets { list, file: Some(path), problem: None },
+        Err(e) => {
+            let problem = format!("{} was not taken ({e}); the built-in presets are used.", path.display());
+            Presets { list: built_in(), file: Some(path), problem: Some(problem) }
+        }
+    }
+}
+
+/// `presets.json` beside the launcher.
+pub fn presets_file() -> Option<PathBuf> {
+    Some(std::env::current_exe().ok()?.parent()?.join("presets.json"))
+}
+
+#[derive(Debug, Default, Deserialize, Serialize, PartialEq)]
+pub struct Choices {
+    #[serde(default)]
+    pub game: Option<String>,
+    #[serde(default)]
+    pub preset: Option<String>,
+    /// A runtime id from `runtimes::SOURCES`; none (or the removed "kira" / "kira2") means CNF.
+    #[serde(default)]
+    pub runtime: Option<String>,
+    /// The console CNF starts the game as: "series-x" (the default) or "series-s".
+    #[serde(default)]
+    pub console: Option<String>,
+    /// The save profile both CNF builds start with (`profiles.rs`); none or a missing one means Default.
+    #[serde(default)]
+    pub profile: Option<String>,
+    /// The save library folder; none means `profiles::DEFAULT_LIBRARY`.
+    #[serde(default)]
+    pub library: Option<String>,
+    /// Per runtime id: its "Build" choice ("nvidia" or "amd"; missing means Auto, U1).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub builds: BTreeMap<String, String>,
+    /// Per runtime id: its "Test releases" switch; missing means off until the first check (U1).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub test_releases: BTreeMap<String, bool>,
+}
+
+/// The recommended CNF: AMD optimized on an AMD card, the original otherwise.
+pub fn default_runtime(maker: Option<crate::gpu::Maker>) -> &'static str {
+    if maker == Some(crate::gpu::Maker::Amd) { "cnf-amd" } else { "larp" }
+}
+
+/// The consoles CNF can start the game as (larp's `--console`).
+pub const CONSOLES: [&str; 2] = ["series-x", "series-s"];
+
+impl Choices {
+    /// The chosen runtime's id (also an added build's); an unknown one counts as the recommended CNF.
+    pub fn runtime(&self) -> &str {
+        match self.runtime.as_deref() {
+            Some(id) if crate::runtimes::source(id).is_some() || crate::added::known(id) => id,
+            _ => default_runtime(crate::gpu::maker()),
+        }
+    }
+
+    /// The chosen console; an unknown one counts as Series X.
+    pub fn console(&self) -> &'static str {
+        CONSOLES.into_iter().find(|c| self.console.as_deref() == Some(*c)).unwrap_or(CONSOLES[0])
+    }
+
+    /// The chosen save profile when it exists in `root`, else Default.
+    pub fn profile(&self, root: &Path) -> String {
+        let chosen = self.profile.as_deref().filter(|p| !p.is_empty() && !p.starts_with('.'));
+        match chosen {
+            Some(name) if root.join(name).is_dir() => name.to_owned(),
+            _ => crate::profiles::DEFAULT.to_owned(),
+        }
+    }
+
+    pub fn library(&self) -> PathBuf {
+        PathBuf::from(self.library.as_deref().unwrap_or(crate::profiles::DEFAULT_LIBRARY))
+    }
+
+    pub fn game(&self) -> PathBuf {
+        PathBuf::from(self.game.as_deref().unwrap_or(DEFAULT_GAME))
+    }
+
+    /// The chosen preset, else the first one.
+    pub fn preset<'a>(&self, presets: &'a [Preset]) -> Option<&'a Preset> {
+        let chosen = self.preset.as_deref();
+        presets.iter().find(|p| Some(p.id.as_str()) == chosen).or_else(|| presets.first())
+    }
+}
+
+/// `%LOCALAPPDATA%\kira`, Kira's own folder (darner-core `HOME_DIR`).
+pub fn kira_home() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()).map(|d| PathBuf::from(d).join("kira"))
+}
+
+fn choices_file() -> Option<PathBuf> {
+    Some(kira_home()?.join("launcher.json"))
+}
+
+pub fn load_choices() -> Choices {
+    choices_file().and_then(|f| read_choices(&f)).unwrap_or_default()
+}
+
+fn read_choices(file: &Path) -> Option<Choices> {
+    serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()
+}
+
+pub fn save_choices(choices: &Choices) -> Result<(), String> {
+    let file = choices_file().ok_or("LOCALAPPDATA is not set.")?;
+    write_choices(&file, choices)
+}
+
+fn write_choices(file: &Path, choices: &Choices) -> Result<(), String> {
+    let text = serde_json::to_string_pretty(choices).map_err(|e| e.to_string())?;
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
+    }
+    std::fs::write(file, text).map_err(|e| format!("Could not save {}: {e}", file.display()))
+}
+
+/// The title's saves (`data\<title>\saves`, darner-hle `Title::saves`), else the data folder.
+pub fn saves_dir() -> Option<PathBuf> {
+    let data = kira_home()?.join("data");
+    let titles = std::fs::read_dir(&data).ok()?.flatten().map(|e| e.path().join("saves"));
+    let saves = titles.filter(|p| p.is_dir()).collect::<Vec<_>>();
+    match saves.as_slice() {
+        [one] => Some(one.clone()),
+        _ => Some(data),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_built_in_presets_are_valid_and_unique() {
+        let list = built_in();
+        let mut ids: Vec<&str> = list.iter().map(|p| p.id.as_str()).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), list.len());
+        assert_eq!(list[0].id, "amd-quality");
+        for p in &list {
+            let guard = p.args.windows(2).any(|w| w == ["--set", "DARNER_AMD_LOSS_GUARD=off"]);
+            assert!(guard, "{} turns the loss guard off", p.id);
+        }
+    }
+
+    #[test]
+    fn a_broken_presets_file_falls_back_to_the_built_in_ones() {
+        let dir = std::env::temp_dir().join(format!("kira-launcher-presets-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("presets.json");
+        let first = load_presets(Some(file.clone()));
+        assert!(first.problem.is_none() && file.is_file(), "a missing file is written");
+        std::fs::write(&file, "{ \"presets\": [ ").unwrap();
+        let broken = load_presets(Some(file.clone()));
+        assert!(broken.problem.is_some());
+        assert_eq!(broken.list.len(), built_in().len());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn choices_survive_a_save_and_pick_a_known_preset() {
+        let dir = std::env::temp_dir().join(format!("kira-launcher-choices-{}", std::process::id()));
+        let file = dir.join("launcher.json");
+        let choices = Choices {
+            game: Some(r"D:\game.exe".into()),
+            preset: Some("amd-native".into()),
+            runtime: Some("cnf-amd".into()),
+            console: Some("series-s".into()),
+            profile: Some("Story".into()),
+            library: Some(r"D:\saves".into()),
+            builds: BTreeMap::from([("larp".into(), "nvidia".into())]),
+            test_releases: BTreeMap::from([("larp".into(), true), ("darner".into(), false)]),
+        };
+        write_choices(&file, &choices).unwrap();
+        assert_eq!(read_choices(&file), Some(choices));
+        assert_eq!(read_choices(&file).unwrap().runtime(), "cnf-amd");
+        assert_eq!(read_choices(&file).unwrap().console(), "series-s");
+        let list = built_in();
+        let unknown =
+            Choices { game: None, preset: Some("gone".into()), runtime: Some("gone".into()), console: Some("ps5".into()), ..Default::default() };
+        assert_eq!(unknown.preset(&list).map(|p| p.id.as_str()), Some("amd-quality"));
+        assert_eq!(unknown.game(), PathBuf::from(DEFAULT_GAME));
+        let recommended = default_runtime(crate::gpu::maker());
+        assert_eq!(unknown.runtime(), recommended);
+        assert_eq!(unknown.console(), "series-x");
+        let old_file = r#"{"game":null,"preset":"amd-native"}"#; // written by launcher 0.4.0
+        let old = serde_json::from_str::<Choices>(old_file).unwrap();
+        assert_eq!((old.runtime(), old.console()), (recommended, "series-x"));
+        assert!(old.builds.is_empty() && old.test_releases.is_empty(), "a file from before U1 loads with no choices");
+        let empty = serde_json::to_string(&Choices::default()).unwrap();
+        assert!(!empty.contains("builds") && !empty.contains("test_releases"), "nothing written until chosen");
+        for removed in ["kira", "kira2"] {
+            let old = Choices { runtime: Some(removed.into()), ..Choices::default() };
+            assert_eq!(old.runtime(), recommended, "{removed} is gone from the launcher");
+        }
+        assert_eq!(default_runtime(Some(crate::gpu::Maker::Amd)), "cnf-amd");
+        assert_eq!(default_runtime(Some(crate::gpu::Maker::Nvidia)), "larp");
+        assert_eq!(default_runtime(None), "larp");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

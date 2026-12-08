@@ -1,0 +1,21 @@
+# Build output
+/target/
+/gen/
+
+# Pictures for the release download (not part of the source)
+/ui/img/
+/icons/
+
+# Executables, libraries, symbols, packages
+*.exe
+*.dll
+*.pdb
+*.zip
+*.7z
+
+# Editor / OS noise
+.vs/
+.idea/
+*.swp
+Thumbs.db
+.DS_Store

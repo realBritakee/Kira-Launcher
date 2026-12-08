@@ -1,0 +1,35 @@
+{
+  "about": "Kira Launcher presets. The launcher copies this file beside kira-launcher.exe the first time; edit that copy to add or change presets. Each preset's args come after `kira.exe play <game>`. --picture-from-start lets --res, --dlss and --framegen win over the picture rows saved in F1 for that start (the settings file is not changed). No --framegen means frame generation off.",
+  "presets": [
+    {
+      "id": "amd-quality",
+      "name": "AMD quality",
+      "hint": "FSR 4 Quality at 1440p, frame generation off, loss guard off",
+      "args": ["--picture-from-start", "--res", "1440", "--dlss", "quality", "--set", "DARNER_AMD_LOSS_GUARD=off"]
+    },
+    {
+      "id": "amd-quality-fg2",
+      "name": "AMD quality + frame generation 2x",
+      "hint": "FSR 4 Quality at 1440p, FSR frame generation 2x, loss guard off",
+      "args": ["--picture-from-start", "--res", "1440", "--dlss", "quality", "--framegen", "2", "--set", "DARNER_AMD_LOSS_GUARD=off"]
+    },
+    {
+      "id": "amd-native",
+      "name": "AMD native",
+      "hint": "Full 2560x1440 scene, FSR 4 only smooths edges, frame generation off, loss guard off",
+      "args": ["--picture-from-start", "--res", "1440", "--dlss", "dlaa", "--set", "DARNER_AMD_LOSS_GUARD=off"]
+    },
+    {
+      "id": "portwatch",
+      "name": "PortWatch test",
+      "hint": "1440p scene upscaled to the 4K output by FSR 4, frame generation off, loss guard off (for comparing with the PortWatch table)",
+      "args": ["--picture-from-start", "--res", "4k", "--dlss", "quality", "--set", "DARNER_AMD_LOSS_GUARD=off"]
+    },
+    {
+      "id": "f1-saved",
+      "name": "As saved in F1",
+      "hint": "Resolution, upscaler and frame generation as saved in the F1 menu, loss guard off",
+      "args": ["--set", "DARNER_AMD_LOSS_GUARD=off"]
+    }
+  ]
+}

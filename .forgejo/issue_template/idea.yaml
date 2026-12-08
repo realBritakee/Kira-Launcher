@@ -1,0 +1,17 @@
+name: Idea
+about: Suggest something the launcher should do
+title: "[Idea] "
+labels: []
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: What should Kira do, and on which page?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it helps
+      description: What gets easier for players?

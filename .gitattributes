@@ -1,0 +1,6 @@
+# Line endings for the launcher's text files; pictures stay binary.
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+*.png binary
+*.ico binary

@@ -1,0 +1,40 @@
+# Kira Launcher: installs, sets up and starts GTA VI PC runtimes made by others.
+# Its own workspace, so the folder builds on its own (also as the public source).
+[workspace]
+
+[package]
+name = "kira-launcher"
+version = "0.7.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[[bin]]
+name = "kira-launcher"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2.6", features = [] }
+
+[dependencies]
+tauri = { version = "2.11", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# The Windows file dialog for the game file (no Linux backends: Kira is Windows-only).
+rfd = { version = "0.18", default-features = false }
+# Each installed runtime's own program icon in the sidebar (icons.rs). Both were already in
+# Cargo.lock through tauri, so no new crate is fetched.
+png = "0.18"
+# Storage_FileSystem, System_IO and Security: the save profile's folder link (profiles.rs `junction`).
+# Wdk_*, Win32_Devices_*, System_Ioctl, _Performance, _Power, _Registry, _SystemInformation and
+# _WindowsProgramming: the PC check and details (src/pc). Feature switches only: no new crate.
+windows-sys = { version = "0.61", features = ["Wdk_Graphics_Direct3D", "Wdk_System_SystemInformation", "Win32_Devices_DeviceAndDriverInstallation", "Win32_Devices_Display", "Win32_Devices_Properties", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_Performance", "Win32_System_Power", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_WindowsProgramming", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+# The PC check's card (DXGI) and the Vulkan loader (src/pc/hw.rs). Already in Cargo.lock through
+# Tauri (same 0.62): no new crate.
+windows = { version = "0.62", features = ["Win32_Graphics_Dxgi", "Win32_System_LibraryLoader"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

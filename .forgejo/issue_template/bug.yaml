@@ -1,0 +1,50 @@
+name: Bug report
+about: Something in the launcher does not work as it should
+title: "[Bug] "
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Kira is a launcher only. A crash or graphics bug inside the game goes to the runtime's author (see CREDITS.md).
+  - type: input
+    id: version
+    attributes:
+      label: Kira version
+      description: The sidebar shows it next to the name Kira.
+      placeholder: "0.7.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: runtime
+    attributes:
+      label: Runtime
+      options:
+        - None (launcher only)
+        - CNF Original
+        - LarpCity
+        - CNF AMD
+        - Darner
+        - ReVIctory
+        - An added build
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What you did
+      description: The steps, one per line.
+    validations:
+      required: true
+  - type: textarea
+    id: seen
+    attributes:
+      label: What you saw and what you expected
+      description: A screenshot helps.
+    validations:
+      required: true
+  - type: textarea
+    id: pc
+    attributes:
+      label: Your PC
+      description: Graphics card, Windows version. Stats > PC details has them.

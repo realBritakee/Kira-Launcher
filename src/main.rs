@@ -1,0 +1,1003 @@
+//! Kira Launcher: a window that starts kira.exe with the game and a preset,
+//! stops it, and shows what it writes. The page (`ui/`) asks for everything
+//! through the commands below.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod added;
+mod analyze;
+mod buildwatch;
+mod config;
+mod github;
+mod gpu;
+mod icons;
+mod lab;
+mod launch;
+mod package;
+mod pc;
+mod portwatch;
+mod profiles;
+mod runtimes;
+mod settings;
+mod sound;
+mod tools;
+mod update;
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
+
+use serde::Serialize;
+
+struct State {
+    lines: Arc<Mutex<launch::Lines>>,
+    run: Mutex<Option<launch::Run>>,
+    /// The runtime of the last run ("CNF", "CNF AMD", "Darner (official)", "ReVIctory").
+    run_name: Mutex<String>,
+    /// Shared with the runtimes' release checks, which store a learned Test releases switch (U1).
+    choices: Arc<Mutex<config::Choices>>,
+    presets: config::Presets,
+    update: update::Shared,
+    runtimes: runtimes::Shared,
+}
+
+#[derive(Serialize)]
+struct Info {
+    version: &'static str,
+    game: String,
+    game_found: bool,
+    presets: Vec<config::Preset>,
+    preset: Option<String>,
+    runtime: String,
+    /// The console CNF starts the game as ("series-x" or "series-s").
+    console: &'static str,
+    /// The graphics card's maker ("amd", "nvidia", "intel"), when Windows names it.
+    gpu: Option<gpu::Maker>,
+    presets_file: Option<String>,
+    presets_problem: Option<String>,
+    saves: Option<String>,
+    logs: Option<String>,
+}
+
+#[derive(Serialize)]
+struct Poll {
+    lines: Vec<String>,
+    next: usize,
+    running: bool,
+    pid: Option<u32>,
+    exit: Option<i32>,
+    log: Option<String>,
+    run_name: String,
+    update: update::Status,
+    runtimes: Vec<runtimes::Status>,
+}
+
+fn shown(path: Option<PathBuf>) -> Option<String> {
+    path.map(|p| p.display().to_string())
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+#[tauri::command]
+fn info(state: tauri::State<'_, State>) -> Info {
+    let choices = lock(&state.choices);
+    let game = choices.game();
+    let presets = &state.presets;
+    Info {
+        version: env!("CARGO_PKG_VERSION"),
+        game_found: game.is_file(),
+        game: game.display().to_string(),
+        preset: choices.preset(&presets.list).map(|p| p.id.clone()),
+        runtime: choices.runtime().to_owned(),
+        console: choices.console(),
+        gpu: gpu::maker(),
+        presets: presets.list.clone(),
+        presets_file: shown(presets.file.clone()),
+        presets_problem: presets.problem.clone(),
+        saves: shown(config::saves_dir()),
+        logs: shown(launch::logs_dir()),
+    }
+}
+
+#[tauri::command]
+fn set_preset(state: tauri::State<'_, State>, id: String) -> Result<(), String> {
+    if !state.presets.list.iter().any(|p| p.id == id) {
+        return Err(format!("There is no preset \"{id}\"."));
+    }
+    let mut choices = lock(&state.choices);
+    choices.preset = Some(id);
+    config::save_choices(&choices)
+}
+
+/// One of the runtimes on the Runtimes page (it need not be installed yet).
+#[tauri::command]
+fn set_runtime(state: tauri::State<'_, State>, id: String) -> Result<(), String> {
+    if runtimes::source(&id).is_none() && !added::known(&id) {
+        return Err(format!("There is no runtime \"{id}\"."));
+    }
+    let mut choices = lock(&state.choices);
+    choices.runtime = Some(id);
+    config::save_choices(&choices)
+}
+
+/// The console CNF starts the game as: "series-x" or "series-s".
+#[tauri::command]
+fn set_console(state: tauri::State<'_, State>, id: String) -> Result<(), String> {
+    if !config::CONSOLES.contains(&id.as_str()) {
+        return Err(format!("There is no console \"{id}\"."));
+    }
+    let mut choices = lock(&state.choices);
+    choices.console = Some(id);
+    config::save_choices(&choices)
+}
+
+/// Asks for the game's program with the Windows file dialog; `None` when cancelled.
+#[tauri::command]
+async fn pick_game(window: tauri::Window, state: tauri::State<'_, State>) -> Result<Option<String>, String> {
+    let start = lock(&state.choices).game();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        let mut dialog = rfd::FileDialog::new()
+            .set_title("Choose the game's program")
+            .add_filter("Game program", &["exe"])
+            .set_parent(&window);
+        if let Some(dir) = start.parent().filter(|d| d.is_dir()) {
+            dialog = dialog.set_directory(dir);
+        }
+        dialog.pick_file()
+    })
+    .await
+    .map_err(|e| format!("The file dialog failed: {e}"))?;
+    let Some(path) = picked else { return Ok(None) };
+    if !path.is_file() {
+        return Err(format!("{} is not a file.", path.display()));
+    }
+    let mut choices = lock(&state.choices);
+    choices.game = Some(path.display().to_string());
+    config::save_choices(&choices)?;
+    Ok(Some(path.display().to_string()))
+}
+
+/// Asks for a music file for the PLAY page and copies it; `None` when cancelled.
+#[tauri::command]
+async fn pick_sound(window: tauri::Window) -> Result<Option<String>, String> {
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        rfd::FileDialog::new()
+            .set_title("Choose your music")
+            .add_filter("Music", &sound::KINDS)
+            .set_parent(&window)
+            .pick_file()
+    })
+    .await
+    .map_err(|e| format!("The file dialog failed: {e}"))?;
+    let Some(path) = picked else { return Ok(None) };
+    sound::choose(&path).map(Some)
+}
+
+/// The chosen music's name and bytes (empty when none is chosen).
+#[tauri::command]
+fn own_sound_name() -> Option<String> {
+    sound::own().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+}
+
+#[tauri::command]
+fn own_sound() -> Result<tauri::ipc::Response, String> {
+    let Some(file) = sound::own() else { return Ok(tauri::ipc::Response::new(Vec::new())) };
+    let bytes = std::fs::read(&file).map_err(|e| format!("Could not read {}: {e}", file.display()))?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
+fn clear_sound() -> Result<(), String> {
+    sound::clear()
+}
+
+/// Opens one of Kira's folders (or the presets file's folder) in Explorer.
+#[tauri::command]
+fn open_folder(state: tauri::State<'_, State>, which: String) -> Result<(), String> {
+    let folder = match which.as_str() {
+        "saves" => config::saves_dir(),
+        "logs" => launch::logs_dir(),
+        "presets" => state.presets.file.as_ref().and_then(|f| f.parent().map(PathBuf::from)),
+        _ => return Err(format!("Unknown folder \"{which}\".")),
+    };
+    let folder = folder.ok_or("That folder is not known on this PC.")?;
+    if !folder.is_dir() {
+        return Err(format!("{} does not exist yet (it appears after the first game start).", folder.display()));
+    }
+    launch::open_in_explorer(&folder)
+}
+
+/// The Stats page's PC check (Resizable BAR, driver, free space, game on an SSD) and PC details.
+#[tauri::command]
+async fn pc_check(state: tauri::State<'_, State>) -> Result<tools::Report, String> {
+    let game = lock(&state.choices).game();
+    tauri::async_runtime::spawn_blocking(move || tools::pc_check(&game))
+        .await
+        .map_err(|e| format!("The PC check failed: {e}"))?
+}
+
+/// The PC details' live readings (CPU clock, the card's temperature, clocks, fan, power).
+#[tauri::command]
+async fn pc_live() -> Result<Vec<tools::Check>, String> {
+    tauri::async_runtime::spawn_blocking(tools::pc_live)
+        .await
+        .map_err(|e| format!("The live readings failed: {e}"))?
+}
+
+/// PortWatch VI's board for the PORTWATCH page and the PLAY page's news cards
+/// (fetched again only when the kept copy is 3 hours old).
+#[tauri::command]
+async fn portwatch() -> Result<portwatch::Board, String> {
+    tauri::async_runtime::spawn_blocking(portwatch::board).await.map_err(|e| format!("PortWatch failed: {e}"))?
+}
+
+/// BuildWatch's list for the WATCHER page (fetched again only when the kept copy is an hour old).
+#[tauri::command]
+async fn buildwatch() -> Result<buildwatch::Watch, String> {
+    tauri::async_runtime::spawn_blocking(buildwatch::watch).await.map_err(|e| format!("BuildWatch failed: {e}"))?
+}
+
+/// Opens one of the Watcher page's links in the default browser.
+#[tauri::command]
+fn open_link(url: String) -> Result<(), String> {
+    portwatch::open_link(&url)
+}
+
+fn updating(state: &State) -> bool {
+    use update::Phase::{Downloading, Installing, Restarting};
+    matches!(lock(&state.update).phase, Downloading | Installing | Restarting)
+}
+
+fn game_running(run: &mut Option<launch::Run>) -> bool {
+    run.as_mut().is_some_and(|r| r.ended().is_none())
+}
+
+#[tauri::command]
+fn check_update(state: tauri::State<'_, State>) -> Result<(), String> {
+    if updating(&state) {
+        return Err("An update is being installed.".into());
+    }
+    update::check(&state.update, true);
+    Ok(())
+}
+
+/// Installs the offered release, then the installed launcher starts and this one closes.
+#[tauri::command]
+fn install_update(app: tauri::AppHandle, state: tauri::State<'_, State>) -> Result<(), String> {
+    if game_running(&mut lock(&state.run)) {
+        return Err("Stop the game first: it is running.".into());
+    }
+    if updating(&state) {
+        return Err("An update is already being installed.".into());
+    }
+    let status = lock(&state.update).clone();
+    let offered = matches!(status.offer, Some(update::Offer::Update | update::Offer::Install));
+    let release = status.release.filter(|_| offered).ok_or("There is nothing to install. Check for updates first.")?;
+    update::install(&state.update, release, move || app.exit(0));
+    Ok(())
+}
+
+#[tauri::command]
+fn check_runtimes(state: tauri::State<'_, State>, ask: Option<bool>) -> Result<(), String> {
+    if runtimes::working(&state.runtimes) {
+        return Err("A runtime is being installed.".into());
+    }
+    runtimes::check(&state.runtimes, &state.choices, ask.unwrap_or(false));
+    Ok(())
+}
+
+/// A runtime card's "Build" choice ("auto", "nvidia", "amd"); its release check runs again (U1).
+#[tauri::command]
+fn set_runtime_build(state: tauri::State<'_, State>, id: String, build: String) -> Result<(), String> {
+    let src = runtimes::source(&id).ok_or_else(|| format!("There is no runtime \"{id}\"."))?;
+    let chosen = runtimes::Build::from_id(&build).ok_or_else(|| format!("There is no build \"{build}\"."))?;
+    if src.nvidia_asset.is_none() {
+        return Err(format!("{} has one build for every card.", src.name));
+    }
+    if runtimes::working(&state.runtimes) {
+        return Err("Wait until the install has finished.".into());
+    }
+    {
+        let mut choices = lock(&state.choices);
+        match chosen {
+            runtimes::Build::Auto => choices.builds.remove(&id),
+            _ => choices.builds.insert(id.clone(), chosen.id().to_owned()),
+        };
+        config::save_choices(&choices)?;
+    }
+    runtimes::check_runtime(&state.runtimes, &id, &state.choices)
+}
+
+/// A runtime card's "Test releases" switch; its release check runs again (U1).
+#[tauri::command]
+fn set_test_releases(state: tauri::State<'_, State>, id: String, on: bool) -> Result<(), String> {
+    if added::known(&id) {
+        if runtimes::working(&state.runtimes) {
+            return Err("Wait until the install has finished.".into());
+        }
+        added::set_test_releases(&id, on)?;
+        return runtimes::check_runtime(&state.runtimes, &id, &state.choices);
+    }
+    let src = runtimes::source(&id).ok_or_else(|| format!("There is no runtime \"{id}\"."))?;
+    if runtimes::from_file(src) {
+        return Err(format!("{} has no release page.", src.name));
+    }
+    if runtimes::working(&state.runtimes) {
+        return Err("Wait until the install has finished.".into());
+    }
+    {
+        let mut choices = lock(&state.choices);
+        choices.test_releases.insert(id.clone(), on);
+        config::save_choices(&choices)?;
+    }
+    runtimes::check_runtime(&state.runtimes, &id, &state.choices)
+}
+
+fn runtime_free(state: &State) -> Result<(), String> {
+    if game_running(&mut lock(&state.run)) {
+        return Err("Stop the game first: it is running.".into());
+    }
+    if runtimes::working(&state.runtimes) {
+        return Err("Wait until the other install has finished.".into());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn install_runtime(state: tauri::State<'_, State>, id: String) -> Result<(), String> {
+    runtime_free(&state)?;
+    runtimes::install(&state.runtimes, &id)
+}
+
+/// The first install's prompt for a Watcher card's GitHub repo (R1): its newest release and files.
+#[tauri::command]
+async fn add_preview(repo: String) -> Result<added::Preview, String> {
+    tauri::async_runtime::spawn_blocking(move || added::preview(&repo))
+        .await
+        .map_err(|e| format!("The release check failed: {e}"))?
+}
+
+/// The player accepted the prompt: adds the build and installs file `asset`. Returns its runtime id.
+#[tauri::command]
+async fn add_build(state: tauri::State<'_, State>, repo: String, name: String, asset: String) -> Result<String, String> {
+    runtime_free(&state)?;
+    let shared = state.runtimes.clone();
+    tauri::async_runtime::spawn_blocking(move || added::add(&shared, &repo, &name, &asset))
+        .await
+        .map_err(|e| format!("The install failed: {e}"))?
+}
+
+/// An added build's start command, checked and saved; Play starts it from then on.
+#[tauri::command]
+fn save_start(state: tauri::State<'_, State>, id: String, line: String) -> Result<(), String> {
+    added::save_start(&state.runtimes, &id, &line)
+}
+
+/// The installed runtime's own program icon as PNG bytes, for its sidebar entry.
+#[tauri::command]
+fn runtime_icon(id: String) -> Result<Vec<u8>, String> {
+    let exe = runtimes::exe(&id).ok_or_else(|| format!("{id} is not installed."))?;
+    icons::png_of(&exe, 64)
+}
+
+#[tauri::command]
+fn remove_runtime(state: tauri::State<'_, State>, id: String) -> Result<(), String> {
+    runtime_free(&state)?;
+    runtimes::remove(&state.runtimes, &id)
+}
+
+/// Installs a runtime without a release feed (CNF Original) from a package zip the player picks.
+#[tauri::command]
+async fn install_runtime_file(window: tauri::Window, state: tauri::State<'_, State>, id: String) -> Result<bool, String> {
+    runtime_free(&state)?;
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        rfd::FileDialog::new()
+            .set_title("Choose the CNF package (cnf-<date>.zip, made by cnf-build.ps1)")
+            .add_filter("CNF package", &["zip"])
+            .set_parent(&window)
+            .pick_file()
+    })
+    .await
+    .map_err(|e| format!("The file dialog failed: {e}"))?;
+    let Some(zip) = picked else { return Ok(false) };
+    if game_running(&mut lock(&state.run)) {
+        return Err("Stop the game first: it runs from this folder.".into());
+    }
+    runtimes::install_file(&state.runtimes, &id, zip)?;
+    Ok(true)
+}
+
+/// The CNF builds that have a settings page (L1c-1).
+const CNF_BUILDS: [&str; 3] = ["cnf", "larp", "cnf-amd"];
+
+fn cnf_folder(id: &str) -> Result<PathBuf, String> {
+    if !CNF_BUILDS.contains(&id) {
+        return Err(format!("{id} has no settings page."));
+    }
+    runtimes::source(id).and_then(runtimes::dir).ok_or_else(|| "LOCALAPPDATA is not set.".to_owned())
+}
+
+/// The variables Kira's own start sets for build `id`, without those a settings.ini row covers
+/// (the row wins). CNF AMD's launch.ps1 clears every LARP_ variable, so Kira sets none there.
+fn kira_env(id: &str, folder: &Path) -> Vec<(String, String)> {
+    let Some(exe) = runtimes::exe(id).filter(|_| id == "larp") else { return Vec::new() };
+    let covered = settings::game_overrides(folder);
+    runtimes::larp_env(&exe).into_iter().filter(|(k, _)| !covered.contains(k)).collect()
+}
+
+/// Where the settings page reads and writes build `id`'s files: the chosen save profile's copy once
+/// the profiles exist (L1c-2b; a copy it lacks is taken from the build first), else the build itself.
+struct Place {
+    dir: PathBuf,
+    undo: PathBuf,
+    profile: Option<String>,
+}
+
+fn settings_place(state: &State, id: &str) -> Result<Place, String> {
+    let build = cnf_folder(id)?;
+    let root = profiles_root()?;
+    if !root.join(profiles::DEFAULT).is_dir() {
+        let undo = settings::undo_dir(id).ok_or("LOCALAPPDATA is not set.")?;
+        return Ok(Place { dir: build, undo, profile: None });
+    }
+    let name = lock(&state.choices).profile(&root);
+    profiles::fill_settings(&root, &name, id, &build)?;
+    let (dir, undo) = (profiles::settings_dir(&root, &name, id), profiles::undo_dir(&root, &name, id));
+    Ok(Place { dir, undo, profile: Some(name) })
+}
+
+fn settings_page(state: &State, id: &str) -> Result<settings::Page, String> {
+    let place = settings_place(state, id)?;
+    let mut page = settings::page(id, &place.dir, &place.undo, runtimes::exe(id).is_some(), &kira_env(id, &place.dir))?;
+    page.profile = place.profile;
+    Ok(page)
+}
+
+/// Refuses while the game runs; otherwise the last game's settings are back in their profile first.
+fn settings_free(state: &State) -> Result<(), String> {
+    let mut run = lock(&state.run);
+    if game_running(&mut run) {
+        return Err("Stop the game first: it writes these settings itself while it runs.".into());
+    }
+    settle(state, &mut run);
+    Ok(())
+}
+
+/// The settings page of a CNF build: its options.ini and its F10 settings.ini as rows.
+#[tauri::command]
+fn cnf_settings(state: tauri::State<'_, State>, id: String) -> Result<settings::Page, String> {
+    settle(&state, &mut lock(&state.run));
+    settings_page(&state, &id)
+}
+
+/// Writes the changed rows into the profile's copy, or the build's files before the profiles exist
+/// (all checked first: one bad value saves nothing). A start copies them into the build.
+#[tauri::command]
+fn save_cnf_settings(state: tauri::State<'_, State>, id: String, changes: Vec<settings::Change>) -> Result<settings::Page, String> {
+    settings_free(&state)?;
+    let place = settings_place(&state, &id)?;
+    settings::save(&id, &place.dir, &place.undo, &changes)?;
+    settings_page(&state, &id)
+}
+
+/// Puts the settings files back as they were before the last save (per profile).
+#[tauri::command]
+fn undo_cnf_settings(state: tauri::State<'_, State>, id: String) -> Result<settings::Page, String> {
+    settings_free(&state)?;
+    let place = settings_place(&state, &id)?;
+    settings::undo(&place.dir, &place.undo)?;
+    settings_page(&state, &id)
+}
+
+/// The settings analyzer (L1c-3): suggestions for the page's rows from this PC's details. Changes
+/// nothing; the page applies the accepted rows through `save_cnf_settings`.
+#[tauri::command]
+async fn analyze_cnf_settings(state: tauri::State<'_, State>, id: String) -> Result<analyze::Analysis, String> {
+    let page = {
+        settle(&state, &mut lock(&state.run));
+        settings_page(&state, &id)?
+    };
+    let game = lock(&state.choices).game();
+    let report = tauri::async_runtime::spawn_blocking(move || tools::pc_check(&game))
+        .await
+        .map_err(|e| format!("The PC check failed: {e}"))?;
+    Ok(analyze::analyze(&page, report.as_ref().map_err(Clone::clone), gpu::maker()))
+}
+
+/// The analyzer's Apply: the accepted rows go into the analyzer's own profile, a copy of the profile in use
+/// made the first time, which then becomes the profile in use. The player's profiles stay as they are.
+#[tauri::command]
+fn apply_analysis(state: tauri::State<'_, State>, id: String, changes: Vec<settings::Change>) -> Result<settings::Page, String> {
+    settings_free(&state)?;
+    cnf_folder(&id)?;
+    let root = saves_free(&state)?;
+    let current = lock(&state.choices).profile(&root);
+    let (name, _) = profiles::analyzer_profile(&root, &current)?;
+    for (build, _, folder) in cnf_builds() {
+        profiles::fill_settings(&root, &name, build, &folder)?;
+    }
+    let (dir, undo) = (profiles::settings_dir(&root, &name, &id), profiles::undo_dir(&root, &name, &id));
+    settings::save(&id, &dir, &undo, &changes)?;
+    choose_profile(&state, Some(name))?;
+    settings_page(&state, &id)
+}
+
+/// The builds that share the save profiles (L1c-2): runtime id and label, CNF AMD first (its saves
+/// become Default on first use).
+const SAVE_BUILDS: [(&str, &str); 3] = [("cnf-amd", "CNF AMD"), ("larp", "LarpCity"), ("cnf", "CNF Original")];
+
+/// Each build's id, label and folder.
+fn cnf_builds() -> Vec<(&'static str, &'static str, PathBuf)> {
+    SAVE_BUILDS
+        .iter()
+        .filter_map(|&(id, label)| Some((id, label, runtimes::source(id).and_then(runtimes::dir)?)))
+        .collect()
+}
+
+fn profiles_root() -> Result<PathBuf, String> {
+    profiles::root().ok_or_else(|| "LOCALAPPDATA is not set.".to_owned())
+}
+
+/// Makes Default on first use (from CNF AMD's own saves, with both builds' current settings); one
+/// line per thing it did.
+fn ready_profiles(root: &Path) -> Result<Vec<String>, String> {
+    let builds = cnf_builds();
+    let fresh = !root.join(profiles::DEFAULT).is_dir();
+    let labelled: Vec<(&str, PathBuf)> = builds.iter().map(|(_, label, folder)| (*label, folder.clone())).collect();
+    let did = profiles::first_use(root, &labelled, profiles::old_kira().as_deref())?;
+    if fresh {
+        for (id, _, folder) in &builds {
+            profiles::fill_settings(root, profiles::DEFAULT, id, folder)?;
+        }
+    }
+    Ok(did)
+}
+
+/// When this launcher runs no game and a start left its mark, the build's settings files go back
+/// into the profile they came from (F10 changes stay in it); the console says so.
+fn settle(state: &State, run: &mut Option<launch::Run>) {
+    if game_running(run) {
+        return;
+    }
+    let Ok(root) = profiles_root() else { return };
+    let Some((id, name)) = profiles::playing(&root) else { return };
+    let folder = SAVE_BUILDS.iter().find(|(b, _)| *b == id).and_then(|_| runtimes::source(&id).and_then(runtimes::dir));
+    let kept = match folder {
+        Some(folder) => profiles::settings_out(&root, &name, &id, &folder),
+        None => Err(format!("\"{id}\" is not a CNF build, so no settings were kept.")),
+    };
+    let line = match kept.and_then(|()| profiles::done_playing(&root)) {
+        Ok(()) => format!("The game's settings were kept in the save profile \"{name}\"."),
+        Err(e) => {
+            let _ = profiles::done_playing(&root); // a mark that cannot be kept would repeat this line
+            e
+        }
+    };
+    lock(&state.lines).push(line);
+}
+
+/// The profiles page: every profile, the chosen one, the save library and its zips.
+#[derive(Serialize)]
+struct Saves {
+    profiles: Vec<profiles::Profile>,
+    current: String,
+    root: String,
+    library: String,
+    library_found: bool,
+    zips: Vec<profiles::LibraryZip>,
+    /// What the first use did, shown once.
+    did: Vec<String>,
+    running: bool,
+}
+
+fn saves_overview(state: &State, did: Vec<String>) -> Result<Saves, String> {
+    let root = profiles_root()?;
+    let running = game_running(&mut lock(&state.run));
+    let choices = lock(&state.choices);
+    let library = choices.library();
+    Ok(Saves {
+        profiles: profiles::list(&root),
+        current: choices.profile(&root),
+        root: root.display().to_string(),
+        library_found: library.is_dir(),
+        zips: profiles::library(&library),
+        library: library.display().to_string(),
+        did,
+        running,
+    })
+}
+
+/// The profile root, after the first use; refused while the game runs (it writes into a profile).
+fn saves_free(state: &State) -> Result<PathBuf, String> {
+    let mut run = lock(&state.run);
+    if game_running(&mut run) {
+        return Err("Stop the game first: it is writing into a save profile.".into());
+    }
+    settle(state, &mut run);
+    drop(run);
+    let root = profiles_root()?;
+    ready_profiles(&root)?;
+    Ok(root)
+}
+
+/// The profiles page. `prepare` runs the first use (only the manage page asks for it, so opening
+/// the launcher never moves saves by itself).
+#[tauri::command]
+fn save_profiles(state: tauri::State<'_, State>, prepare: bool) -> Result<Saves, String> {
+    let running = game_running(&mut lock(&state.run));
+    let did = if running || !prepare { Vec::new() } else { ready_profiles(&profiles_root()?)? };
+    saves_overview(&state, did)
+}
+
+fn choose_profile(state: &State, name: Option<String>) -> Result<(), String> {
+    let mut choices = lock(&state.choices);
+    choices.profile = name;
+    config::save_choices(&choices)
+}
+
+/// The profile both CNF builds start with.
+#[tauri::command]
+fn set_profile(state: tauri::State<'_, State>, name: String) -> Result<Saves, String> {
+    let root = saves_free(&state)?;
+    profiles::folder(&root, &name)?;
+    choose_profile(&state, Some(name))?;
+    saves_overview(&state, Vec::new())
+}
+
+#[tauri::command]
+fn new_profile(state: tauri::State<'_, State>, name: String) -> Result<Saves, String> {
+    let root = saves_free(&state)?;
+    let current = lock(&state.choices).profile(&root);
+    let name = profiles::create(&root, &name)?;
+    // The current settings: the chosen profile's copies, else the builds' own files.
+    profiles::copy_settings(&root, &current, &name)?;
+    for (id, _, folder) in cnf_builds() {
+        profiles::fill_settings(&root, &name, id, &folder)?;
+    }
+    saves_overview(&state, Vec::new())
+}
+
+#[tauri::command]
+fn copy_profile(state: tauri::State<'_, State>, from: String, to: String) -> Result<Saves, String> {
+    profiles::copy(&saves_free(&state)?, &from, &to)?;
+    saves_overview(&state, Vec::new())
+}
+
+#[tauri::command]
+fn rename_profile(state: tauri::State<'_, State>, from: String, to: String) -> Result<Saves, String> {
+    let root = saves_free(&state)?;
+    let current = lock(&state.choices).profile(&root);
+    let name = profiles::rename(&root, &from, &to)?;
+    if current == from {
+        choose_profile(&state, Some(name))?;
+    }
+    saves_overview(&state, Vec::new())
+}
+
+/// Moves a profile to the Recycle Bin; the chosen one falls back to Default.
+#[tauri::command]
+fn delete_profile(state: tauri::State<'_, State>, name: String) -> Result<Saves, String> {
+    let root = saves_free(&state)?;
+    let current = lock(&state.choices).profile(&root);
+    profiles::delete(&root, &name)?;
+    if current == name {
+        choose_profile(&state, None)?;
+    }
+    saves_overview(&state, Vec::new())
+}
+
+#[tauri::command]
+fn open_profile(name: String) -> Result<(), String> {
+    let saves = profiles::folder(&profiles_root()?, &name)?.join("saves");
+    std::fs::create_dir_all(&saves).map_err(|e| format!("Could not create {}: {e}", saves.display()))?;
+    launch::open_in_explorer(&saves)
+}
+
+/// Asks for the save library folder; the page as it is when cancelled.
+#[tauri::command]
+async fn pick_library(window: tauri::Window, state: tauri::State<'_, State>) -> Result<Saves, String> {
+    let start = lock(&state.choices).library();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        let mut dialog = rfd::FileDialog::new().set_title("Choose the save library folder").set_parent(&window);
+        if start.is_dir() {
+            dialog = dialog.set_directory(&start);
+        }
+        dialog.pick_folder()
+    })
+    .await
+    .map_err(|e| format!("The folder dialog failed: {e}"))?;
+    if let Some(folder) = picked {
+        let mut choices = lock(&state.choices);
+        choices.library = Some(folder.display().to_string());
+        config::save_choices(&choices)?;
+    }
+    saves_overview(&state, Vec::new())
+}
+
+#[tauri::command]
+fn open_library(state: tauri::State<'_, State>) -> Result<(), String> {
+    let folder = lock(&state.choices).library();
+    if !folder.is_dir() {
+        return Err(format!("{} does not exist. Choose the save library folder with Change.", folder.display()));
+    }
+    launch::open_in_explorer(&folder)
+}
+
+/// Unpacks a library zip into a profile named after it (`replace` keeps a backup of the old one).
+#[tauri::command]
+fn load_save_zip(state: tauri::State<'_, State>, file: String, replace: bool) -> Result<Saves, String> {
+    let root = saves_free(&state)?;
+    let library = lock(&state.choices).library();
+    profiles::load(&root, &library, &file, replace)?;
+    saves_overview(&state, Vec::new())
+}
+
+/// Zips a profile into the save library as `<name>.zip`.
+#[tauri::command]
+fn save_to_library(state: tauri::State<'_, State>, name: String, replace: bool) -> Result<Saves, String> {
+    let root = saves_free(&state)?;
+    let library = lock(&state.choices).library();
+    profiles::save_to_library(&root, &library, &name, replace)?;
+    saves_overview(&state, Vec::new())
+}
+
+/// Before a CNF build starts: links the chosen save profile in and copies its settings into the
+/// build. Lines for the console, and the build and profile to mark as playing once it started.
+type Playing = Option<(&'static str, String)>;
+
+fn profile_in(choices: &config::Choices, runtime: &str) -> Result<(Vec<String>, Playing), String> {
+    let Some(&(id, label)) = SAVE_BUILDS.iter().find(|(id, _)| *id == runtime) else { return Ok((Vec::new(), None)) };
+    let folder = runtimes::source(id).and_then(runtimes::dir).ok_or("LOCALAPPDATA is not set.")?;
+    let root = profiles_root()?;
+    let mut lines = ready_profiles(&root)?;
+    let name = choices.profile(&root);
+    lines.extend(profiles::link(&root, &name, &folder, label)?);
+    lines.extend(profiles::settings_in(&root, &name, id, label, &folder)?);
+    lines.push(format!("Save profile: {name} (its saves and settings)"));
+    Ok((lines, Some((id, name))))
+}
+
+/// How one game start runs: which program, with what, and where its log is.
+struct Start {
+    name: &'static str,
+    exe: PathBuf,
+    args: Vec<String>,
+    cwd: Option<PathBuf>,
+    env: Vec<(String, String)>,
+    watch: Option<launch::LogWatch>,
+    /// The program logs to its console only: save that as this file.
+    save: Option<PathBuf>,
+    said: String,
+    note: Option<&'static str>,
+}
+
+fn not_installed(name: &str) -> String {
+    format!("{name} is not installed. Install it on the Runtimes page.")
+}
+
+/// CNF AMD starts as its own series-x.cmd / series-s.cmd do: its bin\launch.ps1 in its folder,
+/// after Kira names the game's folder in its game-dir.txt (`package.rs`).
+fn cnf_amd_start(game: &Path, series_s: bool) -> Result<Start, String> {
+    runtimes::exe("cnf-amd").ok_or_else(|| not_installed("CNF AMD"))?;
+    let folder = runtimes::source("cnf-amd").and_then(runtimes::dir).ok_or("LOCALAPPDATA is not set.")?;
+    package::write_game_dir(&folder, game)?;
+    let args = package::launch_args(&folder, series_s);
+    let console = if series_s { "Series S" } else { "Series X" };
+    let said = format!("> [CNF AMD, {console}] powershell {}", args.join(" "));
+    let note = "CNF AMD reads options.ini in its folder and takes the rest from its F10 menu in the game. \
+                Presets do not apply. Change both on Kira's Settings page. Saves and settings come from the chosen save profile.";
+    let since = SystemTime::now();
+    let watch = Some(launch::LogWatch::File { path: folder.join("logs").join("play.log"), since });
+    Ok(Start { name: "CNF AMD", exe: package::powershell(), args, cwd: Some(folder), env: Vec::new(), watch, save: None, said, note: Some(note) })
+}
+
+/// CNF Original starts as its author's launch.ps1 does (`package::cnf_start`): Kira names the game's
+/// folder in its options.ini, sets the same variables and writes larp's output to `logs\play.log`.
+fn cnf_start(game: &Path, series_s: bool) -> Result<Start, String> {
+    let exe = runtimes::exe("cnf").ok_or_else(|| not_installed("CNF Original"))?;
+    let folder = runtimes::source("cnf").and_then(runtimes::dir).ok_or("LOCALAPPDATA is not set.")?;
+    package::cnf_game_dir(&folder, game)?;
+    let (args, env) = package::cnf_start(&folder, game, series_s)?;
+    let console = if series_s { "Series S" } else { "Series X" };
+    let said = format!("> [CNF Original, {console}] larp.exe {}", args.join(" "));
+    let note = "CNF Original reads options.ini in its folder and takes the rest from its F10 menu in the game. \
+                Presets do not apply. Change both on Kira's Settings page. Saves and settings come from the chosen save profile.";
+    let save = Some(folder.join("logs").join("play.log"));
+    Ok(Start { name: "CNF Original", exe, args, cwd: Some(folder), env, watch: None, save, said, note: Some(note) })
+}
+
+fn start_for(runtime: &str, game: &Path, preset: &config::Preset, series_s: bool) -> Result<Start, String> {
+    match runtime {
+        "cnf-amd" => cnf_amd_start(game, series_s),
+        "cnf" => cnf_start(game, series_s),
+        "darner" => {
+            let exe = runtimes::exe("darner").ok_or_else(|| not_installed("Darner (official)"))?;
+            let mut args = vec!["play".to_owned(), game.display().to_string()];
+            args.extend(runtimes::darner_args(&preset.args));
+            let said = format!("> [Darner (official), {}] darner.exe {}", preset.name, args.join(" "));
+            let watch = runtimes::darner_logs().map(|dir| launch::LogWatch::ByPid { dir, prefix: "darner-play-" });
+            Ok(Start { name: "Darner (official)", exe, args, cwd: None, env: Vec::new(), watch, save: None, said, note: None })
+        }
+        "larp" => {
+            let exe = runtimes::exe("larp").ok_or_else(|| not_installed("LarpCity"))?;
+            let args = runtimes::larp_args(game, series_s);
+            let said = format!("> [LarpCity] larp.exe {}", args.join(" "));
+            let note = "LarpCity takes its settings from its F10 menu in the game and Kira's Settings page. Presets \
+                        do not apply. Saves and settings come from the chosen save profile (saves shared with the other CNF builds).";
+            let folder = exe.parent().map(Path::to_path_buf);
+            Ok(Start {
+                name: "LarpCity",
+                env: folder.as_deref().map(|f| kira_env("larp", f)).unwrap_or_default(),
+                cwd: folder,
+                exe,
+                args,
+                watch: None,
+                save: launch::new_log("larp-"),
+                said,
+                note: Some(note),
+            })
+        }
+        "revictory" => {
+            let exe = runtimes::exe("revictory").ok_or_else(|| not_installed("ReVIctory"))?;
+            let cwd = exe.parent().map(Path::to_path_buf);
+            let since = SystemTime::now();
+            let watch = runtimes::revictory_logs().map(|dir| launch::LogWatch::Newest { dir, prefix: "play-", since });
+            let note = "ReVIctory opens its own launcher: choose the game and its settings there and press PLAY. \
+                        Its log shows here when logging is on in its settings.";
+            let said = "> [ReVIctory] victory.exe".to_owned();
+            Ok(Start { name: "ReVIctory", exe, args: Vec::new(), cwd, env: Vec::new(), watch, save: None, said, note: Some(note) })
+        }
+        other if added::known(other) => added_start(other, game, series_s),
+        other => Err(format!("There is no runtime \"{other}\".")),
+    }
+}
+
+/// An added build starts by the start command the player saved (R1); its console output is the log.
+fn added_start(id: &str, game: &Path, series_s: bool) -> Result<Start, String> {
+    let entry = added::find(id).ok_or_else(|| format!("There is no runtime \"{id}\"."))?;
+    let folder = added::dir(id).ok_or("LOCALAPPDATA is not set.")?;
+    added::exe(id).ok_or_else(|| not_installed(&entry.repo))?;
+    let line = entry.start.ok_or("Check and save its start command on the Runtimes page first.")?;
+    let (exe, args) = added::command(&folder, &line, game, if series_s { "series-s" } else { "series-x" })?;
+    let said = format!("> [{}] {}", entry.repo, line);
+    let note = "An added build: someone else's program that Kira has not checked (only GitHub's checksum and a Windows \
+                Defender scan). Presets and save profiles do not apply.";
+    Ok(Start { name: "Added build", exe, args, cwd: Some(folder), env: Vec::new(), watch: None, save: launch::new_log(&format!("{id}-")), said, note: Some(note) })
+}
+
+#[tauri::command]
+fn play(state: tauri::State<'_, State>) -> Result<u32, String> {
+    if updating(&state) || runtimes::working(&state.runtimes) {
+        return Err("Wait until the install has finished.".into());
+    }
+    let mut run = lock(&state.run);
+    if game_running(&mut run) {
+        return Err("The game is already running.".into());
+    }
+    let choices = lock(&state.choices);
+    let game = choices.game();
+    if !game.is_file() {
+        return Err(format!("The game was not found at {}. Choose it under Settings.", game.display()));
+    }
+    let preset = choices.preset(&state.presets.list).ok_or("There is no preset.")?;
+    settle(&state, &mut run);
+    // The profile's settings go in before the start is made: the original CNF's variables depend on them.
+    let (saves, playing) = profile_in(&choices, choices.runtime())?;
+    let start = start_for(choices.runtime(), &game, preset, choices.console() == "series-s")?;
+    lock(&state.lines).push(start.said);
+    for line in saves {
+        lock(&state.lines).push(line);
+    }
+    if let Some(note) = start.note {
+        lock(&state.lines).push(note.to_owned());
+    }
+    let started =
+        launch::start(&start.exe, &start.args, start.cwd.as_deref(), &start.env, start.watch, start.save, &state.lines)?;
+    if let Some((id, name)) = playing
+        && let Err(e) = profiles_root().and_then(|root| profiles::mark_playing(&root, id, &name))
+    {
+        lock(&state.lines).push(format!("{e} The game's settings will not go back into the profile by themselves."));
+    }
+    let pid = started.pid;
+    *run = Some(started);
+    *lock(&state.run_name) = start.name.to_owned();
+    Ok(pid)
+}
+
+#[tauri::command]
+fn stop(state: tauri::State<'_, State>) -> Result<(), String> {
+    let mut run = lock(&state.run);
+    let Some(r) = run.as_mut() else { return Err("The game is not running.".into()) };
+    if r.ended().is_some() {
+        return Err("The game is not running.".into());
+    }
+    r.stop()
+}
+
+#[tauri::command]
+fn poll(state: tauri::State<'_, State>, since: usize) -> Poll {
+    let (lines, next) = lock(&state.lines).since(since);
+    let update = lock(&state.update).clone();
+    let runtimes = lock(&state.runtimes).clone();
+    let run_name = lock(&state.run_name).clone();
+    let mut run = lock(&state.run);
+    settle(&state, &mut run);
+    let Some(r) = run.as_mut() else {
+        return Poll { lines, next, running: false, pid: None, exit: None, log: None, run_name, update, runtimes };
+    };
+    let exit = r.ended();
+    let log = shown(lock(&r.log).clone());
+    Poll { lines, next, running: exit.is_none(), pid: Some(r.pid), exit, log, run_name, update, runtimes }
+}
+
+fn main() {
+    update::remove_old_files();
+    let choices = config::load_choices();
+    let state = State {
+        lines: Arc::default(),
+        run: Mutex::default(),
+        run_name: Mutex::default(),
+        runtimes: runtimes::shared(&choices),
+        choices: Arc::new(Mutex::new(choices)),
+        presets: config::load_presets(config::presets_file()),
+        update: update::Shared::default(),
+    };
+    update::check(&state.update, false);
+    let app = tauri::Builder::default()
+        .manage(state)
+        .invoke_handler(tauri::generate_handler![
+            info,
+            set_preset,
+            set_runtime,
+            set_console,
+            check_runtimes,
+            set_runtime_build,
+            set_test_releases,
+            install_runtime,
+            install_runtime_file,
+            remove_runtime,
+            add_preview,
+            add_build,
+            save_start,
+            cnf_settings,
+            save_cnf_settings,
+            undo_cnf_settings,
+            analyze_cnf_settings,
+            apply_analysis,
+            save_profiles,
+            set_profile,
+            new_profile,
+            copy_profile,
+            rename_profile,
+            delete_profile,
+            open_profile,
+            pick_library,
+            open_library,
+            load_save_zip,
+            save_to_library,
+            runtime_icon,
+            pick_game,
+            pick_sound,
+            own_sound_name,
+            own_sound,
+            clear_sound,
+            open_folder,
+            pc_check,
+            pc_live,
+            portwatch,
+            buildwatch,
+            open_link,
+            check_update,
+            install_update,
+            play,
+            stop,
+            poll
+        ])
+        .run(tauri::generate_context!());
+    if let Err(e) = app {
+        eprintln!("Kira Launcher could not start: {e}");
+        std::process::exit(1);
+    }
+}

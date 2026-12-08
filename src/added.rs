@@ -1,0 +1,1014 @@
+//! Added builds: any build the Watcher pages list with a GitHub repo
+//! that has releases, installed by the player from its card. They are other people's programs
+//! that Kira has not checked: Kira asks once before the first install, checks the download's
+//! size and GitHub's sha256, has Windows Defender scan it (a finding stops), and keeps each in
+//! `%LOCALAPPDATA%\kira\runtimes\<owner>-<repo>`. The list lives in `runtimes.json` beside
+//! launcher.json (one entry per added build), so older launchers never see it.
+//!
+//! Read before building (2026-12-08, the release lists of the 57 GitHub repos named by PortWatch
+//! Lab and BuildWatch): 30 have releases; every asset carries GitHub's sha256; the Windows file is
+//! a zip or an exe, next to setup programs, Linux files, checksum lists and `.pdb`s; a few have two
+//! Windows files (`victory-amd.exe` + a zip); versions and commit ids sit inside the file names.
+//! Nearly all are VIctory forks, whose program takes `run <game> --console series-x --execute`
+//! (ReVIctory `apps/victory/src/main.rs`), as larp's does; Darner's takes `play <game>`. That is
+//! only a guess for a build Kira does not know, so the start command is shown to the player and
+//! Play stays off until it was saved once.
+
+use std::os::windows::process::CommandExt;
+use std::path::{Component, Path, PathBuf};
+use std::process::Command;
+use std::sync::Mutex;
+
+use serde::{Deserialize, Serialize};
+
+use crate::gpu::Maker;
+use crate::runtimes::{self, Release, Shared, Status};
+use crate::update::Phase;
+
+/// One added build, as `runtimes.json` keeps it.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+pub struct Added {
+    /// `owner/name` as GitHub writes it.
+    pub repo: String,
+    /// The name its Watcher card showed.
+    #[serde(default)]
+    pub name: String,
+    /// The release file installed last; a later release's file is the one most like it.
+    #[serde(default)]
+    pub asset: String,
+    /// The program, relative to the build's folder (found at the first install).
+    #[serde(default)]
+    pub program: String,
+    /// The start command the player saved; none until then (Play stays off).
+    #[serde(default)]
+    pub start: Option<String>,
+    #[serde(default)]
+    pub test_releases: bool,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+struct Stored {
+    #[serde(default)]
+    added: Vec<Added>,
+}
+
+/// The list in memory, read from `runtimes.json` the first time it is needed.
+static LIST: Mutex<Option<Vec<Added>>> = Mutex::new(None);
+
+fn file() -> Option<PathBuf> {
+    Some(crate::config::kira_home()?.join("runtimes.json"))
+}
+
+fn read(file: &Path) -> Vec<Added> {
+    let text = std::fs::read_to_string(file).unwrap_or_default();
+    let stored: Stored = serde_json::from_str(&text).unwrap_or_default();
+    stored.added.into_iter().filter(|a| valid_repo(&a.repo)).collect()
+}
+
+/// Every added build, in the order they were added.
+pub fn list() -> Vec<Added> {
+    let mut list = LIST.lock().unwrap_or_else(|e| e.into_inner());
+    list.get_or_insert_with(|| file().map(|f| read(&f)).unwrap_or_default()).clone()
+}
+
+/// Changes the list and writes `runtimes.json`.
+fn store(change: impl FnOnce(&mut Vec<Added>)) -> Result<(), String> {
+    let mut guard = LIST.lock().unwrap_or_else(|e| e.into_inner());
+    let list = guard.get_or_insert_with(|| file().map(|f| read(&f)).unwrap_or_default());
+    change(list);
+    let file = file().ok_or("LOCALAPPDATA is not set.")?;
+    let text = serde_json::to_string_pretty(&Stored { added: list.clone() }).map_err(|e| e.to_string())?;
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
+    }
+    std::fs::write(&file, text).map_err(|e| format!("Could not save {}: {e}", file.display()))
+}
+
+/// The runtime id of an added build: `owner-name` in lower case, also its folder's name.
+pub fn id_of(repo: &str) -> String {
+    repo.to_lowercase().replace('/', "-")
+}
+
+pub fn find(id: &str) -> Option<Added> {
+    list().into_iter().find(|a| id_of(&a.repo) == id)
+}
+
+pub fn known(id: &str) -> bool {
+    find(id).is_some()
+}
+
+/// `owner/name` with GitHub's letters only (it becomes a folder name and part of an address).
+pub fn valid_repo(repo: &str) -> bool {
+    let parts: Vec<&str> = repo.split('/').collect();
+    let part_ok = |p: &&str| {
+        !p.is_empty() && *p != "." && *p != ".." && p.len() <= 100 && p.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+    };
+    parts.len() == 2 && parts.iter().all(part_ok)
+}
+
+/// `%LOCALAPPDATA%\kira\runtimes\<owner>-<repo>`.
+pub fn dir(id: &str) -> Option<PathBuf> {
+    Some(crate::config::kira_home()?.join("runtimes").join(id))
+}
+
+/// The installed program of added build `id`, when it is there.
+pub fn exe(id: &str) -> Option<PathBuf> {
+    let a = find(id)?;
+    let program = inside(&a.program)?;
+    Some(dir(id)?.join(program)).filter(|p| p.is_file())
+}
+
+fn installed_tag(id: &str) -> Option<String> {
+    exe(id)?;
+    let text = std::fs::read_to_string(dir(id)?.join("version.txt")).ok()?;
+    Some(text.lines().next().unwrap_or("").trim().to_owned()).filter(|t| !t.is_empty())
+}
+
+/// Kira's guess at an installed added build's start command ([`guess_for`]).
+fn guess(id: &str, program: &str) -> Option<String> {
+    if program.is_empty() {
+        return None;
+    }
+    Some(guess_for(&dir(id)?, program, crate::gpu::maker()))
+}
+
+/// The Runtimes page's entry of an added build.
+pub fn status(a: &Added) -> Status {
+    let id = id_of(&a.repo);
+    let name = if a.name.trim().is_empty() { a.repo.clone() } else { a.name.trim().to_owned() };
+    Status {
+        installed: installed_tag(&id),
+        folder: dir(&id).map(|d| d.display().to_string()),
+        page: format!("github.com/{}/releases", a.repo),
+        name,
+        feed: true,
+        test_releases: a.test_releases,
+        added: true,
+        repo: Some(a.repo.clone()),
+        start: a.start.clone(),
+        guess: guess(&id, &a.program),
+        id,
+        ..Status::default()
+    }
+}
+
+// --- the release list -------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+struct Answer {
+    tag_name: String,
+    #[serde(default)]
+    published_at: Option<String>,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    prerelease: bool,
+    #[serde(default)]
+    assets: Vec<Asset>,
+}
+
+#[derive(Clone, Deserialize)]
+struct Asset {
+    name: String,
+    size: u64,
+    browser_download_url: String,
+    #[serde(default)]
+    digest: Option<String>,
+}
+
+/// Parts of a file name that mark it as no Windows build to start: setup programs, other systems,
+/// sources (lower case).
+const NOT_WINDOWS: [&str; 10] = ["setup", "install", "linux", "macos", "darwin", "proton", "flatpak", "appimage", "source", "-src"];
+
+/// A release file that can be the Windows build: a zip or an exe, no setup program, no other system.
+pub fn windows_file(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    (lower.ends_with(".zip") || lower.ends_with(".exe")) && !NOT_WINDOWS.iter().any(|w| lower.contains(w))
+}
+
+/// How alike two file names are: the same kind of file first, then the longest shared start and end.
+fn likeness(a: &str, b: &str) -> usize {
+    let (a, b) = (a.to_lowercase(), b.to_lowercase());
+    let ext = |s: &str| s.rsplit_once('.').map(|(_, e)| e.to_owned()).unwrap_or_default();
+    if ext(&a) != ext(&b) {
+        return 0;
+    }
+    let start = a.bytes().zip(b.bytes()).take_while(|(x, y)| x == y).count();
+    let end = a.bytes().rev().zip(b.bytes().rev()).take_while(|(x, y)| x == y).count();
+    1 + start + end
+}
+
+const MAKER_WORDS: [(Maker, &str); 3] = [(Maker::Amd, "amd"), (Maker::Nvidia, "nvidia"), (Maker::Intel, "intel")];
+
+/// The one file to take among a release's Windows files. A zip goes before a bare exe: the exe
+/// beside a package is often its program alone, which cannot start without the package's other
+/// files (victory-bogdy v1.4.0's `victory-amd.exe` stopped with "no replacement shaders" in a
+/// test on 2026-12-08; its notes say "unzip and run scripts\PLAY_AMD.ps1"). Among those: the only one; else
+/// the one most like the file installed last (`like`); else the only one naming this PC's card maker,
+/// or the only one naming no other maker. `None` when the player has to choose.
+fn pick(all: &[&Asset], like: Option<&str>, maker: Option<Maker>) -> Option<String> {
+    let zips: Vec<&Asset> = all.iter().copied().filter(|f| f.name.to_lowercase().ends_with(".zip")).collect();
+    let files: &[&Asset] = if zips.is_empty() { all } else { &zips };
+    if let [one] = files {
+        return Some(one.name.clone());
+    }
+    if let Some(like) = like.filter(|l| !l.is_empty()) {
+        let best = files.iter().map(|f| likeness(&f.name, like)).max().unwrap_or(0);
+        let top: Vec<&&Asset> = files.iter().filter(|f| likeness(&f.name, like) == best).collect();
+        if best > 0 && top.len() == 1 {
+            return Some(top[0].name.clone());
+        }
+    }
+    let maker = maker?;
+    let names = |m: Maker, f: &Asset| MAKER_WORDS.iter().any(|(k, w)| *k == m && f.name.to_lowercase().contains(w));
+    let own: Vec<&&Asset> = files.iter().filter(|f| names(maker, f)).collect();
+    if let [one] = own.as_slice() {
+        return Some(one.name.clone());
+    }
+    let others = |f: &Asset| MAKER_WORDS.iter().any(|(k, _)| *k != maker && names(*k, f));
+    let neutral: Vec<&&Asset> = files.iter().filter(|f| !others(f)).collect();
+    match neutral.as_slice() {
+        [one] => Some(one.name.clone()),
+        _ => None,
+    }
+}
+
+/// What the first install's prompt shows, and the release it installs.
+#[derive(Clone, Debug, Default, Serialize, PartialEq)]
+pub struct Preview {
+    pub id: String,
+    pub repo: String,
+    pub tag: String,
+    pub published: String,
+    /// The release is a test release (the repo has no other with a Windows file).
+    pub test: bool,
+    pub files: Vec<FileInfo>,
+    /// The file Kira takes; none when the player picks.
+    pub picked: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, PartialEq)]
+pub struct FileInfo {
+    pub name: String,
+    pub size: u64,
+}
+
+/// The newest usable release in `json` (no draft; test releases only with `test`) that has a
+/// Windows file.
+fn newest(json: &str, test: bool) -> Result<Option<Answer>, String> {
+    let list: Vec<Answer> = serde_json::from_str(json).map_err(|e| format!("GitHub's answer was not understood: {e}"))?;
+    let mut usable: Vec<Answer> = list
+        .into_iter()
+        .filter(|r| !r.draft && (test || !r.prerelease) && r.assets.iter().any(|a| windows_file(&a.name)))
+        .collect();
+    usable.sort_by(|a, b| b.published_at.cmp(&a.published_at));
+    Ok(usable.into_iter().next())
+}
+
+/// The release the first install takes: the newest stable one, else the newest test release.
+pub fn preview_from(repo: &str, json: &str, maker: Option<Maker>) -> Result<Preview, String> {
+    let (release, test) = match newest(json, false)? {
+        Some(r) => (r, false),
+        None => match newest(json, true)? {
+            Some(r) => (r, true),
+            None => return Err(format!("{repo} has no release with a Windows download (zip or exe).")),
+        },
+    };
+    let files: Vec<&Asset> = release.assets.iter().filter(|a| windows_file(&a.name)).collect();
+    Ok(Preview {
+        id: id_of(repo),
+        repo: repo.to_owned(),
+        picked: pick(&files, None, maker),
+        files: files.iter().map(|a| FileInfo { name: a.name.clone(), size: a.size }).collect(),
+        tag: release.tag_name.clone(),
+        published: release.published_at.clone().unwrap_or_default(),
+        test,
+    })
+}
+
+fn api(repo: &str) -> String {
+    format!("https://api.github.com/repos/{repo}/releases?per_page=10")
+}
+
+/// GitHub's release list of `repo` (a copy kept less than 15 minutes ago unless `fresh`, github.rs).
+fn ask(repo: &str, fresh: bool) -> crate::github::Fetched {
+    crate::github::releases(&api(repo), &format!("github.com/{repo}"), fresh)
+}
+
+/// The install prompt's message when GitHub's limit is used up (no local clock here: minutes).
+fn limit_note(until: Option<u64>) -> Option<String> {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let minutes = until?.saturating_sub(now).div_ceil(60).max(1);
+    Some(format!("GitHub's limit for this PC is used up: try again in {minutes} minutes."))
+}
+
+/// The first install's prompt for `repo` (asks GitHub).
+pub fn preview(repo: &str) -> Result<Preview, String> {
+    if !valid_repo(repo) {
+        return Err(format!("\"{repo}\" is no GitHub repository."));
+    }
+    if runtimes::source(&id_of(repo)).is_some() {
+        return Err(format!("{repo} is one of Kira's own runtimes: install it on the Runtimes page."));
+    }
+    let fetched = ask(repo, false);
+    let json = fetched.json.map_err(|e| limit_note(fetched.limited_until).unwrap_or(e))?;
+    preview_from(repo, &json, crate::gpu::maker())
+}
+
+/// The release of `answer`'s file `name`, as the install takes it.
+fn release_of(answer: &Answer, name: &str) -> Option<Release> {
+    let a = answer.assets.iter().find(|a| a.name == name)?;
+    Some(Release {
+        tag: answer.tag_name.clone(),
+        published: answer.published_at.clone().unwrap_or_default(),
+        url: a.browser_download_url.clone(),
+        size: a.size,
+        digest: a.digest.clone().filter(|d| !d.is_empty()),
+        name: a.name.clone(),
+    })
+}
+
+/// What a release check of an added build found.
+#[derive(Debug, PartialEq)]
+pub struct Checked {
+    pub release: Result<Release, String>,
+    /// Nothing was found because the build comes only as test releases, and they are off.
+    pub only_test: bool,
+}
+
+/// The newest release of `json` for an added build, by its Test releases switch and the file
+/// installed last.
+pub fn check_from(json: &str, a: &Added, maker: Option<Maker>) -> Checked {
+    let found = match newest(json, a.test_releases) {
+        Ok(found) => found,
+        Err(e) => return Checked { release: Err(e), only_test: false },
+    };
+    let Some(answer) = found else {
+        let only_test = !a.test_releases && matches!(newest(json, true), Ok(Some(_)));
+        let said = if only_test {
+            format!("{} comes only as test releases: turn on Test releases to get it.", a.repo)
+        } else {
+            format!("{} has no release with a Windows download.", a.repo)
+        };
+        return Checked { release: Err(said), only_test };
+    };
+    let files: Vec<&Asset> = answer.assets.iter().filter(|f| windows_file(&f.name)).collect();
+    let release = match pick(&files, Some(&a.asset), maker) {
+        Some(name) => release_of(&answer, &name).ok_or_else(|| "The release's file went missing.".to_owned()),
+        None => {
+            let names: Vec<&str> = files.iter().map(|f| f.name.as_str()).collect();
+            Err(format!("Release {} has several Windows files ({}); Kira cannot tell which one: remove the build and add it again.", answer.tag_name, names.join(", ")))
+        }
+    };
+    Checked { release, only_test: false }
+}
+
+// --- the list of statuses -------------------------------------------------------------------
+
+fn slot(shared: &Shared, id: &str) -> Option<usize> {
+    let list = shared.lock().unwrap_or_else(|e| e.into_inner());
+    list.iter().position(|s| s.added && s.id == id)
+}
+
+fn set(shared: &Shared, id: &str, change: impl FnOnce(&mut Status)) {
+    if let Some(i) = slot(shared, id) {
+        runtimes::set(shared, i, change);
+    }
+}
+
+/// Asks GitHub for added build `id`'s newest release, on its own thread.
+pub fn check_one(shared: &Shared, id: &str, fresh: bool) {
+    let Some(a) = find(id) else { return };
+    set(shared, id, |s| {
+        s.phase = Phase::Checking;
+        s.note = None;
+        s.only_test = false;
+        s.test_releases = a.test_releases;
+        s.limited_until = None;
+    });
+    let (shared, id) = (shared.clone(), id.to_owned());
+    std::thread::spawn(move || {
+        let installed = installed_tag(&id);
+        let fetched = ask(&a.repo, fresh);
+        let limited = fetched.limited_until;
+        let checked = fetched.json.map(|json| check_from(&json, &a, crate::gpu::maker()));
+        set(&shared, &id, |s| {
+            s.installed = installed.clone();
+            s.release = None;
+            s.update = false;
+            s.limited_until = limited;
+            match checked {
+                Ok(Checked { release: Ok(r), .. }) => {
+                    s.update = installed.as_deref().is_some_and(|t| t != r.tag);
+                    s.release = Some(r);
+                    s.phase = Phase::Checked;
+                }
+                Ok(Checked { release: Err(e), only_test: true }) => {
+                    s.only_test = true;
+                    s.phase = Phase::Checked;
+                    s.note = Some(e);
+                }
+                Ok(Checked { release: Err(e), .. }) | Err(e) => {
+                    s.phase = Phase::Failed;
+                    s.note = Some(e);
+                }
+            }
+        });
+    });
+}
+
+/// The player's Test releases switch of added build `id`.
+pub fn set_test_releases(id: &str, on: bool) -> Result<(), String> {
+    let repo = find(id).ok_or_else(|| format!("There is no added build \"{id}\"."))?.repo;
+    store(|list| list.iter_mut().filter(|a| a.repo == repo).for_each(|a| a.test_releases = on))
+}
+
+/// Adds `repo` (the player accepted the prompt) and installs file `asset` of its newest release.
+pub fn add(shared: &Shared, repo: &str, name: &str, asset: &str) -> Result<String, String> {
+    let preview = preview(repo)?;
+    if !preview.files.iter().any(|f| f.name == asset) {
+        return Err(format!("{asset} is not a Windows file of {repo}'s release {}.", preview.tag));
+    }
+    let fetched = ask(repo, false);
+    let json = fetched.json.map_err(|e| limit_note(fetched.limited_until).unwrap_or(e))?;
+    let answer = newest(&json, preview.test)?.ok_or("The release went missing.")?;
+    let release = release_of(&answer, asset).ok_or("The release's file went missing.")?;
+    let id = preview.id.clone();
+    let name: String = name.trim().chars().take(60).collect();
+    let entry = Added { repo: repo.to_owned(), name, asset: asset.to_owned(), test_releases: preview.test, ..Added::default() };
+    store(|list| {
+        list.retain(|a| id_of(&a.repo) != id);
+        list.push(entry.clone());
+    })?;
+    {
+        let mut list = shared.lock().unwrap_or_else(|e| e.into_inner());
+        list.retain(|s| !(s.added && s.id == id));
+        let mut status = status(&entry);
+        status.release = Some(release);
+        status.phase = Phase::Checked;
+        list.push(status);
+    }
+    install(shared, &id)?;
+    Ok(id)
+}
+
+// --- install, remove, start -------------------------------------------------------------------
+
+/// Downloads, checks, scans and installs the release the last check found for added build `id`.
+pub fn install(shared: &Shared, id: &str) -> Result<(), String> {
+    let i = slot(shared, id).ok_or_else(|| format!("There is no added build \"{id}\"."))?;
+    let release = shared.lock().unwrap_or_else(|e| e.into_inner())[i].release.clone();
+    let release = release.ok_or("Check for new versions first.")?;
+    runtimes::set(shared, i, |s| {
+        s.phase = Phase::Downloading;
+        s.done = 0;
+        s.total = release.size;
+        s.note = None;
+    });
+    let (shared, id) = (shared.clone(), id.to_owned());
+    std::thread::spawn(move || {
+        let result = install_now(&shared, &id, &release);
+        let entry = find(&id);
+        set(&shared, &id, |s| match result {
+            Ok(()) => {
+                s.phase = Phase::Checked;
+                s.installed = Some(release.tag.clone());
+                s.update = false;
+                s.note = None;
+                if let Some(a) = entry {
+                    s.start = a.start.clone();
+                    s.guess = guess(&id, &a.program);
+                }
+            }
+            Err(e) => {
+                s.phase = Phase::Failed;
+                s.note = Some(e);
+            }
+        });
+    });
+    Ok(())
+}
+
+fn install_now(shared: &Shared, id: &str, release: &Release) -> Result<(), String> {
+    let target = dir(id).ok_or("LOCALAPPDATA is not set.")?;
+    let work = target.with_file_name(format!(".download-{id}"));
+    let _ = std::fs::remove_dir_all(&work);
+    std::fs::create_dir_all(&work).map_err(|e| format!("Could not create {}: {e}", work.display()))?;
+    let result = stage_and_place(shared, id, release, &work, &target);
+    let _ = std::fs::remove_dir_all(&work);
+    result
+}
+
+fn stage_and_place(shared: &Shared, id: &str, release: &Release, work: &Path, target: &Path) -> Result<(), String> {
+    let name = Path::new(&release.name).file_name().ok_or("The release's file has no name.")?;
+    let download = work.join(name);
+    let i = slot(shared, id).ok_or("The build was removed.")?;
+    runtimes::download(shared, i, &release.url, &download)?;
+    set(shared, id, |s| {
+        s.phase = Phase::Installing;
+        s.note = Some("Checking the download".into());
+    });
+    runtimes::check_download(&download, release)?;
+    let staged = work.join("build");
+    if release.name.to_lowercase().ends_with(".zip") {
+        runtimes::untar(&download, &[], &staged)?;
+        let _ = std::fs::remove_file(&download);
+    } else {
+        std::fs::create_dir_all(&staged).map_err(|e| format!("Could not create {}: {e}", staged.display()))?;
+        std::fs::rename(&download, staged.join(name)).map_err(|e| format!("Could not move the download: {e}"))?;
+    }
+    let root = single_folder(&staged);
+    set(shared, id, |s| s.note = Some("Windows Defender is scanning it".into()));
+    defender_scan(&root)?;
+    let entry = find(id).ok_or("The build was removed.")?;
+    let program = program_in(&root, &entry)?;
+    runtimes::is_program(&root.join(&program))?;
+    std::fs::write(root.join("version.txt"), &release.tag).map_err(|e| format!("Could not write version.txt: {e}"))?;
+    set(shared, id, |s| s.note = Some("Putting it in place".into()));
+    place(&root, target)?;
+    let program = program.to_string_lossy().into_owned();
+    let asset = release.name.clone();
+    store(|list| {
+        for a in list.iter_mut().filter(|a| a.repo == entry.repo) {
+            a.program = program.clone();
+            a.asset = asset.clone();
+        }
+    })
+}
+
+/// A zip whose files all sit in one folder: that folder.
+fn single_folder(staged: &Path) -> PathBuf {
+    let entries: Vec<PathBuf> = std::fs::read_dir(staged).into_iter().flatten().flatten().map(|e| e.path()).collect();
+    match entries.as_slice() {
+        [one] if one.is_dir() => one.clone(),
+        _ => staged.to_path_buf(),
+    }
+}
+
+/// Windows Defender's scan of `path` (its MpCmdRun: 0 = nothing found, 2 = a finding). A finding
+/// or a scan that could not run stops the install.
+fn defender_scan(path: &Path) -> Result<(), String> {
+    let files = std::env::var_os("ProgramFiles").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Program Files"));
+    let tool = files.join("Windows Defender").join("MpCmdRun.exe");
+    if !tool.is_file() {
+        return Err("Windows Defender's scanner (MpCmdRun.exe) was not found, so the build was not installed.".into());
+    }
+    let out = Command::new(&tool)
+        .args(["-Scan", "-ScanType", "3", "-File"])
+        .arg(path)
+        .arg("-DisableRemediation")
+        .stdin(std::process::Stdio::null())
+        .creation_flags(crate::launch::CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| format!("Could not run Windows Defender's scan: {e}"))?;
+    scan_result(out.status.code())
+}
+
+fn scan_result(code: Option<i32>) -> Result<(), String> {
+    match code {
+        Some(0) => Ok(()),
+        Some(2) => Err("Windows Defender found a threat in this build: it was not installed.".into()),
+        other => Err(format!(
+            "Windows Defender's scan did not finish (code {}), so the build was not installed.",
+            other.map_or_else(|| "none".to_owned(), |c| c.to_string())
+        )),
+    }
+}
+
+/// Every `.exe` under `root`, relative to it, sorted (setup programs left out).
+fn programs(root: &Path) -> Vec<PathBuf> {
+    fn walk(root: &Path, folder: &Path, depth: usize, found: &mut Vec<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(folder) else { return };
+        for path in entries.flatten().map(|e| e.path()) {
+            if path.is_dir() && depth < 4 {
+                walk(root, &path, depth + 1, found);
+                continue;
+            }
+            let name = path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+            let skip = ["setup", "install", "unins", "crash", "update"].iter().any(|w| name.contains(w));
+            if name.ends_with(".exe") && !skip && let Ok(rel) = path.strip_prefix(root) {
+                found.push(rel.to_path_buf());
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(root, root, 0, &mut found);
+    found.sort();
+    found
+}
+
+/// Program names of families Kira knows, best first.
+const FAMILY: [&str; 3] = ["darner.exe", "larp.exe", "victory.exe"];
+
+/// The program of a staged build: the one installed before when it is still there; else a known
+/// family's program; else the one named like the repo; else the shallowest.
+fn program_in(root: &Path, entry: &Added) -> Result<PathBuf, String> {
+    if let Some(before) = inside(&entry.program).filter(|p| root.join(p).is_file()) {
+        return Ok(before);
+    }
+    let found = programs(root);
+    let named = |want: &str| found.iter().find(|p| p.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(want)));
+    if let Some(p) = FAMILY.iter().find_map(|f| named(f)) {
+        return Ok(p.clone());
+    }
+    let repo = entry.repo.rsplit('/').next().unwrap_or("").to_lowercase();
+    let stem = |p: &PathBuf| p.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
+    if let Some(p) = found.iter().find(|p| !stem(p).is_empty() && (repo.contains(&stem(p)) || stem(p).contains(&repo))) {
+        return Ok(p.clone());
+    }
+    found
+        .iter()
+        .min_by_key(|p| (p.components().count(), p.as_os_str().len()))
+        .cloned()
+        .ok_or_else(|| "The release has no Windows program (.exe) in it.".to_owned())
+}
+
+/// The new version in place: a first install moves in whole; an update copies its files over the
+/// old folder, so the files the build made itself (settings, caches) stay.
+fn place(staged: &Path, target: &Path) -> Result<(), String> {
+    if !target.exists() {
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("Could not create {}: {e}", parent.display()))?;
+        }
+        return std::fs::rename(staged, target).map_err(|e| format!("Could not put the build in place: {e}"));
+    }
+    copy_over(staged, target)
+}
+
+fn copy_over(from: &Path, to: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(to).map_err(|e| format!("Could not create {}: {e}", to.display()))?;
+    let entries = std::fs::read_dir(from).map_err(|e| format!("Could not read {}: {e}", from.display()))?;
+    for path in entries.flatten().map(|e| e.path()) {
+        let Some(name) = path.file_name() else { continue };
+        if path.is_dir() {
+            copy_over(&path, &to.join(name))?;
+            continue;
+        }
+        std::fs::copy(&path, to.join(name)).map_err(|e| format!("Could not copy {}: {e}", path.display()))?;
+    }
+    Ok(())
+}
+
+/// Removes added build `id`: its whole folder and its entry.
+pub fn remove(shared: &Shared, id: &str) -> Result<(), String> {
+    let entry = find(id).ok_or_else(|| format!("There is no added build \"{id}\"."))?;
+    let target = dir(id).ok_or("LOCALAPPDATA is not set.")?;
+    if target.exists() {
+        std::fs::remove_dir_all(&target).map_err(|e| format!("Could not remove {}: {e}", target.display()))?;
+    }
+    store(|list| list.retain(|a| a.repo != entry.repo))?;
+    shared.lock().unwrap_or_else(|e| e.into_inner()).retain(|s| !(s.added && s.id == id));
+    Ok(())
+}
+
+/// A relative path that stays inside the build's folder.
+fn inside(path: &str) -> Option<PathBuf> {
+    let p = PathBuf::from(path.trim());
+    let ok = !path.trim().is_empty() && p.components().all(|c| matches!(c, Component::Normal(_)));
+    ok.then_some(p)
+}
+
+/// The package's own start script: a `play*.ps1`, `.cmd` or `.bat` in its top folder, `scripts\` or
+/// `bin\` (victory-bogdy: `scripts\PLAY_AMD.ps1`); with several, the one naming this PC's card maker.
+fn play_script(root: &Path, maker: Option<Maker>) -> Option<PathBuf> {
+    let mut found: Vec<PathBuf> = Vec::new();
+    for sub in ["", "scripts", "bin"] {
+        let Ok(entries) = std::fs::read_dir(root.join(sub)) else { continue };
+        for entry in entries.flatten().filter(|e| e.path().is_file()) {
+            let name = entry.file_name().to_string_lossy().to_lowercase();
+            let script = [".ps1", ".cmd", ".bat"].iter().any(|e| name.ends_with(e));
+            if script && name.starts_with("play") {
+                found.push(Path::new(sub).join(entry.file_name()));
+            }
+        }
+    }
+    found.sort();
+    if found.len() > 1
+        && let Some((_, word)) = MAKER_WORDS.iter().find(|(m, _)| Some(*m) == maker)
+        && let Some(own) = found.iter().find(|p| p.to_string_lossy().to_lowercase().contains(word))
+    {
+        return Some(own.clone());
+    }
+    found.into_iter().next()
+}
+
+/// PowerShell parameters a start script may ask for, and what Kira passes.
+const SCRIPT_PARAMS: [(&str, &str); 6] = [
+    ("GameDirectory", "\"{game_dir}\""),
+    ("GameDir", "\"{game_dir}\""),
+    ("GameFolder", "\"{game_dir}\""),
+    ("GamePath", "\"{game}\""),
+    ("GameExe", "\"{game}\""),
+    ("Console", "{console}"),
+];
+
+/// The arguments for a PowerShell script by the parameters its `param(...)` block names (only one
+/// of the game folder's names).
+fn script_args(text: &str) -> Vec<String> {
+    let lower = text.to_lowercase();
+    let Some(start) = lower.find("param(") else { return Vec::new() };
+    let block: String = lower[start..].chars().take(4000).collect();
+    let named = |name: &str| {
+        block.match_indices(&format!("${}", name.to_lowercase())).any(|(i, m)| {
+            block[i + m.len()..].chars().next().is_none_or(|c| !(c.is_alphanumeric() || c == '_'))
+        })
+    };
+    let mut args = Vec::new();
+    let mut gave_dir = false;
+    for (name, value) in SCRIPT_PARAMS {
+        let dir = value.contains("game_dir");
+        if named(name) && !(dir && gave_dir) {
+            gave_dir |= dir;
+            args.push(format!("-{name} {value}"));
+        }
+    }
+    args
+}
+
+/// Kira's guess at the start command of the build in `root` whose program is `program`: the package's
+/// own play script when it has one, else the program as VIctory forks take it.
+pub fn guess_for(root: &Path, program: &str, maker: Option<Maker>) -> String {
+    let Some(script) = play_script(root, maker) else { return guess_start(program) };
+    let shown = script.display().to_string();
+    if !shown.to_lowercase().ends_with(".ps1") {
+        return format!("\"{shown}\"");
+    }
+    let text = std::fs::read_to_string(root.join(&script)).unwrap_or_default();
+    let args = script_args(&text);
+    if args.is_empty() { format!("\"{shown}\"") } else { format!("\"{shown}\" {}", args.join(" ")) }
+}
+
+/// Kira's guess at the start command of a build whose program is `program`.
+pub fn guess_start(program: &str) -> String {
+    let stem = Path::new(program).file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
+    if stem == "darner" {
+        return format!("\"{program}\" play \"{{game}}\"");
+    }
+    format!("\"{program}\" run \"{{game}}\" --console {{console}} --execute")
+}
+
+/// A command line in words; double quotes keep spaces inside one word.
+fn words(line: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let (mut word, mut quoted, mut any) = (String::new(), false, false);
+    for c in line.chars() {
+        match c {
+            '"' => {
+                quoted = !quoted;
+                any = true;
+            }
+            c if c.is_whitespace() && !quoted => {
+                if any {
+                    words.push(std::mem::take(&mut word));
+                    any = false;
+                }
+            }
+            c => {
+                word.push(c);
+                any = true;
+            }
+        }
+    }
+    if any {
+        words.push(word);
+    }
+    words
+}
+
+/// The placeholders of a start command, as the Runtimes page lists them.
+fn fill(word: &str, game: &Path, console: &str) -> String {
+    let folder = game.parent().map(|p| p.display().to_string()).unwrap_or_default();
+    word.replace("{game}", &game.display().to_string()).replace("{game_dir}", &folder).replace("{console}", console)
+}
+
+/// The program and arguments of start command `line` for the build in `folder`: the program must
+/// be an .exe, .cmd, .bat or .ps1 inside that folder (a .ps1 runs in Windows PowerShell, as the
+/// package's own play scripts expect).
+pub fn command(folder: &Path, line: &str, game: &Path, console: &str) -> Result<(PathBuf, Vec<String>), String> {
+    let mut words = words(line).into_iter();
+    let first = words.next().ok_or("The start command is empty.")?;
+    let program = inside(&first).ok_or_else(|| format!("The start command's program \"{first}\" must be a file inside the build's folder."))?;
+    let lower = first.to_lowercase();
+    if ![".exe", ".cmd", ".bat", ".ps1"].iter().any(|e| lower.ends_with(e)) {
+        return Err(format!("The start command's program \"{first}\" must be an .exe, .cmd, .bat or .ps1 file."));
+    }
+    let exe = folder.join(program);
+    if !exe.is_file() {
+        return Err(format!("The start command's program {} is not there.", exe.display()));
+    }
+    let args: Vec<String> = words.map(|w| fill(&w, game, console)).collect();
+    if !lower.ends_with(".ps1") {
+        return Ok((exe, args));
+    }
+    let mut ps = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"].map(str::to_owned).to_vec();
+    ps.push(exe.display().to_string());
+    ps.extend(args);
+    Ok((crate::package::powershell(), ps))
+}
+
+/// Saves added build `id`'s start command after checking that its program is there.
+pub fn save_start(shared: &Shared, id: &str, line: &str) -> Result<(), String> {
+    let entry = find(id).ok_or_else(|| format!("There is no added build \"{id}\"."))?;
+    let folder = dir(id).ok_or("LOCALAPPDATA is not set.")?;
+    let line = line.trim().to_owned();
+    command(&folder, &line, Path::new(r"C:\game\game.exe"), "series-x")?;
+    store(|list| list.iter_mut().filter(|a| a.repo == entry.repo).for_each(|a| a.start = Some(line.clone())))?;
+    set(shared, id, |s| s.start = Some(line));
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn asset(name: &str) -> Asset {
+        Asset { name: name.into(), size: 1, browser_download_url: format!("https://x/{name}"), digest: Some("sha256:ab".into()) }
+    }
+
+    // Shapes of real release lists read on 2026-12-08 (fields cut to the ones read).
+    const BOGDY: &str = r#"[{"tag_name":"v1.4.0","draft":false,"prerelease":false,"published_at":"2026-12-07T10:00:00Z","assets":[
+        {"name":"build-info.json","size":1,"browser_download_url":"https://x/a","digest":"sha256:01"},
+        {"name":"SHA256SUMS.txt","size":1,"browser_download_url":"https://x/b","digest":"sha256:02"},
+        {"name":"victory-amd.exe","size":110,"browser_download_url":"https://x/victory-amd.exe","digest":"sha256:03"},
+        {"name":"victory-bogdy-v1.4.0-windows-x64-x86-64-v3.zip","size":50,"browser_download_url":"https://x/v.zip","digest":"sha256:04"}]}]"#;
+    const SIXMOON: &str = r#"[{"tag_name":"v1.3.11","draft":false,"prerelease":false,"published_at":"2026-12-07T10:00:00Z","assets":[
+        {"name":"sixmoon-1.3.11-windows.zip","size":9,"browser_download_url":"https://x/s.zip","digest":"sha256:05"},
+        {"name":"sixmoon-setup.exe","size":9,"browser_download_url":"https://x/setup.exe","digest":"sha256:06"}]}]"#;
+    const VICTORYX: &str = r#"[
+        {"tag_name":"2026.12.08-r8","draft":false,"prerelease":true,"published_at":"2026-12-08T09:00:00Z","assets":[
+          {"name":"VictoryX-AMD-2026.12.08-r8-df9a8bd-Setup.exe","size":9,"browser_download_url":"https://x/s.exe"},
+          {"name":"VictoryX-AMD-2026.12.08-r8-df9a8bd.zip","size":9,"browser_download_url":"https://x/r8.zip"}]},
+        {"tag_name":"2026.12.08-r7","draft":false,"prerelease":true,"published_at":"2026-12-08T08:00:00Z","assets":[
+          {"name":"VictoryX-AMD-2026.12.08-r7-382641d.zip","size":9,"browser_download_url":"https://x/r7.zip"}]}]"#;
+    const NORTHSTAR: &str = r#"[{"tag_name":"v0.1.2","draft":false,"prerelease":true,"published_at":"2026-12-08T09:00:00Z","assets":[
+        {"name":"Northstar-Launcher_0.1.2_amd64.AppImage","size":9,"browser_download_url":"https://x/a"},
+        {"name":"Northstar-Launcher_0.1.2_x64-setup.exe","size":9,"browser_download_url":"https://x/b"},
+        {"name":"Northstar-Launcher_0.1.2_x86_64.flatpak","size":9,"browser_download_url":"https://x/c"}]}]"#;
+
+    #[test]
+    fn only_zips_and_programs_that_are_no_setup_or_other_system_count() {
+        for yes in ["victory.exe", "Orla-0.3.3-win-x64.zip", "kilo-nvidia-landing11-win64.zip", "VIctory-SandBar-0.3.2-5f53e6a5.zip"] {
+            assert!(windows_file(yes), "{yes}");
+        }
+        for no in ["sixmoon-setup.exe", "Flint-VI-v0.1.1-linux-proton.zip", "victory.pdb", "MiniXS.exe.sha256", "SHA256SUMS.txt",
+            "ReVictory-RDNA3-Setup.zip", "xmemlauncher-x86_64.flatpak", "Northstar-Launcher_0.1.2_x64-setup.exe"] {
+            assert!(!windows_file(no), "{no}");
+        }
+    }
+
+    #[test]
+    fn the_first_install_takes_the_one_windows_file_or_lets_the_player_choose() {
+        let six = preview_from("srmooon/sixmoon", SIXMOON, Some(Maker::Amd)).unwrap();
+        assert_eq!(six.picked.as_deref(), Some("sixmoon-1.3.11-windows.zip"), "the setup program is left out");
+        assert_eq!((six.id.as_str(), six.test, six.files.len()), ("srmooon-sixmoon", false, 1));
+        // The package zip goes before the bare victory-amd.exe, which cannot start without it (a test
+        // on 2026-12-08: "no replacement shaders"), also on an AMD card; both stay in the prompt's list.
+        let zip = Some("victory-bogdy-v1.4.0-windows-x64-x86-64-v3.zip");
+        for maker in [Some(Maker::Amd), Some(Maker::Nvidia), None] {
+            let p = preview_from("ByBogdy/victory-bogdy", BOGDY, maker).unwrap();
+            assert_eq!((p.picked.as_deref(), p.files.len()), (zip, 2), "{maker:?}");
+        }
+        assert_eq!(preview_from("ByBogdy/victory-bogdy", BOGDY, None).unwrap().id, "bybogdy-victory-bogdy");
+        // One package per card maker: by the card, and the player picks when Windows names none.
+        let files = [asset("Build-AMD-1.0.zip"), asset("Build-NVIDIA-1.0.zip"), asset("build.exe")];
+        let refs: Vec<&Asset> = files.iter().collect();
+        assert_eq!(pick(&refs, None, Some(Maker::Nvidia)).as_deref(), Some("Build-NVIDIA-1.0.zip"));
+        assert_eq!(pick(&refs, None, None), None, "unknown card: the player picks");
+    }
+
+    #[test]
+    fn the_guess_is_the_packages_own_play_script_with_the_parameters_it_asks_for() {
+        let root = std::env::temp_dir().join(format!("kira-added-script-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("scripts")).unwrap();
+        // victory-bogdy v1.4.0's scripts\PLAY_AMD.ps1 begins so (read from its repo, shortened).
+        std::fs::write(root.join("scripts").join("PLAY_AMD.ps1"), "[CmdletBinding()]\r\nparam([string]$GameDirectory, [string]$Executable, \
+            [string]$LogDirectory,\r\n    [ValidateSet('series-x','series-s')][string]$Console='series-x',\r\n    [switch]$Intro)\r\n").unwrap();
+        std::fs::write(root.join("scripts").join("BUILD_AMD.ps1"), "param([string]$GameDirectory)").unwrap();
+        std::fs::write(root.join("victory-amd.exe"), b"MZ").unwrap();
+        let guess = guess_for(&root, "victory-amd.exe", Some(Maker::Amd));
+        assert_eq!(guess, r#""scripts\PLAY_AMD.ps1" -GameDirectory "{game_dir}" -Console {console}"#);
+        let game = Path::new(r"C:\Games\GTA VI\game\game_scarlett_master.exe");
+        let (exe, args) = command(&root, &guess, game, "series-x").unwrap();
+        assert!(exe.ends_with(r"WindowsPowerShell\v1.0\powershell.exe"));
+        let script = root.join(r"scripts\PLAY_AMD.ps1").display().to_string();
+        let want = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", &script, "-GameDirectory", r"C:\Games\GTA VI\game", "-Console", "series-x"];
+        assert_eq!(args, want);
+        assert_eq!(script_args("param([string]$GameDirectoryName)"), Vec::<String>::new(), "only whole names");
+        std::fs::remove_dir_all(root.join("scripts")).unwrap();
+        assert_eq!(guess_for(&root, "victory-amd.exe", None), guess_start("victory-amd.exe"), "no script: the program");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_repo_with_only_test_releases_offers_its_newest_and_one_without_windows_files_none() {
+        let x = preview_from("VictoryX-dev/VictoryX", VICTORYX, Some(Maker::Amd)).unwrap();
+        assert_eq!((x.tag.as_str(), x.test), ("2026.12.08-r8", true));
+        assert_eq!(x.picked.as_deref(), Some("VictoryX-AMD-2026.12.08-r8-df9a8bd.zip"));
+        let err = preview_from("Zetsukae/Northstar", NORTHSTAR, Some(Maker::Amd)).unwrap_err();
+        assert!(err.contains("no release with a Windows download"), "{err}");
+    }
+
+    #[test]
+    fn a_later_release_takes_the_file_most_like_the_one_installed() {
+        let files = [asset("victory-amd.exe"), asset("victory-bogdy-v1.5.0-windows-x64-x86-64-v3.zip")];
+        let refs: Vec<&Asset> = files.iter().collect();
+        let like = Some("victory-bogdy-v1.4.0-windows-x64-x86-64-v3.zip");
+        assert_eq!(pick(&refs, like, Some(Maker::Amd)).as_deref(), Some("victory-bogdy-v1.5.0-windows-x64-x86-64-v3.zip"));
+        let a = Added { repo: "VictoryX-dev/VictoryX".into(), asset: "VictoryX-AMD-2026.12.08-r7-382641d.zip".into(), test_releases: true, ..Added::default() };
+        let r = check_from(VICTORYX, &a, Some(Maker::Nvidia)).release.unwrap();
+        assert_eq!((r.tag.as_str(), r.name.as_str()), ("2026.12.08-r8", "VictoryX-AMD-2026.12.08-r8-df9a8bd.zip"));
+        let off = Added { test_releases: false, ..a };
+        let found = check_from(VICTORYX, &off, Some(Maker::Amd));
+        assert!(found.only_test && found.release.unwrap_err().contains("only as test releases"));
+    }
+
+    #[test]
+    fn repos_become_safe_ids_and_odd_names_are_refused() {
+        assert!(valid_repo("mahanytt/victory-ma") && valid_repo("Kiloutre/kilo-nvidia"));
+        for bad in ["a", "a/b/c", "../x", "a/..", "a b/c", "a/", "a\\b/c"] {
+            assert!(!valid_repo(bad), "{bad}");
+        }
+        assert_eq!(id_of("TShadoFR/Leila"), "tshadofr-leila");
+        assert!(preview("not a repo").unwrap_err().contains("no GitHub repository"));
+    }
+
+    #[test]
+    fn the_start_command_is_guessed_split_and_kept_inside_the_folder() {
+        assert_eq!(guess_start("victory.exe"), "\"victory.exe\" run \"{game}\" --console {console} --execute");
+        assert_eq!(guess_start(r"bin\darner.exe"), "\"bin\\darner.exe\" play \"{game}\"");
+        assert_eq!(words(r#""bin\my build.exe" run "{game}"  --execute"#), [r"bin\my build.exe", "run", "{game}", "--execute"]);
+        let folder = std::env::temp_dir().join(format!("kira-added-test-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join("bin")).unwrap();
+        std::fs::write(folder.join("bin").join("larp.exe"), b"MZ").unwrap();
+        let game = Path::new(r"C:\Games\GTA VI\game_scarlett_master.exe");
+        let (exe, args) = command(&folder, &guess_start(r"bin\larp.exe"), game, "series-s").unwrap();
+        assert_eq!(exe, folder.join("bin").join("larp.exe"));
+        assert_eq!(args, ["run", r"C:\Games\GTA VI\game_scarlett_master.exe", "--console", "series-s", "--execute"]);
+        assert!(command(&folder, r#""..\evil.exe" run"#, game, "series-x").unwrap_err().contains("inside"));
+        assert!(command(&folder, r#"C:\Windows\System32\cmd.exe /c x"#, game, "series-x").unwrap_err().contains("inside"));
+        assert!(command(&folder, "bin\\larp.dll", game, "series-x").unwrap_err().contains(".exe, .cmd, .bat or .ps1"));
+        assert!(command(&folder, "", game, "series-x").is_err());
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn the_program_is_found_by_family_repo_name_or_depth() {
+        let root = std::env::temp_dir().join(format!("kira-added-prog-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for f in [r"bin\larp.exe", "Launcher.exe", r"tools\setup-helper.exe"] {
+            let p = root.join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, b"MZ").unwrap();
+        }
+        let entry = Added { repo: "ricerboy/dropitlikeitshot".into(), ..Added::default() };
+        assert_eq!(program_in(&root, &entry).unwrap(), PathBuf::from(r"bin\larp.exe"));
+        std::fs::remove_file(root.join(r"bin\larp.exe")).unwrap();
+        assert_eq!(program_in(&root, &entry).unwrap(), PathBuf::from("Launcher.exe"), "setup programs are never taken");
+        std::fs::write(root.join("dropitlikeitshot.exe"), b"MZ").unwrap();
+        assert_eq!(program_in(&root, &entry).unwrap(), PathBuf::from("dropitlikeitshot.exe"));
+        let kept = Added { program: "Launcher.exe".into(), ..entry };
+        assert_eq!(program_in(&root, &kept).unwrap(), PathBuf::from("Launcher.exe"), "the program installed before stays");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_update_keeps_the_files_the_build_made() {
+        let base = std::env::temp_dir().join(format!("kira-added-place-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (new, target) = (base.join("new"), base.join("target"));
+        std::fs::create_dir_all(new.join("bin")).unwrap();
+        std::fs::write(new.join("bin").join("a.exe"), b"new").unwrap();
+        place(&new, &target).unwrap();
+        assert!(target.join("bin").join("a.exe").is_file() && !new.exists(), "a first install moves in whole");
+        std::fs::write(target.join("settings.ini"), b"mine").unwrap();
+        std::fs::create_dir_all(new.join("bin")).unwrap();
+        std::fs::write(new.join("bin").join("a.exe"), b"newer").unwrap();
+        place(&new, &target).unwrap();
+        assert_eq!(std::fs::read(target.join("bin").join("a.exe")).unwrap(), b"newer");
+        assert_eq!(std::fs::read(target.join("settings.ini")).unwrap(), b"mine");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_defender_finding_or_a_failed_scan_stops_the_install() {
+        assert!(scan_result(Some(0)).is_ok());
+        assert!(scan_result(Some(2)).unwrap_err().contains("found a threat"));
+        assert!(scan_result(Some(1)).unwrap_err().contains("did not finish"));
+        assert!(scan_result(None).is_err());
+    }
+
+    #[test]
+    fn runtimes_json_keeps_its_entries_and_skips_broken_ones() {
+        let file = std::env::temp_dir().join(format!("kira-added-json-{}.json", std::process::id()));
+        std::fs::write(&file, r#"{"added":[{"repo":"mahanytt/victory-ma","name":"Victory MA","asset":"victory.exe",
+            "program":"victory.exe","start":null,"test_releases":false},{"repo":"../bad"},{"repo":"a/b","future_field":1}]}"#).unwrap();
+        let list = read(&file);
+        assert_eq!(list.len(), 2);
+        assert_eq!((list[0].name.as_str(), list[0].program.as_str()), ("Victory MA", "victory.exe"));
+        assert_eq!(list[1].repo, "a/b");
+        std::fs::write(&file, "not json").unwrap();
+        assert!(read(&file).is_empty());
+        let _ = std::fs::remove_file(&file);
+    }
+}
