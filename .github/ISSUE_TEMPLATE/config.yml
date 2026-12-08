@@ -1,0 +1,12 @@
+# Issue chooser: only the two forms, plus links for everything that is not a launcher bug or idea.
+blank_issues_enabled: false
+contact_links:
+  - name: Read the FAQ
+    url: https://realbritakee.github.io/Kira-Launcher/#faq
+    about: Installing, updating and what a PC needs. Most questions are answered there.
+  - name: Ask in Discussions
+    url: https://github.com/realBritakee/Kira-Launcher/discussions
+    about: Questions, help and chat about Kira.
+  - name: A bug inside the game or a runtime
+    url: https://github.com/realBritakee/Kira-Launcher/blob/main/CREDITS.md
+    about: Crashes and graphics bugs in the game go to the runtime's author. CREDITS.md names every runtime's author.

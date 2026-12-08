@@ -1,0 +1,71 @@
+# Bug report form for GitHub. GTAHub uses .forgejo/issue_template/bug.yaml.
+name: Bug report
+description: Something in the launcher does not work as it should.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. One problem per report, please, and update to the newest Kira first.
+        Kira is a launcher only: a crash or graphics bug inside the game goes to the runtime's author
+        (see CREDITS.md).
+  - type: input
+    id: version
+    attributes:
+      label: Kira version
+      description: The sidebar shows it next to the name Kira.
+      placeholder: "0.7.1"
+    validations:
+      required: true
+  - type: dropdown
+    id: runtime
+    attributes:
+      label: Runtime
+      options:
+        - None (launcher only)
+        - CNF Original
+        - LarpCity
+        - CNF AMD
+        - Darner (official)
+        - ReVIctory
+        - An added build (name it below)
+    validations:
+      required: true
+  - type: input
+    id: runtime-version
+    attributes:
+      label: Runtime version
+      description: The Runtimes page shows it under "Installed".
+      placeholder: "v1.2.4"
+  - type: textarea
+    id: steps
+    attributes:
+      label: What you did
+      description: The steps, one per line.
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: seen
+    attributes:
+      label: What you saw and what you expected
+      description: A screenshot helps; drag it here.
+    validations:
+      required: true
+  - type: textarea
+    id: pc
+    attributes:
+      label: Your PC
+      description: On the Stats page, press "Copy as text" under PC details and paste it here. It names no user.
+      render: text
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: |
+        The newest file in %LOCALAPPDATA%\kira\logs, if the problem is about starting a runtime. Remove private
+        data first.
+      render: text

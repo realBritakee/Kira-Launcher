@@ -1,0 +1,30 @@
+# Idea form for GitHub. GTAHub uses .forgejo/issue_template/idea.yaml.
+name: Idea
+description: Suggest something the launcher should do.
+title: "[Idea] "
+labels: ["idea"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea. Please describe the problem first; the solution can follow.
+        Questions go to Discussions, see the links on the previous page.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would it solve?
+      description: What can you not do today, or what is annoying?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: What should Kira do, and on which page?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you tried
+      description: Workarounds or other tools, if any.

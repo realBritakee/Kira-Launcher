@@ -3,9 +3,13 @@
 Thank you for helping. Kira is a launcher only: bugs inside a runtime go to that runtime's author (see
 [CREDITS.md](CREDITS.md)).
 
-- **Bugs and ideas**: open an issue with the matching form. For a bug, say which runtime, what you did and what
-  you saw; a screenshot helps.
-- **Code**: open a pull request with one change. Before you send it, run:
+- **Bugs and ideas**: open an issue and pick the **Bug report** or **Idea** form; the forms ask for what is
+  needed (Kira version, runtime, steps, your PC from the Stats page's "Copy as text").
+- **Questions**: ask in [Discussions](https://github.com/realBritakee/Kira-Launcher/discussions) or read the
+  [FAQ](https://realbritakee.github.io/Kira-Launcher/#faq).
+- **Security problems**: never in a public issue; see [SECURITY.md](SECURITY.md).
+- **Code**: open a pull request with one change and fill in its checklist. GitHub builds and tests every pull
+  request on Windows. Before you send it, run:
 
   ```powershell
   cargo test --release
