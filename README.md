@@ -8,6 +8,8 @@ by their own authors (see [CREDITS.md](CREDITS.md)); Kira downloads them from th
 CNF Original has no release page: `cnf-build.ps1` builds it from its author's source into a package that you
 install on the Runtimes page with "Install from file".
 
+![The Play page](screenshots/play.png)
+
 ## What it does
 
 - **Play**: start the game with the runtime you picked, with your save profile.
@@ -18,6 +20,10 @@ install on the Runtimes page with "Install from file".
 - **Stats**: a PC check (graphics card, Resizable BAR, GPU scheduling, memory speed, drive, page file) and live
   PC details.
 - **Settings**: game file, save profiles and save library, your own launcher music, updates, folders.
+
+![The Runtimes page](screenshots/runtimes.png)
+
+![The Settings page](screenshots/settings.png)
 
 ## Install
 
