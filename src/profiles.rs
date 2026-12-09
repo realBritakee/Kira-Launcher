@@ -58,6 +58,65 @@ pub fn old_kira() -> Option<PathBuf> {
     Some(crate::config::kira_home()?.join("data").join(TITLE).join("saves"))
 }
 
+/// LarpCity's own data folder `%LOCALAPPDATA%\larp\data\7952987A`: Kira before 1.0.0 started LarpCity
+/// without `LARP_DATA_DIR`, so its settings and saves went there (read once by `take_old_larp`).
+pub fn old_larp() -> Option<PathBuf> {
+    let local = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty())?;
+    Some(PathBuf::from(local).join("larp").join("data").join(TITLE))
+}
+
+/// Marks a LarpCity build whose old data was taken over (`<build>\data\.kira-took-old-larp`).
+const TOOK_OLD_LARP: &str = ".kira-took-old-larp";
+
+/// Once per LarpCity build: the files of LarpCity's old data folder `old` (settings.ini and the like,
+/// not `saves` or `temp`) are copied into `<build>\data\7952987A` where the build has none, and the
+/// saves there are copied into a new profile "LarpCity saves". `old` is only read. One line per thing
+/// it did.
+pub fn take_old_larp(root: &Path, old: &Path, build: &Path) -> Result<Vec<String>, String> {
+    let data = build.join("data");
+    let mark = data.join(TOOK_OLD_LARP);
+    if mark.exists() {
+        return Ok(Vec::new());
+    }
+    let mut did = Vec::new();
+    if is_real_dir(old) {
+        if copy_missing(old, &data.join(TITLE), &["saves", "temp"])? > 0 {
+            did.push(format!("LarpCity's settings were copied from {} into its own folder.", old.display()));
+        }
+        if has_files(&old.join("saves")) {
+            let name = unique(root, "LarpCity saves");
+            copy_tree(&old.join("saves"), &root.join(&name).join("saves"))?;
+            did.push(format!("LarpCity's saves from {} were copied into the profile \"{name}\".", old.display()));
+        }
+    }
+    std::fs::create_dir_all(&data).map_err(|e| format!("Could not create {}: {e}", data.display()))?;
+    std::fs::write(&mark, "LarpCity's old data folder was taken over by Kira.\n")
+        .map_err(|e| format!("Could not write {}: {e}", mark.display()))?;
+    Ok(did)
+}
+
+/// Copies every file under `from` that `to` lacks; links are skipped, and so are the top-level
+/// entries named in `skip`. The number of files copied.
+fn copy_missing(from: &Path, to: &Path, skip: &[&str]) -> Result<usize, String> {
+    let entries = std::fs::read_dir(from).map_err(|e| format!("Could not read {}: {e}", from.display()))?;
+    let mut copied = 0;
+    for entry in entries.flatten() {
+        let Ok(kind) = entry.file_type() else { continue };
+        let name = entry.file_name();
+        if kind.is_symlink() || skip.iter().any(|s| name.eq_ignore_ascii_case(s)) {
+            continue;
+        }
+        let (src, dst) = (entry.path(), to.join(&name));
+        if kind.is_dir() {
+            copied += copy_missing(&src, &dst, &[])?;
+        } else if !dst.exists() {
+            copy_file(&src, &dst)?;
+            copied += 1;
+        }
+    }
+    Ok(copied)
+}
+
 /// A build's save folder: `<build>\data\7952987A\saves` (larp's `LARP_DATA_DIR` is `<build>\data`).
 pub fn saves_of(build: &Path) -> PathBuf {
     build.join("data").join(TITLE).join("saves")
@@ -157,8 +216,8 @@ fn civil(days: i64) -> (i64, u32, u32) {
     (yoe + era * 400 + i64::from(month <= 2), month, day)
 }
 
-/// `YYYYMMDD-HHMMSS` in UTC, for backup names.
-fn stamp() -> String {
+/// `YYYYMMDD-HHMMSS` in UTC, for backup names (and the launcher's own log, `main.rs`).
+pub fn stamp() -> String {
     let now = secs(Some(SystemTime::now())).unwrap_or(0);
     let (y, m, d) = civil((now / 86_400) as i64);
     let t = now % 86_400;
@@ -401,7 +460,23 @@ fn junction(link: &Path, target: &Path) -> Result<(), String> {
 
 /// The settings files a profile keeps per build, relative to the build's folder.
 fn settings_files() -> [PathBuf; 2] {
-    [PathBuf::from(crate::package::OPTIONS), Path::new("data").join(TITLE).join("settings.ini")]
+    [PathBuf::from(crate::package::OPTIONS), game_settings()]
+}
+
+/// The game's own settings file (its F10 menu writes it), relative to the build's folder.
+fn game_settings() -> PathBuf {
+    Path::new("data").join(TITLE).join("settings.ini")
+}
+
+/// True when a profile other than `name` keeps a copy of build `id`'s file `rel`. The build's game
+/// settings are then that profile's (copied in at its start, back at its end), not the player's
+/// current ones: a profile without a copy must not take them.
+fn owned_elsewhere(root: &Path, name: &str, id: &str, rel: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(root) else { return false };
+    entries.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).any(|e| {
+        let other = e.file_name().to_string_lossy().into_owned();
+        !other.starts_with('.') && !other.eq_ignore_ascii_case(name) && settings_dir(root, &other, id).join(rel).is_file()
+    })
 }
 
 /// `<profile>\settings\<build>`: the profile's copy of build `id`'s settings files.
@@ -422,16 +497,18 @@ fn copy_file(from: &Path, to: &Path) -> Result<(), String> {
 }
 
 /// Copies the build's settings files the profile has no copy of yet into it (a profile made before
-/// L1c-2b, or a build installed later). True when it copied any.
+/// L1c-2b, or a build installed later). The game's settings file is left out when another profile
+/// keeps a copy (`owned_elsewhere`). True when it copied any.
 pub fn fill_settings(root: &Path, name: &str, id: &str, build: &Path) -> Result<bool, String> {
     let dir = settings_dir(root, name, id);
     let mut copied = false;
     for rel in settings_files() {
         let (mine, theirs) = (dir.join(&rel), build.join(&rel));
-        if !mine.is_file() && theirs.is_file() {
-            copy_file(&theirs, &mine)?;
-            copied = true;
+        if mine.is_file() || !theirs.is_file() || (rel == game_settings() && owned_elsewhere(root, name, id, &rel)) {
+            continue;
         }
+        copy_file(&theirs, &mine)?;
+        copied = true;
     }
     Ok(copied)
 }
@@ -439,16 +516,23 @@ pub fn fill_settings(root: &Path, name: &str, id: &str, build: &Path) -> Result<
 /// Before a start: the profile's settings files go into the build. options.ini is merged into the
 /// build's own (only the keys the build's file has take the profile's value), so a copy made before a
 /// package update never brings a key launch.ps1 refuses. Files the profile has no copy of are taken
-/// from the build first; the line says so.
+/// from the build first; the line says so. A profile without its own game settings while another
+/// profile has some starts with the game's defaults: the build's file (that profile's, which keeps
+/// its copy) is removed and the game writes a new one.
 pub fn settings_in(root: &Path, name: &str, id: &str, label: &str, build: &Path) -> Result<Option<String>, String> {
     if !root.join(name).is_dir() {
         return Err(format!("There is no save profile \"{name}\"."));
     }
     let filled = fill_settings(root, name, id, build)?;
     let dir = settings_dir(root, name, id);
+    let mut fresh = false;
     for rel in settings_files() {
         let (mine, theirs) = (dir.join(&rel), build.join(&rel));
         if !mine.is_file() {
+            if rel == game_settings() && theirs.is_file() {
+                std::fs::remove_file(&theirs).map_err(|e| format!("Could not remove {}: {e}", theirs.display()))?;
+                fresh = true;
+            }
             continue;
         }
         let options = rel.as_os_str() == crate::package::OPTIONS;
@@ -459,6 +543,11 @@ pub fn settings_in(root: &Path, name: &str, id: &str, label: &str, build: &Path)
             }
             _ => copy_file(&mine, &theirs)?,
         }
+    }
+    if fresh {
+        return Ok(Some(format!(
+            "The profile \"{name}\" has no game settings for {label} yet: the game starts with its defaults (F10 changes are kept in it)."
+        )));
     }
     Ok(filled.then(|| format!("The profile \"{name}\" had no settings for {label} yet: it took the current ones.")))
 }
@@ -817,6 +906,36 @@ mod tests {
     }
 
     #[test]
+    fn larpcitys_old_data_is_copied_once_into_its_folder_and_a_profile() {
+        // Layout as on a real PC (2026-12-09): settings.ini, menu_style.ini, storage, temp and saves.
+        let dir = temp("old-larp");
+        let (root, old, build) = (dir.join("profiles"), dir.join(r"larp\data\7952987A"), dir.join("build"));
+        write(&old.join("settings.ini"), "resolution = 2560x1440\n");
+        write(&old.join("menu_style.ini"), "style");
+        write(&old.join(r"storage\settings\settings.xml"), "<x/>");
+        write(&old.join(r"temp\telemetrycache.dat"), "t");
+        write(&old.join("saves").join(SLOT).join(r"SARC0015~1\v18\0"), "story save");
+        write(&build.join(r"data\7952987A\menu_style.ini"), "the build's own");
+        create(&root, "LarpCity saves").unwrap(); // the player's own profile of that name stays
+        let did = take_old_larp(&root, &old, &build).unwrap();
+        assert_eq!(did.len(), 2, "{did:?}");
+        let mine = build.join(r"data\7952987A");
+        assert_eq!(std::fs::read_to_string(mine.join("settings.ini")).unwrap(), "resolution = 2560x1440\n");
+        assert_eq!(std::fs::read_to_string(mine.join(r"storage\settings\settings.xml")).unwrap(), "<x/>");
+        assert_eq!(std::fs::read_to_string(mine.join("menu_style.ini")).unwrap(), "the build's own", "never overwritten");
+        assert!(!mine.join("temp").exists() && !mine.join("saves").exists(), "saves go to a profile, temp stays");
+        let copied = root.join(r"LarpCity saves 2\saves").join(SLOT).join(r"SARC0015~1\v18\0");
+        assert_eq!(std::fs::read_to_string(copied).unwrap(), "story save");
+        assert!(has_files(&old.join("saves")) && old.join("settings.ini").is_file(), "the old folder is only read");
+        assert!(take_old_larp(&root, &old, &build).unwrap().is_empty(), "only once");
+        assert!(!root.join("LarpCity saves 3").exists());
+        let fresh = dir.join("fresh");
+        assert!(take_old_larp(&root, &dir.join("missing"), &fresh).unwrap().is_empty(), "no old folder: nothing to say");
+        assert!(fresh.join("data").join(TOOK_OLD_LARP).is_file());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn days_become_dates() {
         assert_eq!(civil(0), (1970, 1, 1));
         assert_eq!(civil(11_017), (2000, 3, 1));
@@ -935,6 +1054,35 @@ mod tests {
         assert_eq!(std::fs::read_to_string(mine.join(SETTINGS)).unwrap(), "resolution = 2560x1440\n", "Default untouched");
         assert!(settings_in(&root, "Missing", "cnf-amd", "CNF AMD", &build).is_err());
         assert!(settings_out(&root, "Missing", "cnf-amd", &build).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_profile_without_game_settings_never_takes_another_profiles() {
+        // As found on 2026-12-09: B was made before CNF AMD's first start, A's start made the game's
+        // settings.ini and its end kept A's F10 change; B's start then took A's file.
+        let dir = temp("settings-owned");
+        let (root, build) = (dir.join("profiles"), dir.join("cnf-amd"));
+        write(&build.join("options.ini"), "fg_hudless = on\n");
+        create(&root, "A").unwrap();
+        create(&root, "B").unwrap();
+        fill_settings(&root, "A", "cnf-amd", &build).unwrap();
+        fill_settings(&root, "B", "cnf-amd", &build).unwrap();
+        assert_eq!(settings_in(&root, "A", "cnf-amd", "CNF AMD", &build), Ok(None));
+        write(&build.join(SETTINGS), "motion_blur = off\n"); // the game's first file, then F10
+        settings_out(&root, "A", "cnf-amd", &build).unwrap();
+        assert!(!fill_settings(&root, "B", "cnf-amd", &build).unwrap(), "the settings page takes nothing of A's");
+        let note = settings_in(&root, "B", "cnf-amd", "CNF AMD", &build).unwrap().unwrap();
+        assert!(note.contains("starts with its defaults"), "{note}");
+        assert!(!build.join(SETTINGS).exists(), "the game writes its defaults");
+        assert!(!settings_dir(&root, "B", "cnf-amd").join(SETTINGS).exists());
+        assert_eq!(std::fs::read_to_string(settings_dir(&root, "A", "cnf-amd").join(SETTINGS)).unwrap(), "motion_blur = off\n");
+        write(&build.join(SETTINGS), "motion_blur = default\n");
+        settings_out(&root, "B", "cnf-amd", &build).unwrap();
+        assert_eq!(settings_in(&root, "A", "cnf-amd", "CNF AMD", &build), Ok(None));
+        assert_eq!(std::fs::read_to_string(build.join(SETTINGS)).unwrap(), "motion_blur = off\n", "A's again");
+        assert_eq!(settings_in(&root, "B", "cnf-amd", "CNF AMD", &build), Ok(None), "B has its own now");
+        assert_eq!(std::fs::read_to_string(build.join(SETTINGS)).unwrap(), "motion_blur = default\n");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

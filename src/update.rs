@@ -335,8 +335,23 @@ fn install_now(status: &Shared, release: &Release) -> Result<PathBuf, String> {
     if let Err(e) = start_menu_shortcut(&app.join("kira-launcher.exe")) {
         set(status, |s| s.note = Some(e));
     }
+    apps_entry_version(&release.version);
     let _ = std::fs::remove_dir_all(&work);
     Ok(app)
+}
+
+/// The setup's entry in Windows "Apps" (`installer/kira.nsi`).
+const APPS_ENTRY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\KiraLauncher";
+
+/// After an update the setup's entry in "Apps" names the new version. Copies installed from the
+/// zip have no entry and get none; a failed write only leaves the old number shown there.
+fn apps_entry_version(version: &str) {
+    let reg = |args: &[&str]| {
+        quiet(Command::new("reg").args(args)).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+    };
+    if reg(&["query", APPS_ENTRY, "/v", "DisplayVersion"]) {
+        reg(&["add", APPS_ENTRY, "/v", "DisplayVersion", "/t", "REG_SZ", "/d", version, "/f"]);
+    }
 }
 
 /// The zip from its download link by curl, with the file's growing size as progress.

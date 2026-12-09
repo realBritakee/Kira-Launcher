@@ -167,7 +167,38 @@ function runtimeItem(option) {
 // letters while it loads, when it is not installed, or when its program has no icon.
 const iconFor = {};
 
+// The game's logo (assets.ps1 `img/gta-logo.png`): CNF's sidebar icon and above PLAY's title.
+// null while it loads, then true or false (a build from the public source has none).
+const GAME_LOGO = 'img/gta-logo.png';
+let gameLogo = null;
+
+function loadGameLogo() {
+  const probe = new Image();
+  probe.onload = () => {
+    gameLogo = true;
+    $('game-logo').src = GAME_LOGO;
+    $('game-logo').hidden = false;
+    document.querySelectorAll('.rt-item[data-id="cnf-group"] .rt-tile').forEach((t) => { t.dataset.icon = ''; });
+  };
+  probe.onerror = () => { gameLogo = false; };
+  probe.src = GAME_LOGO;
+}
+
+function showGameLogoTile(tile) {
+  if (tile.dataset.icon === 'game-logo') return;
+  tile.dataset.icon = 'game-logo';
+  const img = el('img');
+  img.src = GAME_LOGO;
+  img.alt = '';
+  tile.classList.add('has-icon', 'game-logo-tile');
+  tile.replaceChildren(img);
+}
+
 function showRuntimeIcon(tile, o) {
+  if (o.id === 'cnf-group' && gameLogo) {
+    showGameLogoTile(tile);
+    return;
+  }
   const key = o.ok ? `${o.icon}:${o.tag}` : '';
   if (tile.dataset.icon === key) return;
   tile.dataset.icon = key;
@@ -255,6 +286,9 @@ function readiness() {
   const added = addedOf(pick.id);
   if (added && !added.start) {
     return ['warn', 'Start command not saved', 'Check and save its start command on the Runtimes page, under Added.', false];
+  }
+  if (last.stopped && last.exit !== null && last.exit !== undefined) {
+    return ['ok', 'Stopped', `${last.run_name} was stopped. Ready to launch again.`, true];
   }
   if (last.exit !== null && last.exit !== undefined && last.exit !== 0) {
     return ['bad', 'Last run ended with an error', `${last.run_name} ended with code ${last.exit}. The log is below.`, true];
@@ -1494,7 +1528,7 @@ function setBwFilter(button) {
 function setRun(p) {
   const started = p.running && !last.running;
   const changed = p.running !== last.running;
-  last = { running: p.running, exit: p.exit, run_name: p.run_name, pid: p.pid };
+  last = { running: p.running, exit: p.exit, stopped: p.stopped, run_name: p.run_name, pid: p.pid };
   if (started) setDrawer(true);
   if (changed) updateMedia();
   $('preset').disabled = p.running;
@@ -2651,6 +2685,7 @@ function wire() {
 
 async function start() {
   setSideSmall(localStorage.getItem('kira.side-small') === '1');
+  loadGameLogo();
   startMedia();
   const info = await invoke('info');
   showInfo(info);

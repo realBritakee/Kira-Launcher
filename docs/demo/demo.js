@@ -123,7 +123,7 @@
     if (state.run.running) throw 'The game is already running.';
     if (!r.installed) throw `${r.name} is not installed.`;
     if (r.added && !r.start) throw 'Save its start command on the Runtimes page first.';
-    Object.assign(state.run, { running: true, pid: 4242, exit: null, name: r.name, log: `${HOME}\\logs\\${id}-demo.log (sample)` });
+    Object.assign(state.run, { running: true, pid: 4242, exit: null, stopped: false, name: r.name, log: `${HOME}\\logs\\${id}-demo.log (sample)` });
     addLines(startLines(r));
     if (!r.added) later(900, () => addLines(['shader cache: 155 replacements read, 0 refused', 'title mapped, save folder found']));
     later(1800, () => addLines(['Demo: the game would start now. This page runs on sample data, nothing starts on your PC.']));
@@ -132,7 +132,7 @@
 
   function stop() {
     if (!state.run.running) return null;
-    Object.assign(state.run, { running: false, exit: 0 });
+    Object.assign(state.run, { running: false, exit: 1, stopped: true });
     addLines(['> Stopped: the game ended (code 0).']);
     return null;
   }
@@ -269,7 +269,7 @@
     const from = Math.min(Math.max(0, Number(since) || 0), state.lines.length);
     const r = state.run;
     return {
-      lines: state.lines.slice(from), next: state.lines.length, running: r.running, pid: r.pid, exit: r.exit,
+      lines: state.lines.slice(from), next: state.lines.length, running: r.running, pid: r.pid, exit: r.exit, stopped: !!r.stopped,
       log: r.log, run_name: r.name, update: copy(state.update), runtimes: copy(state.runtimes),
     };
   }

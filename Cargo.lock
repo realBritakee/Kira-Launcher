@@ -1691,7 +1691,7 @@ dependencies = [
 
 [[package]]
 name = "kira-launcher"
-version = "0.7.1"
+version = "1.0.0"
 dependencies = [
  "png",
  "rfd",

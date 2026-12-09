@@ -66,6 +66,8 @@ struct Poll {
     running: bool,
     pid: Option<u32>,
     exit: Option<i32>,
+    /// The last run ended by the player's Stop.
+    stopped: bool,
     log: Option<String>,
     run_name: String,
     update: update::Status,
@@ -438,6 +440,11 @@ struct Place {
 fn settings_place(state: &State, id: &str) -> Result<Place, String> {
     let build = cnf_folder(id)?;
     let root = profiles_root()?;
+    if id == "larp" {
+        for line in take_old_larp(&root)? {
+            lock(&state.lines).push(line);
+        }
+    }
     if !root.join(profiles::DEFAULT).is_dir() {
         let undo = settings::undo_dir(id).ok_or("LOCALAPPDATA is not set.")?;
         return Ok(Place { dir: build, undo, profile: None });
@@ -543,16 +550,24 @@ fn profiles_root() -> Result<PathBuf, String> {
 /// Makes Default on first use (from CNF AMD's own saves, with both builds' current settings); one
 /// line per thing it did.
 fn ready_profiles(root: &Path) -> Result<Vec<String>, String> {
+    let mut did = take_old_larp(root)?;
     let builds = cnf_builds();
     let fresh = !root.join(profiles::DEFAULT).is_dir();
     let labelled: Vec<(&str, PathBuf)> = builds.iter().map(|(_, label, folder)| (*label, folder.clone())).collect();
-    let did = profiles::first_use(root, &labelled, profiles::old_kira().as_deref())?;
+    did.extend(profiles::first_use(root, &labelled, profiles::old_kira().as_deref())?);
     if fresh {
         for (id, _, folder) in &builds {
             profiles::fill_settings(root, profiles::DEFAULT, id, folder)?;
         }
     }
     Ok(did)
+}
+
+/// An installed LarpCity takes over its old data folder once (`profiles::take_old_larp`).
+fn take_old_larp(root: &Path) -> Result<Vec<String>, String> {
+    let build = runtimes::exe("larp").and_then(|exe| exe.parent().map(Path::to_path_buf));
+    let (Some(build), Some(old)) = (build, profiles::old_larp()) else { return Ok(Vec::new()) };
+    profiles::take_old_larp(root, &old, &build)
 }
 
 /// When this launcher runs no game and a start left its mark, the build's settings files go back
@@ -925,14 +940,51 @@ fn poll(state: tauri::State<'_, State>, since: usize) -> Poll {
     let mut run = lock(&state.run);
     settle(&state, &mut run);
     let Some(r) = run.as_mut() else {
-        return Poll { lines, next, running: false, pid: None, exit: None, log: None, run_name, update, runtimes };
+        return Poll { lines, next, running: false, pid: None, exit: None, stopped: false, log: None, run_name, update, runtimes };
     };
     let exit = r.ended();
     let log = shown(lock(&r.log).clone());
-    Poll { lines, next, running: exit.is_none(), pid: Some(r.pid), exit, log, run_name, update, runtimes }
+    let stopped = r.stopped;
+    Poll { lines, next, running: exit.is_none(), pid: Some(r.pid), exit, stopped, log, run_name, update, runtimes }
+}
+
+/// The launcher's own log `%LOCALAPPDATA%\kira\logs\launcher.log`: start, normal end and any panic
+/// with its place in the code (the window has no console, so a panic left no trace before 1.0.0).
+fn launcher_log() -> Option<PathBuf> {
+    Some(config::kira_home()?.join("logs").join("launcher.log"))
+}
+
+fn log_line(text: &str) {
+    use std::io::Write;
+    let Some(path) = launcher_log() else { return };
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let line = format!("{} UTC  {text}\n", profiles::stamp());
+    // Best effort: a log that cannot be written must not stop the launcher.
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = file.write_all(line.as_bytes());
+    }
+}
+
+/// Starts the log (a log over 1 MB starts again) and writes every panic into it.
+fn start_log() {
+    if let Some(path) = launcher_log()
+        && std::fs::metadata(&path).is_ok_and(|m| m.len() > 1 << 20)
+    {
+        let _ = std::fs::remove_file(&path);
+    }
+    log_line(&format!("Kira Launcher {} started (process {})", env!("CARGO_PKG_VERSION"), std::process::id()));
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let thread = std::thread::current().name().unwrap_or("unnamed").to_owned();
+        log_line(&format!("PANIC in thread {thread}: {info}"));
+        default(info);
+    }));
 }
 
 fn main() {
+    start_log();
     update::remove_old_files();
     let choices = config::load_choices();
     let state = State {
@@ -995,11 +1047,20 @@ fn main() {
             stop,
             poll
         ])
-        .run(tauri::generate_context!());
-    if let Err(e) = app {
-        eprintln!("Kira Launcher could not start: {e}");
-        std::process::exit(1);
-    }
+        .build(tauri::generate_context!());
+    let app = match app {
+        Ok(app) => app,
+        Err(e) => {
+            log_line(&format!("Could not start: {e}"));
+            eprintln!("Kira Launcher could not start: {e}");
+            std::process::exit(1);
+        }
+    };
+    app.run(|_, event| {
+        if let tauri::RunEvent::Exit = event {
+            log_line("Kira Launcher closed normally");
+        }
+    });
 }
 
 #[cfg(test)]

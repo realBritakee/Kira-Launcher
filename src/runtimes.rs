@@ -1114,6 +1114,9 @@ pub fn larp_env(exe: &Path) -> Vec<(String, String)> {
     vec![
         ("LARP_FSR_PATH".to_owned(), folder.join("fidelityfx").display().to_string()),
         ("LARP_HOST_MAX_WAVE".to_owned(), "32".to_owned()),
+        // Settings and saves in the build's own `data` folder, where Kira's settings page and save
+        // profiles work (without it larp uses %LOCALAPPDATA%\larp\data; profiles::take_old_larp).
+        ("LARP_DATA_DIR".to_owned(), folder.join("data").display().to_string()),
         // Starts in borderless full screen (larp-gpu `host.rs`).
         ("LARP_DISPLAY_MODE".to_owned(), "borderless".to_owned()),
         // Mouse look as strong as Darner's: larp scales a count by 0.00125, Darner's mnk.rs by
@@ -1192,8 +1195,9 @@ mod tests {
         let env = larp_env(exe);
         assert_eq!(env[0], ("LARP_FSR_PATH".to_owned(), r"C:\x\larp\fidelityfx".to_owned()));
         assert_eq!(env[1], ("LARP_HOST_MAX_WAVE".to_owned(), "32".to_owned()));
-        assert_eq!(env[2], ("LARP_DISPLAY_MODE".to_owned(), "borderless".to_owned()));
-        assert_eq!(env[3], ("LARP_MOUSE_SENS".to_owned(), "6.4".to_owned()));
+        assert_eq!(env[2], ("LARP_DATA_DIR".to_owned(), r"C:\x\larp\data".to_owned()), "where profiles link the saves");
+        assert_eq!(env[3], ("LARP_DISPLAY_MODE".to_owned(), "borderless".to_owned()));
+        assert_eq!(env[4], ("LARP_MOUSE_SENS".to_owned(), "6.4".to_owned()));
         assert!(files.contains(&PathBuf::from(SHADER_MARKER)), "the marker sits beside shader-replace, not in it");
     }
 

@@ -5,7 +5,7 @@
   <meta name="robots" content="noindex">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Kira Launcher</title>
-  <link rel="stylesheet" href="style.css?v=32">
+  <link rel="stylesheet" href="style.css?v=34">
 </head>
 <body>
   <aside class="side" id="side">
@@ -62,7 +62,10 @@
       <audio id="music" loop preload="auto"></audio>
       <div class="shade"></div>
       <section class="play-body">
-        <h1 class="game-title">Grand Theft Auto VI</h1>
+        <div class="title-block">
+          <img class="game-logo" id="game-logo" alt="" hidden>
+          <h1 class="game-title">Grand Theft Auto VI</h1>
+        </div>
         <p class="play-runtime"><span id="play-runtime">CNF</span><span class="play-hint" id="runtime-hint"></span></p>
         <div class="fields">
           <div class="field" id="kira-version-field">
@@ -584,6 +587,6 @@
   <script src="img/walls.js"></script>
   <script src="demo-data.js"></script>
   <script src="demo.js"></script>
-  <script src="app.js?v=51"></script>
+  <script src="app.js?v=52"></script>
 </body>
 </html>

@@ -18,7 +18,7 @@ const FONTS: &[&str] = &[
 ];
 
 /// The files `ui\` may hold, as paths with forward slashes.
-const PAGE: &[&str] = &["index.html", "app.js", "style.css", "img/logo.png", "img/walls.js"];
+const PAGE: &[&str] = &["index.html", "app.js", "style.css", "img/logo.png", "img/walls.js", "img/gta-logo.png"];
 
 /// Whether `rel` (a path inside `ui\`) may go into the exe.
 fn shipped(rel: &str) -> bool {

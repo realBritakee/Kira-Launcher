@@ -44,6 +44,8 @@ pub struct Run {
     child: Child,
     pub pid: u32,
     pub log: Arc<Mutex<Option<PathBuf>>>,
+    /// The player pressed Stop: the exit code taskkill leaves is no error.
+    pub stopped: bool,
 }
 
 /// Which file in `dir` is this run's log.
@@ -102,7 +104,7 @@ pub fn start(
     if let Some(watch) = watch {
         follow_log(pid, watch, lines.clone(), log.clone());
     }
-    Ok(Run { child, pid, log })
+    Ok(Run { child, pid, log, stopped: false })
 }
 
 impl Run {
@@ -117,6 +119,7 @@ impl Run {
 
     /// Ends kira.exe and every process it started, by its process id.
     pub fn stop(&mut self) -> Result<(), String> {
+        self.stopped = true;
         let status = Command::new("taskkill")
             .args(["/PID", &self.pid.to_string(), "/T", "/F"])
             .stdin(Stdio::null())
