@@ -65,6 +65,10 @@
           <img class="game-logo" id="game-logo" alt="" hidden>
           <h1 class="game-title">Grand Theft Auto VI</h1>
         </div>
+        <div class="play-total" id="play-total" hidden>
+          <span class="play-total-label">Play time</span>
+          <strong class="play-total-value" id="play-total-value">Not played yet</strong>
+        </div>
         <p class="play-runtime"><span id="play-runtime">CNF</span><span class="play-hint" id="runtime-hint"></span></p>
         <div class="fields">
           <div class="field" id="kira-version-field">
@@ -97,8 +101,14 @@
             <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></svg>
             Settings
           </button>
+          <button class="btn-side" id="play-plain" type="button" title="Starts the game once with VISE switched off; it comes back when the game ends." hidden>
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></svg>
+            Without mods
+          </button>
         </div>
         <p class="ready" id="ready"><span class="dot"></span><span class="ready-word" id="ready-word">Checking</span><span class="ready-text" id="ready-text"></span></p>
+        <p class="play-time" id="play-time" hidden></p>
+        <p class="play-time" id="play-vise" hidden></p>
       </section>
 
       <section class="news-strip" id="news-strip" aria-label="PortWatch news" hidden>
@@ -379,6 +389,16 @@
 
     <div class="page page-rows" id="page-stats" hidden>
       <div class="column stats-split">
+        <section class="rows rows-playtime" id="stats-playtime" hidden>
+          <div class="rows-head">
+            <div class="row-text">
+              <h2 class="rows-title">Playtime</h2>
+              <span class="row-desc">How long the game ran with Kira, from its start until it ended. Starts under a minute are not counted.</span>
+            </div>
+          </div>
+          <div id="playtime-rows"></div>
+        </section>
+
         <section class="rows">
           <div class="rows-head">
             <div class="row-text">
@@ -474,6 +494,13 @@
               <span class="row-desc" id="anim-desc">The PLAY page shows the wallpapers as a slideshow with a slow zoom. Off: one still wallpaper.</span>
             </div>
             <button class="switch" id="anim-switch" type="button" role="switch" aria-checked="true" aria-label="Animations"><span class="switch-knob"></span></button>
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <span class="row-name">Count playtime</span>
+              <span class="row-desc" id="playtime-desc">Kira notes how long the game runs with each build and save profile, and shows it on PLAY, Save profiles and Stats. Off: nothing is recorded or shown; times already saved are kept.</span>
+            </div>
+            <button class="switch" id="playtime-switch" type="button" role="switch" aria-checked="true" aria-label="Count playtime"><span class="switch-knob"></span></button>
           </div>
           <div class="row">
             <div class="row-text">

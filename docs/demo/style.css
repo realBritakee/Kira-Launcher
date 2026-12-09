@@ -180,6 +180,17 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .ready { margin-top: 14px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ready-word { font-weight: 700; font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; }
 .ready-text { font-size: 13px; color: var(--text-2); }
+.nowrap { white-space: nowrap; }
+.play-total { margin: 4px 0 14px; display: flex; flex-direction: column; gap: 2px; }
+.play-total[hidden] { display: none; }
+.play-total-label { font-size: 11px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-2); }
+.play-total-value { font-size: 22px; font-weight: 700; }
+.play-time { margin-top: 8px; font-size: 13px; color: var(--text-2); }
+.play-time[hidden] { display: none; }
+/* VISE block on a CNF card (V1c): label above, a line, then the buttons */
+.vise-box { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
+.vise-box[hidden] { display: none; }
+.vise-actions { flex-wrap: wrap; }
 .ready.is-ok .dot { background: var(--ok); }
 .ready.is-run .dot { background: var(--ok); box-shadow: 0 0 0 3px rgba(60, 207, 110, 0.2); }
 .ready.is-warn .dot { background: var(--warn); }
@@ -604,6 +615,9 @@ body.side-is-small .set-bar { left: var(--side-small); }
 @media (min-width: 1700px) {
   .stats-split { max-width: 1760px; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto auto; column-gap: 40px; row-gap: 0; align-items: start; }
   .stats-split > .rows { margin-top: 0; display: grid; grid-row: span 2; grid-template-rows: subgrid; align-content: start; }
+  /* Playtime sits above both columns, as wide as both. */
+  .stats-split > .rows-playtime { display: block; grid-column: 1 / -1; grid-row: auto; margin-bottom: 24px; }
+  .stats-split > .rows-playtime[hidden] { display: none; }
 }
 
 /* Wide windows (F1, launcher/DESIGN.md "Wide windows"). Text lines stay under about 900 px at every size. */

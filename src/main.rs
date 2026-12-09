@@ -15,8 +15,13 @@ mod gpu;
 mod icons;
 mod lab;
 mod launch;
+// The Mods page's engine (M2a); the commands come with M2b.
+#[allow(dead_code)]
+mod mods;
 mod package;
 mod pc;
+mod playtime;
+mod vise;
 mod portwatch;
 mod profiles;
 mod runtimes;
@@ -649,6 +654,12 @@ fn settle(state: &State, run: &mut Option<launch::Run>) {
     if game_running(run) {
         return;
     }
+    restore_vise(state);
+    if let Some(home) = playtime::dir()
+        && let Err(e) = playtime::settle(&home, run.as_ref().map(|r| r.pid), playtime::now())
+    {
+        lock(&state.lines).push(format!("{e} The session was not counted."));
+    }
     let Ok(root) = profiles_root() else { return };
     let Some((id, name)) = profiles::playing(&root) else { return };
     let folder = SAVE_BUILDS.iter().find(|(b, _)| *b == id).and_then(|_| runtimes::source(&id).and_then(runtimes::dir));
@@ -758,6 +769,11 @@ fn rename_profile(state: tauri::State<'_, State>, from: String, to: String) -> R
     let root = saves_free(&state)?;
     let current = lock(&state.choices).profile(&root);
     let name = profiles::rename(&root, &from, &to)?;
+    if let Some(home) = playtime::dir()
+        && let Err(e) = playtime::rename_profile(&home, &from, &name)
+    {
+        lock(&state.lines).push(format!("{e} The profile's playtime keeps its old name."));
+    }
     if current == from {
         choose_profile(&state, Some(name))?;
     }
@@ -955,9 +971,217 @@ fn added_start(id: &str, game: &Path, series_s: bool) -> Result<Start, String> {
     Ok(Start { name: "Added build", exe, args, cwd: Some(folder), env: Vec::new(), watch: None, save: launch::new_log(&format!("{id}-")), said, note: Some(note) })
 }
 
+/// The running game is a session (T1): its mark is written now and finished when the game ends. An added
+/// build counts under its repository's name; ReVIctory's launcher counts from its play log on.
+fn count_session(state: &State, pid: u32, runtime: &str, name: &str, profile: Option<String>) {
+    let Some(home) = playtime::dir() else { return };
+    let label = added::find(runtime).map_or_else(|| name.to_owned(), |entry| entry.repo);
+    let open = playtime::Open {
+        pid,
+        start: playtime::now(),
+        runtime: runtime.to_owned(),
+        label,
+        profile,
+        log: None,
+        from_log: runtime == "revictory",
+    };
+    if let Err(e) = playtime::begin(&home, &open) {
+        lock(&state.lines).push(format!("{e} This session will not be counted."));
+    }
+}
+
+/// What PLAY, the save profiles page and Stats show; nothing while "Count playtime" is off.
+#[derive(Serialize)]
+struct PlaytimePage {
+    enabled: bool,
+    summary: Option<playtime::Summary>,
+}
+
+#[tauri::command]
+fn playtime_summary(state: tauri::State<'_, State>) -> PlaytimePage {
+    let enabled = lock(&state.choices).count_playtime();
+    if !enabled {
+        return PlaytimePage { enabled, summary: None };
+    }
+    let names: Vec<String> = profiles_root().map(|root| profiles::list(&root).into_iter().map(|p| p.name).collect()).unwrap_or_default();
+    let summary = playtime::dir().map(|home| playtime::summary(&playtime::load(&home), &names));
+    PlaytimePage { enabled, summary }
+}
+
+/// The "Count playtime" switch. Off: the running session is dropped and nothing is shown; the file stays.
+#[tauri::command]
+fn set_playtime(state: tauri::State<'_, State>, on: bool) -> Result<(), String> {
+    let mut choices = lock(&state.choices);
+    choices.playtime = Some(on);
+    config::save_choices(&choices)?;
+    if !on && let Some(home) = playtime::dir() {
+        playtime::discard_open(&home);
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn play(state: tauri::State<'_, State>) -> Result<u32, String> {
-    if updating(&state) || runtimes::working(&state.runtimes) {
+    play_now(&state, false)
+}
+
+/// "Start once without mods": VISE is switched off for this start and on again when the game ends.
+#[tauri::command]
+fn play_without_mods(state: tauri::State<'_, State>) -> Result<u32, String> {
+    play_now(&state, true)
+}
+
+/// VISE in a runtime's program folder: its version and whether it is on (V1b; the install comes in V1c).
+#[derive(Serialize)]
+struct ViseInfo {
+    folder: Option<String>,
+    installed: Option<vise::Installed>,
+}
+
+/// The program folder of runtime `id` (`bin\` for CNF), where VISE's files go.
+fn vise_target(id: &str) -> Result<PathBuf, String> {
+    runtimes::exe(id).and_then(|exe| exe.parent().map(Path::to_path_buf)).ok_or_else(|| format!("\"{id}\" is not installed."))
+}
+
+#[tauri::command]
+async fn vise_info(runtime: String) -> ViseInfo {
+    let read = tauri::async_runtime::spawn_blocking(move || {
+        let target = vise_target(&runtime).ok();
+        ViseInfo { installed: target.as_deref().and_then(vise::installed), folder: target.map(|t| t.display().to_string()) }
+    });
+    read.await.unwrap_or(ViseInfo { folder: None, installed: None })
+}
+
+/// One VISE install, switch or removal at a time; the game does not start meanwhile.
+static VISE_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+struct ViseBusy;
+
+impl ViseBusy {
+    fn take() -> Result<ViseBusy, String> {
+        use std::sync::atomic::Ordering::SeqCst;
+        VISE_BUSY.compare_exchange(false, true, SeqCst, SeqCst).map(|_| ViseBusy).map_err(|_| "VISE is being changed: wait a moment.".to_owned())
+    }
+}
+
+impl Drop for ViseBusy {
+    fn drop(&mut self) {
+        VISE_BUSY.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// A change of VISE in runtime `id`'s folder may start: no game, no runtime install, no other change.
+/// The folder and the guard that holds the change.
+fn vise_change(state: &State, id: &str) -> Result<(PathBuf, ViseBusy), String> {
+    if game_running(&mut lock(&state.run)) {
+        return Err("Stop the game first: it is running.".into());
+    }
+    if runtimes::working(&state.runtimes) {
+        return Err("Wait until the install has finished.".into());
+    }
+    let target = vise_target(id)?;
+    Ok((target, ViseBusy::take()?))
+}
+
+/// The "Mods on" switch of a runtime's VISE. Not while the game runs (Windows holds the loaded files).
+#[tauri::command]
+async fn set_vise(state: tauri::State<'_, State>, runtime: String, on: bool) -> Result<(), String> {
+    let (target, busy) = vise_change(&state, &runtime)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _busy = busy;
+        vise::set_enabled(&target, on)
+    })
+    .await
+    .map_err(|e| format!("Switching VISE failed: {e}"))?
+}
+
+/// What the Install button offers: VISE's newest release (kept 15 minutes, `ask` asks GitHub again).
+#[derive(Serialize, Default)]
+struct ViseNewest {
+    version: Option<String>,
+    size: u64,
+    error: Option<String>,
+    limited_until: Option<u64>,
+}
+
+#[tauri::command]
+async fn vise_newest(ask: bool) -> ViseNewest {
+    let found = tauri::async_runtime::spawn_blocking(move || match vise::newest(ask) {
+        (Ok(r), limited_until) => ViseNewest { version: Some(vise::version_of(&r).to_owned()), size: r.size, error: None, limited_until },
+        (Err(e), limited_until) => ViseNewest { error: Some(e), limited_until, ..ViseNewest::default() },
+    });
+    found.await.unwrap_or_else(|e| ViseNewest { error: Some(format!("The check failed: {e}")), ..ViseNewest::default() })
+}
+
+/// Downloads VISE's newest release, checks it and installs or updates it in the runtime's folder.
+#[tauri::command]
+async fn install_vise(state: tauri::State<'_, State>, runtime: String) -> Result<vise::Installed, String> {
+    let (target, busy) = vise_change(&state, &runtime)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _busy = busy;
+        let release = vise::newest(false).0?;
+        vise::install_release(&target, &release)
+    })
+    .await
+    .map_err(|e| format!("Installing VISE failed: {e}"))?
+}
+
+/// Removes VISE from the runtime's folder; the files the player changed stay and come back by name.
+#[tauri::command]
+async fn remove_vise(state: tauri::State<'_, State>, runtime: String) -> Result<Vec<String>, String> {
+    let (target, busy) = vise_change(&state, &runtime)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _busy = busy;
+        vise::remove(&target)
+    })
+    .await
+    .map_err(|e| format!("Removing VISE failed: {e}"))?
+}
+
+/// What `vise.log` says about the last start with VISE (PLAY shows it).
+#[tauri::command]
+fn vise_log(runtime: String) -> vise::LogSummary {
+    vise_target(&runtime).map(|target| vise::log_summary(&target)).unwrap_or_default()
+}
+
+/// Opens VISE's `plugins`, `scripts` or `mods` folder of a runtime in Explorer.
+#[tauri::command]
+fn open_vise_folder(runtime: String, which: String) -> Result<(), String> {
+    let dir = vise::folder(&vise_target(&runtime)?, &which)?;
+    if !dir.is_dir() {
+        return Err("VISE is not installed there yet.".into());
+    }
+    launch::open_in_explorer(&dir)
+}
+
+/// Switches VISE on again after a run without mods (the game ended, or Kira was closed meanwhile).
+fn restore_vise(state: &State) {
+    static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let Some(home) = config::kira_home() else { return };
+    if !vise::paused(&home) {
+        return;
+    }
+    match vise::restore_paused(&home) {
+        Ok(_) => lock(&state.lines).push("VISE is on again.".into()),
+        Err(e) if !SAID.swap(true, std::sync::atomic::Ordering::Relaxed) => {
+            lock(&state.lines).push(format!("{e} VISE is still off; Kira tries again."));
+        }
+        Err(_) => {}
+    }
+}
+
+/// Start once without mods: VISE off in runtime `id`'s folder, noted so it comes back. `false`: nothing to switch off.
+fn pause_vise(id: &str, state: &State) -> Result<bool, String> {
+    let (Some(home), Ok(target)) = (config::kira_home(), vise_target(id)) else { return Ok(false) };
+    let paused = vise::pause_once(&home, &target)?;
+    if paused {
+        lock(&state.lines).push("VISE is off for this start; it comes back when the game ends.".into());
+    }
+    Ok(paused)
+}
+
+fn play_now(state: &State, plain: bool) -> Result<u32, String> {
+    if updating(state) || runtimes::working(&state.runtimes) || VISE_BUSY.load(std::sync::atomic::Ordering::SeqCst) {
         return Err("Wait until the install has finished.".into());
     }
     let mut run = lock(&state.run);
@@ -970,28 +1194,39 @@ fn play(state: tauri::State<'_, State>) -> Result<u32, String> {
         return Err(format!("The game was not found at {}. Choose it under Settings.", game.display()));
     }
     let preset = choices.preset(&state.presets.list).ok_or("There is no preset.")?;
-    settle(&state, &mut run);
-    // The profile's settings go in before the start is made: the original CNF's variables depend on them.
-    let (saves, playing) = profile_in(&choices, choices.runtime())?;
-    let start = start_for(choices.runtime(), &game, preset, choices.console() == "series-s")?;
-    lock(&state.lines).push(start.said);
-    for line in saves {
-        lock(&state.lines).push(line);
+    settle(state, &mut run);
+    let paused = plain && pause_vise(choices.runtime(), state)?;
+    let result = (|| -> Result<u32, String> {
+        // The profile's settings go in before the start is made: the original CNF's variables depend on them.
+        let (saves, playing) = profile_in(&choices, choices.runtime())?;
+        let start = start_for(choices.runtime(), &game, preset, choices.console() == "series-s")?;
+        lock(&state.lines).push(start.said);
+        for line in saves {
+            lock(&state.lines).push(line);
+        }
+        if let Some(note) = start.note {
+            lock(&state.lines).push(note.to_owned());
+        }
+        let started =
+            launch::start(&start.exe, &start.args, start.cwd.as_deref(), &start.env, start.watch, start.save, &state.lines)?;
+        let profile = playing.as_ref().map(|(_, name)| name.clone());
+        if let Some((id, name)) = playing
+            && let Err(e) = profiles_root().and_then(|root| profiles::mark_playing(&root, id, &name))
+        {
+            lock(&state.lines).push(format!("{e} The game's settings will not go back into the profile by themselves."));
+        }
+        let pid = started.pid;
+        if choices.count_playtime() {
+            count_session(state, pid, choices.runtime(), start.name, profile);
+        }
+        *run = Some(started);
+        *lock(&state.run_name) = start.name.to_owned();
+        Ok(pid)
+    })();
+    if paused && result.is_err() {
+        restore_vise(state); // the game did not start: VISE must not stay off
     }
-    if let Some(note) = start.note {
-        lock(&state.lines).push(note.to_owned());
-    }
-    let started =
-        launch::start(&start.exe, &start.args, start.cwd.as_deref(), &start.env, start.watch, start.save, &state.lines)?;
-    if let Some((id, name)) = playing
-        && let Err(e) = profiles_root().and_then(|root| profiles::mark_playing(&root, id, &name))
-    {
-        lock(&state.lines).push(format!("{e} The game's settings will not go back into the profile by themselves."));
-    }
-    let pid = started.pid;
-    *run = Some(started);
-    *lock(&state.run_name) = start.name.to_owned();
-    Ok(pid)
+    result
 }
 
 #[tauri::command]
@@ -1016,7 +1251,13 @@ fn poll(state: tauri::State<'_, State>, since: usize) -> Poll {
         return Poll { lines, next, running: false, pid: None, exit: None, stopped: false, log: None, run_name, update, runtimes };
     };
     let exit = r.ended();
-    let log = shown(lock(&r.log).clone());
+    let log_path = lock(&r.log).clone();
+    if exit.is_none()
+        && let Some(home) = playtime::dir()
+    {
+        playtime::upkeep(&home, log_path.as_deref(), playtime::now());
+    }
+    let log = shown(log_path);
     let stopped = r.stopped;
     Poll { lines, next, running: exit.is_none(), pid: Some(r.pid), exit, stopped, log, run_name, update, runtimes }
 }
@@ -1070,6 +1311,7 @@ fn main() {
         update: update::Shared::default(),
     };
     update::check(&state.update, false);
+    restore_vise(&state); // Kira was closed during a run without mods
     let app = tauri::Builder::default()
         .manage(state)
         .invoke_handler(tauri::generate_handler![
@@ -1118,6 +1360,16 @@ fn main() {
             open_link,
             check_update,
             install_update,
+            playtime_summary,
+            set_playtime,
+            vise_info,
+            set_vise,
+            vise_newest,
+            install_vise,
+            remove_vise,
+            vise_log,
+            open_vise_folder,
+            play_without_mods,
             play,
             stop,
             poll

@@ -1,0 +1,482 @@
+//! Playtime (T1): how long the player had the game running, per runtime and per save profile.
+//!
+//! `%LOCALAPPDATA%\kira\playtime.json` holds one JSON line per finished session. While a game runs,
+//! `playtime-open.json` holds the session that has not ended yet (start, the game's process id, the
+//! runtime, the profile). Kira finishes it when it sees the game end, or at its next start when it was
+//! closed meanwhile: then the end is the later of the mark's last change (touched every 30 seconds
+//! while Kira runs) and the log's last write. Starts shorter than a minute are not counted.
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+
+/// Shorter starts (a crash at load) add nothing.
+pub const MIN_SECS: u64 = 60;
+/// The open mark is touched at most this often while the game runs.
+const BEAT_SECS: u64 = 30;
+/// Sessions the page lists.
+const RECENT: usize = 10;
+const SESSIONS: &str = "playtime.json";
+const OPEN: &str = "playtime-open.json";
+
+/// One finished session.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Session {
+    pub start: u64,
+    pub end: u64,
+    /// The runtime's id ("cnf-amd") and the name it had then ("CNF AMD").
+    pub runtime: String,
+    pub label: String,
+    /// The save profile the start used; none for builds without profiles.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
+}
+
+impl Session {
+    fn secs(&self) -> u64 {
+        self.end.saturating_sub(self.start)
+    }
+}
+
+/// The session that is running now.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Open {
+    pub pid: u32,
+    pub start: u64,
+    pub runtime: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
+    /// The game's log, once Kira has seen it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub log: Option<String>,
+    /// The watched program is a launcher (ReVIctory's), so the game starts when its log appears.
+    #[serde(default)]
+    pub from_log: bool,
+}
+
+pub fn now() -> u64 {
+    secs_of(SystemTime::now())
+}
+
+fn secs_of(time: SystemTime) -> u64 {
+    time.duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+fn io_err(what: &str, path: &Path, e: &std::io::Error) -> String {
+    format!("Could not {what} {}: {e}", path.display())
+}
+
+/// A session starts: the mark is written (a start while Kira's counting is off writes nothing).
+pub fn begin(dir: &Path, open: &Open) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| io_err("create", dir, &e))?;
+    write_open(dir, open)
+}
+
+fn write_open(dir: &Path, open: &Open) -> Result<(), String> {
+    let path = dir.join(OPEN);
+    let text = serde_json::to_string(open).map_err(|e| e.to_string())?;
+    std::fs::write(&path, text).map_err(|e| io_err("write", &path, &e))
+}
+
+pub fn read_open(dir: &Path) -> Option<Open> {
+    serde_json::from_str(&std::fs::read_to_string(dir.join(OPEN)).ok()?).ok()
+}
+
+/// Forgets the running session without counting it (the switch was turned off).
+pub fn discard_open(dir: &Path) {
+    let _ = std::fs::remove_file(dir.join(OPEN));
+}
+
+fn modified(path: &Path) -> Option<u64> {
+    Some(secs_of(std::fs::metadata(path).ok()?.modified().ok()?))
+}
+
+/// While the game runs: notes its log in the mark (a launcher's session starts at the log's creation)
+/// and touches the mark now and then, so a closed Kira can still tell how long the game ran.
+pub fn upkeep(dir: &Path, log: Option<&Path>, now: u64) {
+    let Some(mut open) = read_open(dir) else { return };
+    if let Some(log) = log
+        && open.log.is_none()
+    {
+        open.log = Some(log.display().to_string());
+        if open.from_log
+            && let Some(made) = std::fs::metadata(log).ok().and_then(|m| m.created().ok())
+        {
+            open.start = secs_of(made).max(open.start);
+        }
+        let _ = write_open(dir, &open); // a mark that cannot be updated only costs accuracy
+        return;
+    }
+    let mark = dir.join(OPEN);
+    if modified(&mark).is_none_or(|m| now.saturating_sub(m) >= BEAT_SECS)
+        && let Ok(file) = std::fs::OpenOptions::new().write(true).open(&mark)
+    {
+        let _ = file.set_modified(SystemTime::now());
+    }
+}
+
+/// Finishes the open session when its game is gone. `own` is the process id of the run this launcher
+/// started and saw end: its end is now. Any other mark is from an earlier launcher: it is left while that
+/// process still lives, else it ends when the mark or the log was last written. A session of a launcher
+/// that never reached its game (no log) and one under a minute are dropped. The finished session.
+pub fn settle(dir: &Path, own: Option<u32>, now: u64) -> Result<Option<Session>, String> {
+    settle_with(dir, own, now, |open| process_running(open.pid, open.start))
+}
+
+fn settle_with(dir: &Path, own: Option<u32>, now: u64, running: impl Fn(&Open) -> bool) -> Result<Option<Session>, String> {
+    let Some(open) = read_open(dir) else { return Ok(None) };
+    let end = if own == Some(open.pid) {
+        now
+    } else if running(&open) {
+        return Ok(None);
+    } else {
+        let log = open.log.as_deref().and_then(|l| modified(Path::new(l))).unwrap_or(0);
+        modified(&dir.join(OPEN)).unwrap_or(0).max(log).min(now)
+    };
+    let path = dir.join(OPEN);
+    std::fs::remove_file(&path).map_err(|e| io_err("remove", &path, &e))?;
+    if open.from_log && open.log.is_none() {
+        return Ok(None);
+    }
+    let session = Session { start: open.start, end, runtime: open.runtime, label: open.label, profile: open.profile };
+    if session.secs() < MIN_SECS {
+        return Ok(None);
+    }
+    append(dir, &session)?;
+    Ok(Some(session))
+}
+
+fn append(dir: &Path, session: &Session) -> Result<(), String> {
+    let path = dir.join(SESSIONS);
+    let line = serde_json::to_string(session).map_err(|e| e.to_string())?;
+    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(&path).map_err(|e| io_err("open", &path, &e))?;
+    writeln!(file, "{line}").map_err(|e| io_err("write", &path, &e))
+}
+
+/// Every finished session, oldest first; a line that does not read is skipped.
+pub fn load(dir: &Path) -> Vec<Session> {
+    let text = std::fs::read_to_string(dir.join(SESSIONS)).unwrap_or_default();
+    text.lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
+}
+
+/// A renamed profile keeps its time: its sessions (and a running one) carry the new name. Other lines,
+/// also unreadable ones, stay as they are.
+pub fn rename_profile(dir: &Path, from: &str, to: &str) -> Result<(), String> {
+    let same = |name: &str| name.eq_ignore_ascii_case(from);
+    if let Some(mut open) = read_open(dir)
+        && open.profile.as_deref().is_some_and(same)
+    {
+        open.profile = Some(to.to_owned());
+        write_open(dir, &open)?;
+    }
+    let path = dir.join(SESSIONS);
+    let Ok(text) = std::fs::read_to_string(&path) else { return Ok(()) };
+    let mut out = String::new();
+    let mut changed = false;
+    for line in text.lines() {
+        let moved = serde_json::from_str::<Session>(line).ok().filter(|s| s.profile.as_deref().is_some_and(same));
+        match moved {
+            Some(mut s) => {
+                s.profile = Some(to.to_owned());
+                out.push_str(&serde_json::to_string(&s).map_err(|e| e.to_string())?);
+                changed = true;
+            }
+            None => out.push_str(line),
+        }
+        out.push('\n');
+    }
+    if !changed {
+        return Ok(());
+    }
+    let temp = dir.join(format!("{SESSIONS}.tmp"));
+    std::fs::write(&temp, out).map_err(|e| io_err("write", &temp, &e))?;
+    std::fs::rename(&temp, &path).map_err(|e| io_err("replace", &path, &e))
+}
+
+/// What the pages show.
+#[derive(Debug, Serialize)]
+pub struct Summary {
+    pub total: u64,
+    /// Most played first.
+    pub runtimes: Vec<RuntimeTime>,
+    /// One per existing profile, in the order given.
+    pub profiles: Vec<ProfileTime>,
+    /// Time of profiles that no longer exist (still in the total).
+    pub gone: u64,
+    /// The newest sessions first.
+    pub recent: Vec<Recent>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RuntimeTime {
+    pub id: String,
+    pub label: String,
+    pub secs: u64,
+    pub sessions: usize,
+    pub last_secs: u64,
+    pub last_end: u64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ProfileTime {
+    pub name: String,
+    pub secs: u64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Recent {
+    pub start: u64,
+    pub end: u64,
+    pub secs: u64,
+    pub label: String,
+    pub profile: Option<String>,
+    /// The session's profile was deleted since.
+    pub gone: bool,
+}
+
+pub fn summary(sessions: &[Session], profiles: &[String]) -> Summary {
+    let mut sorted: Vec<&Session> = sessions.iter().collect();
+    sorted.sort_by_key(|s| s.start);
+    let mut runtimes: Vec<RuntimeTime> = Vec::new();
+    for s in &sorted {
+        let at = runtimes.iter().position(|r| r.id == s.runtime).unwrap_or_else(|| {
+            runtimes.push(RuntimeTime { id: s.runtime.clone(), label: String::new(), secs: 0, sessions: 0, last_secs: 0, last_end: 0 });
+            runtimes.len() - 1
+        });
+        let r = &mut runtimes[at];
+        r.label.clone_from(&s.label);
+        r.secs += s.secs();
+        r.sessions += 1;
+        (r.last_secs, r.last_end) = (s.secs(), s.end);
+    }
+    runtimes.sort_by_key(|r| std::cmp::Reverse(r.secs));
+    let exists = |name: &str| profiles.iter().any(|p| p.eq_ignore_ascii_case(name));
+    let by_profile = profiles
+        .iter()
+        .map(|name| {
+            let secs = sorted.iter().filter(|s| s.profile.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(name))).map(|s| s.secs()).sum();
+            ProfileTime { name: name.clone(), secs }
+        })
+        .collect();
+    let gone = sorted.iter().filter(|s| s.profile.as_deref().is_some_and(|p| !exists(p))).map(|s| s.secs()).sum();
+    let recent = sorted
+        .iter()
+        .rev()
+        .take(RECENT)
+        .map(|s| Recent {
+            start: s.start,
+            end: s.end,
+            secs: s.secs(),
+            label: s.label.clone(),
+            profile: s.profile.clone(),
+            gone: s.profile.as_deref().is_some_and(|p| !exists(p)),
+        })
+        .collect();
+    Summary { total: sorted.iter().map(|s| s.secs()).sum(), runtimes, profiles: by_profile, gone, recent }
+}
+
+/// The open session's process still lives and is the one Kira started (a reused process id is not).
+fn process_running(pid: u32, started: u64) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, FILETIME};
+    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    const STILL_ACTIVE: u32 = 259;
+    const FILETIME_TO_UNIX: u64 = 11_644_473_600;
+    // SAFETY: the handle is closed before returning; every out pointer names a local that lives for the call.
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            return false;
+        }
+        let mut code = 0u32;
+        let (mut made, mut a, mut b, mut c) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
+        let alive = GetExitCodeProcess(handle, &mut code) != 0 && code == STILL_ACTIVE;
+        let times = GetProcessTimes(handle, &mut made, &mut a, &mut b, &mut c) != 0;
+        CloseHandle(handle);
+        let ticks = (u64::from(made.dwHighDateTime) << 32) | u64::from(made.dwLowDateTime);
+        let created = (ticks / 10_000_000).saturating_sub(FILETIME_TO_UNIX);
+        alive && (!times || created <= started + 10)
+    }
+}
+
+/// `%LOCALAPPDATA%\kira` (the same folder as `launcher.json`).
+pub fn dir() -> Option<PathBuf> {
+    crate::config::kira_home()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    fn test_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("kira-launcher-playtime-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn open(pid: u32, start: u64, profile: Option<&str>) -> Open {
+        Open { pid, start, runtime: "cnf-amd".into(), label: "CNF AMD".into(), profile: profile.map(str::to_owned), log: None, from_log: false }
+    }
+
+    fn set_modified(path: &Path, secs: u64) {
+        let file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+        file.set_modified(UNIX_EPOCH + Duration::from_secs(secs)).unwrap();
+    }
+
+    const T: u64 = 1_800_000_000;
+
+    #[test]
+    fn a_session_is_added_when_its_run_ends() {
+        let dir = test_dir("add");
+        begin(&dir, &open(10, T, Some("Default"))).unwrap();
+        let done = settle_with(&dir, Some(10), T + 2 * 3600 + 5 * 60, |_| true).unwrap().unwrap();
+        assert_eq!((done.start, done.end, done.profile.as_deref()), (T, T + 7500, Some("Default")));
+        assert!(read_open(&dir).is_none(), "the mark is gone");
+        assert_eq!(load(&dir), vec![done]);
+        assert_eq!(settle_with(&dir, Some(10), T + 9000, |_| true).unwrap(), None, "nothing open, nothing added");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_start_under_one_minute_adds_nothing() {
+        let dir = test_dir("short");
+        begin(&dir, &open(11, T, None)).unwrap();
+        assert_eq!(settle_with(&dir, Some(11), T + MIN_SECS - 1, |_| false).unwrap(), None);
+        assert!(load(&dir).is_empty() && read_open(&dir).is_none());
+        begin(&dir, &open(12, T, None)).unwrap();
+        assert!(settle_with(&dir, Some(12), T + MIN_SECS, |_| false).unwrap().is_some(), "exactly a minute counts");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_session_left_open_is_finished_at_the_next_start() {
+        let dir = test_dir("restart");
+        let log = dir.join("play.log");
+        std::fs::write(&log, "x").unwrap();
+        let mut mark = open(20, T, Some("Story"));
+        mark.log = Some(log.display().to_string());
+        begin(&dir, &mark).unwrap();
+        set_modified(&dir.join(OPEN), T + 1000);
+        set_modified(&log, T + 5400);
+        let now = T + 86_400;
+        assert_eq!(settle_with(&dir, None, now, |_| true).unwrap(), None, "the game still runs: the mark stays");
+        assert!(read_open(&dir).is_some());
+        let done = settle_with(&dir, None, now, |_| false).unwrap().unwrap();
+        assert_eq!(done.end, T + 5400, "the later of the mark and the log");
+        // Without a log the mark's last touch counts.
+        begin(&dir, &open(21, T + 100_000, None)).unwrap();
+        set_modified(&dir.join(OPEN), T + 100_000 + 600);
+        let done = settle_with(&dir, None, now + 200_000, |_| false).unwrap().unwrap();
+        assert_eq!(done.secs(), 600);
+        assert_eq!(load(&dir).len(), 2);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_end_never_lies_in_the_future() {
+        let dir = test_dir("future");
+        begin(&dir, &open(22, T, None)).unwrap();
+        set_modified(&dir.join(OPEN), T + 99_999);
+        let done = settle_with(&dir, None, T + 3600, |_| false).unwrap().unwrap();
+        assert_eq!(done.end, T + 3600);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_launcher_counts_from_its_log_and_not_at_all_without_one() {
+        let dir = test_dir("launcher");
+        let mut mark = open(30, T, None);
+        mark.runtime = "revictory".into();
+        mark.from_log = true;
+        begin(&dir, &mark).unwrap();
+        assert_eq!(settle_with(&dir, Some(30), T + 7200, |_| false).unwrap(), None, "only its menu was open");
+        assert!(load(&dir).is_empty());
+
+        begin(&dir, &mark).unwrap();
+        let log = dir.join("play-1.log");
+        std::fs::write(&log, "x").unwrap();
+        // The log appears now (a real time); the session starts there, not at the launcher's start.
+        let real = now();
+        let mut early = mark.clone();
+        early.start = real - 3600;
+        begin(&dir, &early).unwrap();
+        upkeep(&dir, Some(&log), real);
+        let noted = read_open(&dir).unwrap();
+        assert_eq!(noted.log.as_deref(), Some(log.display().to_string().as_str()));
+        assert!(noted.start >= real - 5, "start moved to the log's creation: {} vs {real}", noted.start);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_mark_is_touched_every_half_minute_not_more_often() {
+        let dir = test_dir("beat");
+        let base = now() - 1000; // a touch writes the real time
+        begin(&dir, &open(40, base, None)).unwrap();
+        let mark = dir.join(OPEN);
+        set_modified(&mark, base + 100);
+        upkeep(&dir, None, base + 100 + BEAT_SECS - 1);
+        assert_eq!(modified(&mark), Some(base + 100), "too early");
+        upkeep(&dir, None, base + 100 + BEAT_SECS);
+        assert!(modified(&mark).unwrap() > base + 100, "touched");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn session(runtime: &str, label: &str, start: u64, mins: u64, profile: Option<&str>) -> Session {
+        Session { start, end: start + mins * 60, runtime: runtime.into(), label: label.into(), profile: profile.map(str::to_owned) }
+    }
+
+    #[test]
+    fn a_renamed_profile_keeps_its_time_and_a_deleted_one_stays_in_the_total() {
+        let dir = test_dir("rename");
+        for s in [
+            session("cnf-amd", "CNF AMD", T, 60, Some("Story")),
+            session("larp", "LarpCity", T + 10_000, 30, Some("Default")),
+            session("darner", "Darner (official)", T + 20_000, 10, None),
+        ] {
+            append(&dir, &s).unwrap();
+        }
+        std::fs::write(dir.join(SESSIONS), format!("{}not json\n", std::fs::read_to_string(dir.join(SESSIONS)).unwrap())).unwrap();
+        rename_profile(&dir, "story", "Main story").unwrap();
+        let text = std::fs::read_to_string(dir.join(SESSIONS)).unwrap();
+        assert!(text.contains("not json"), "an unreadable line is kept");
+        let all = load(&dir);
+        assert_eq!(all.len(), 3);
+        let names = ["Main story".to_owned(), "Default".to_owned()];
+        let sum = summary(&all, &names);
+        assert_eq!(sum.profiles[0].secs, 3600, "the rename keeps the time");
+        assert_eq!((sum.total, sum.gone), (6000, 0));
+        // Deleted: only Default is left.
+        let sum = summary(&all, &["Default".to_owned()]);
+        assert_eq!((sum.total, sum.gone), (6000, 3600), "the deleted profile's hour stays in the total");
+        assert!(sum.recent.iter().any(|r| r.gone && r.profile.as_deref() == Some("Main story")));
+        assert!(sum.recent.iter().any(|r| !r.gone && r.profile.is_none()), "a build without profiles is not a deleted profile");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_summary_adds_up_per_runtime_and_lists_ten_sessions() {
+        let all: Vec<Session> = (0..12).map(|i| session(if i % 2 == 0 { "cnf-amd" } else { "larp" }, "x", T + i * 10_000, 10 + i, None)).collect();
+        let sum = summary(&all, &[]);
+        assert_eq!(sum.recent.len(), 10);
+        assert_eq!(sum.recent[0].start, T + 11 * 10_000, "newest first");
+        assert_eq!(sum.runtimes.len(), 2);
+        assert!(sum.runtimes[0].secs >= sum.runtimes[1].secs, "most played first");
+        let amd = sum.runtimes.iter().find(|r| r.id == "cnf-amd").unwrap();
+        assert_eq!((amd.sessions, amd.last_secs), (6, 20 * 60), "the last session is the newest one");
+        assert_eq!(summary(&[], &["Default".to_owned()]).total, 0);
+    }
+
+    #[test]
+    fn this_process_is_running_and_a_reused_id_is_not() {
+        let pid = std::process::id();
+        let start = now();
+        assert!(process_running(pid, start));
+        assert!(!process_running(pid, start - 100_000), "a process younger than the mark's start is another one");
+        assert!(!process_running(u32::MAX - 3, start));
+    }
+}

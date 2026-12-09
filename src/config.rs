@@ -98,6 +98,9 @@ pub struct Choices {
     /// Per runtime id: its "Test releases" switch; missing means off until the first check (U1).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub test_releases: BTreeMap<String, bool>,
+    /// The "Count playtime" switch (T1); missing means on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub playtime: Option<bool>,
 }
 
 /// The recommended CNF: AMD optimized on an AMD card, the original otherwise.
@@ -115,6 +118,11 @@ impl Choices {
             Some(id) if crate::runtimes::source(id).is_some() || crate::added::known(id) => id,
             _ => default_runtime(crate::gpu::maker()),
         }
+    }
+
+    /// Whether Kira records and shows playtime (T1).
+    pub fn count_playtime(&self) -> bool {
+        self.playtime != Some(false)
     }
 
     /// The chosen console; an unknown one counts as Series X.
@@ -232,11 +240,13 @@ mod tests {
             library: Some(r"D:\saves".into()),
             builds: BTreeMap::from([("larp".into(), "nvidia".into())]),
             test_releases: BTreeMap::from([("larp".into(), true), ("darner".into(), false)]),
+            playtime: Some(false),
         };
         write_choices(&file, &choices).unwrap();
         assert_eq!(read_choices(&file), Some(choices));
         assert_eq!(read_choices(&file).unwrap().runtime(), "cnf-amd");
         assert_eq!(read_choices(&file).unwrap().console(), "series-s");
+        assert!(!read_choices(&file).unwrap().count_playtime() && Choices::default().count_playtime(), "playtime counts unless switched off");
         let list = built_in();
         let unknown =
             Choices { game: None, preset: Some("gone".into()), runtime: Some("gone".into()), console: Some("ps5".into()), ..Default::default() };
@@ -250,7 +260,7 @@ mod tests {
         assert_eq!((old.runtime(), old.console()), (recommended, "series-x"));
         assert!(old.builds.is_empty() && old.test_releases.is_empty(), "a file from before U1 loads with no choices");
         let empty = serde_json::to_string(&Choices::default()).unwrap();
-        assert!(!empty.contains("builds") && !empty.contains("test_releases"), "nothing written until chosen");
+        assert!(!empty.contains("builds") && !empty.contains("test_releases") && !empty.contains("playtime"), "nothing written until chosen");
         for removed in ["kira", "kira2"] {
             let old = Choices { runtime: Some(removed.into()), ..Choices::default() };
             assert_eq!(old.runtime(), recommended, "{removed} is gone from the launcher");

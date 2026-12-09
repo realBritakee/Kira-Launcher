@@ -24,6 +24,22 @@
     timers: [],
   };
 
+  // Sample playtime (T1): a few finished sessions; the demo's own starts add none.
+  const NOW = Math.floor(Date.now() / 1000);
+  const DAY = 86400;
+  // VISE (V1): the demo's CNF builds start with it installed; the buttons change this sample state only.
+  const vise = { installed: true, on: true };
+  const playtime = {
+    on: true,
+    sessions: [
+      { start: NOW - 6 * DAY, secs: 5400, runtime: 'cnf-amd', label: 'CNF AMD optimized', profile: 'Default' },
+      { start: NOW - 3 * DAY, secs: 7500, runtime: 'cnf-amd', label: 'CNF AMD optimized', profile: 'Default' },
+      { start: NOW - 2 * DAY, secs: 1800, runtime: 'larp', label: 'LarpCity', profile: 'Default' },
+      { start: NOW - DAY - 7200, secs: 11400, runtime: 'cnf-amd', label: 'CNF AMD optimized', profile: 'Default' },
+      { start: NOW - 5400, secs: 3900, runtime: 'cnf-amd', label: 'CNF AMD optimized', profile: 'Default' },
+    ],
+  };
+
   const wait = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
   const runtime = (id) => state.runtimes.find((r) => r.id === id);
   const savesNow = () => ({ ...copy(state.saves), did: [], running: state.run.running });
@@ -135,6 +151,32 @@
     Object.assign(state.run, { running: false, exit: 1, stopped: true });
     addLines(['> Stopped: the game ended (code 0).']);
     return null;
+  }
+
+  // What the launcher's playtime_summary answers, worked out from the sample sessions.
+  function playtimeNow() {
+    if (!playtime.on) return { enabled: false, summary: null };
+    const sorted = playtime.sessions.slice().sort((a, b) => a.start - b.start);
+    const names = ((state.saves && state.saves.profiles) || []).map((p) => p.name);
+    const runtimes = [];
+    for (const s of sorted) {
+      let r = runtimes.find((x) => x.id === s.runtime);
+      if (!r) runtimes.push(r = { id: s.runtime, label: s.label, secs: 0, sessions: 0, last_secs: 0, last_end: 0 });
+      Object.assign(r, { secs: r.secs + s.secs, sessions: r.sessions + 1, last_secs: s.secs, last_end: s.start + s.secs });
+    }
+    runtimes.sort((a, b) => b.secs - a.secs);
+    return {
+      enabled: true,
+      summary: {
+        total: sorted.reduce((sum, s) => sum + s.secs, 0),
+        runtimes,
+        profiles: names.map((name) => ({ name, secs: sorted.filter((s) => s.profile === name).reduce((sum, s) => sum + s.secs, 0) })),
+        gone: 0,
+        recent: sorted.slice(-10).reverse().map((s) => ({
+          start: s.start, end: s.start + s.secs, secs: s.secs, label: s.label, profile: s.profile, gone: false,
+        })),
+      },
+    };
   }
 
   // ---- CNF settings pages, the analyzer and save profiles ----
@@ -487,6 +529,44 @@
     install_update() {
       tell('this copy has the newest release; the real launcher downloads and checks it here.');
       return null;
+    },
+    playtime_summary() {
+      return playtimeNow();
+    },
+    set_playtime({ on }) {
+      playtime.on = !!on;
+      return null;
+    },
+    vise_info({ runtime }) {
+      const installed = vise.installed ? { version: '0.3.2', enabled: vise.on } : null;
+      return { folder: `C:\\Users\\you\\AppData\\Local\\kira\\runtimes\\${runtime}\\bin`, installed };
+    },
+    vise_newest() {
+      return { version: '0.3.2', size: 3768827, error: null, limited_until: null };
+    },
+    async install_vise() {
+      await wait(800);
+      vise.installed = true;
+      vise.on = true;
+      return { version: '0.3.2', enabled: true };
+    },
+    remove_vise() {
+      vise.installed = false;
+      return [];
+    },
+    vise_log() {
+      return { found: true, matched: true, plugins: ['vise-menu.asi', 'vise-luau.asi', 'vise-mnk.asi'], problem: null };
+    },
+    set_vise({ on }) {
+      vise.on = !!on;
+      return null;
+    },
+    open_vise_folder({ which }) {
+      tell(`Kira would open VISE's ${which} folder in Explorer.`);
+      return null;
+    },
+    play_without_mods() {
+      return play();
     },
     play() {
       return play();

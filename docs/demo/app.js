@@ -265,6 +265,7 @@ function showRuntimeList() {
   $('runtime-hint').textContent = runtimeHint(pick);
   showPresetHint();
   showReady();
+  showPlayLine();
 }
 
 function chooseRuntime(id) {
@@ -307,6 +308,7 @@ function showReady() {
   play.textContent = last.running ? 'Stop' : 'Play';
   play.classList.toggle('is-stop', last.running);
   play.disabled = busy || !canPress;
+  $('play-plain').disabled = busy || !canPress || last.running;
 }
 
 // Runtimes page: one row per other runtime, built once and filled on every poll.
@@ -321,7 +323,7 @@ function removeButton(id) {
   remove.addEventListener('click', () => {
     if (!removeArmed[id]) {
       removeArmed[id] = true;
-      remove.textContent = 'Click again to remove';
+      remove.textContent = removeLabel(id);
       setTimeout(() => { removeArmed[id] = false; }, 4000);
       return;
     }
@@ -489,7 +491,7 @@ function showRuntimes(list, running) {
     ui.install.hidden = !offer;
     if (offer) ui.install.textContent = `${r.installed ? 'Update to' : 'Install'} ${r.release.tag}`;
     ui.remove.hidden = !r.installed || working;
-    ui.remove.textContent = removeArmed[r.id] ? 'Click again to remove' : 'Remove';
+    ui.remove.textContent = removeLabel(r.id);
     ui.install.disabled = running || busy;
     ui.remove.disabled = running || busy;
   }
@@ -745,9 +747,10 @@ function cnfCard(r) {
   again.addEventListener('click', () => act('install_runtime_file', { id: r.id }));
   actions.append(settings, again, remove);
   const choices = releaseChoices(r);
-  card.append(head, desc, choices.box, state, bar, actions);
+  const modLoader = VISE_IDS.includes(r.id) ? viseBox(r.id) : null;
+  card.append(head, desc, choices.box, state, bar, actions, ...(modLoader ? [modLoader.box] : []));
   $('cnf-cards').append(card);
-  return { card, tile, tags, desc, choices, state, bar, fill, remove, settings, again };
+  return { card, tile, tags, desc, choices, state, bar, fill, remove, settings, again, vise: modLoader };
 }
 
 // The tile shows the build's own program icon once the sidebar has loaded it.
@@ -792,8 +795,13 @@ function showCnf(list) {
     ui.settings.hidden = !r.installed || working;
     ui.again.hidden = !FROM_FILE.includes(id) || !r.installed || working;
     ui.again.disabled = last.running || busy;
-    ui.remove.textContent = removeArmed[id] ? 'Click again to remove' : 'Remove';
+    ui.remove.textContent = removeLabel(id);
     ui.remove.disabled = last.running || busy;
+    if (ui.vise && vise.seen[id] !== r.installed) {
+      vise.seen[id] = r.installed; // installed, updated or removed: VISE's state is read again
+      loadViseOf(id);
+    }
+    showViseCard(id);
     showCnfTile(ui.tile, r);
   }
 }
@@ -1532,6 +1540,9 @@ function setRun(p) {
   last = { running: p.running, exit: p.exit, stopped: p.stopped, run_name: p.run_name, pid: p.pid };
   if (started) setDrawer(true);
   if (changed) updateMedia();
+  if (changed && !p.running) loadPlaytime(); // the session that just ended is in the file by now
+  if (changed) for (const id of VISE_IDS) loadViseOf(id); // VISE's log and its state (a run without mods switches it)
+  if (p.running) refreshViseLog();
   $('preset').disabled = p.running;
   // Runtimes with their own settings menu do not use presets: the runtime line says so.
   $('preset-field').hidden = OWN_SETTINGS.includes(chosen);
@@ -2134,6 +2145,270 @@ function profileFacts(p) {
   return `${files}, ${sizeText(p.bytes)}${when}`;
 }
 
+// ---- VISE (V1): the mod loader in the CNF builds: install, update, on/off, remove, and its line on PLAY ----
+const VISE_IDS = ['cnf', 'cnf-amd'];
+const vise = { info: {}, log: {}, newest: null, working: {}, kept: {}, seen: {}, armed: {} };
+const VISE_WORKING = { install_vise: 'Installing VISE', set_vise: 'Switching VISE', remove_vise: 'Removing VISE' };
+
+const viseOf = (id) => (vise.info[id] && vise.info[id].installed) || null;
+
+// The Remove button's second click text: removing the runtime also removes VISE's files and the player's mods in bin\.
+function removeLabel(id) {
+  if (!removeArmed[id]) return 'Remove';
+  return viseOf(id) ? 'Click again: VISE and your mods go too' : 'Click again to remove';
+}
+
+async function loadViseOf(id) {
+  try {
+    const [info, log] = await Promise.all([invoke('vise_info', { runtime: id }), invoke('vise_log', { runtime: id })]);
+    vise.info[id] = info;
+    vise.log[id] = log;
+  } catch (e) {
+    console.warn('vise', e);
+    return;
+  }
+  showVise();
+}
+
+// VISE's newest release for the Install button; `ask` asks GitHub even when the list was kept.
+async function checkVise(ask) {
+  try {
+    vise.newest = await invoke('vise_newest', { ask });
+  } catch (e) {
+    console.warn('vise newest', e);
+    return;
+  }
+  showVise();
+}
+
+async function viseDo(id, command, args = {}) {
+  vise.working[id] = command;
+  vise.kept[id] = [];
+  showVise();
+  const result = await act(command, { runtime: id, ...args });
+  vise.working[id] = null;
+  if (command === 'remove_vise' && Array.isArray(result)) vise.kept[id] = result;
+  await loadViseOf(id);
+  if (command === 'install_vise') checkVise(false);
+}
+
+function viseButton(label, onClick, cls = 'btn') {
+  const button = el('button', cls, label);
+  button.type = 'button';
+  button.addEventListener('click', onClick);
+  return button;
+}
+
+// The block on a CNF card: a label, one line of state, then what can be done.
+function viseBox(id) {
+  const box = el('div', 'vise-box');
+  box.hidden = true;
+  const state = el('p', 'row-desc');
+  const actions = el('div', 'row-actions vise-actions');
+  const install = viseButton('Install VISE', () => viseDo(id, 'install_vise'), 'btn btn-accent');
+  const power = viseButton('Turn mods off', () => viseDo(id, 'set_vise', { on: !(viseOf(id) && viseOf(id).enabled) }));
+  const folders = ['plugins', 'scripts', 'mods'].map((which) => viseButton(`${which[0].toUpperCase()}${which.slice(1)} folder`, () => act('open_vise_folder', { runtime: id, which })));
+  const remove = viseButton('Remove VISE', () => {
+    if (!vise.armed[id]) {
+      vise.armed[id] = true;
+      remove.textContent = 'Click again to remove VISE';
+      setTimeout(() => { vise.armed[id] = false; showVise(); }, 4000);
+      return;
+    }
+    vise.armed[id] = false;
+    viseDo(id, 'remove_vise');
+  });
+  actions.append(install, power, ...folders, remove);
+  box.append(el('span', 'field-label', 'VISE mod loader'), state, actions);
+  return { box, state, install, power, folders, remove };
+}
+
+function viseStateText(id, info) {
+  const working = vise.working[id];
+  if (working) return `${VISE_WORKING[working]}...`;
+  const newest = vise.newest && vise.newest.version;
+  const kept = vise.kept[id] || [];
+  const keptText = kept.length ? ` Kept ${kept.length} file${kept.length === 1 ? '' : 's'} you changed: ${kept.join(', ')}.` : '';
+  if (!info.installed) {
+    const offer = newest
+      ? ` Install downloads VISE ${newest} (${sizeText(vise.newest.size)}) from github.com/letilav0/VISE and checks it against its checksums.`
+      : ' The release page did not answer yet.';
+    return `Not installed. Most mods need it: it loads plugins, scripts and mod files.${offer}${keptText}`;
+  }
+  const version = info.installed.version || 'unknown version';
+  const power = info.installed.enabled ? 'on' : 'off, mods do not load';
+  const update = newest && info.installed.version !== newest ? ` · ${newest} is available` : '';
+  return `Installed ${version} · ${power}${update}`;
+}
+
+function showViseCard(id) {
+  const ui = cnfCards[id] && cnfCards[id].vise;
+  const info = vise.info[id];
+  if (!ui) return;
+  ui.box.hidden = !(info && info.folder);
+  if (ui.box.hidden) return;
+  const inst = info.installed;
+  const newest = vise.newest && vise.newest.version;
+  const locked = last.running || busy || !!vise.working[id];
+  ui.state.textContent = viseStateText(id, info);
+  ui.install.hidden = !!inst && (!newest || inst.version === newest);
+  ui.install.textContent = inst ? 'Update VISE' : 'Install VISE';
+  ui.install.disabled = locked || !newest;
+  ui.power.hidden = !inst;
+  ui.power.textContent = inst && inst.enabled ? 'Turn mods off' : 'Turn mods on';
+  ui.power.disabled = locked;
+  for (const button of ui.folders) {
+    button.hidden = !inst;
+    button.disabled = locked;
+  }
+  ui.remove.hidden = !inst;
+  ui.remove.disabled = locked;
+  ui.remove.textContent = vise.armed[id] ? 'Click again to remove VISE' : 'Remove VISE';
+}
+
+// PLAY: one line about VISE for the chosen build, and the "Without mods" button while it is on.
+function showVisePlay() {
+  const info = vise.info[chosen];
+  const inst = VISE_IDS.includes(chosen) && info && info.installed;
+  const line = $('play-vise');
+  line.hidden = !inst;
+  $('play-plain').hidden = !(inst && inst.enabled);
+  if (!inst) return;
+  if (!inst.enabled) {
+    line.textContent = last.running ? 'VISE is off for this start: mods do not load.' : 'VISE is off: mods do not load. Turn it on on the CNF page.';
+    return;
+  }
+  const log = vise.log[chosen] || {};
+  let text = `VISE${inst.version ? ` ${inst.version}` : ''} is on`;
+  if (!log.found) text += ' · its log appears after the first start';
+  else if (log.matched && log.plugins.length) text += ` · loaded ${log.plugins.length} plugin${log.plugins.length === 1 ? '' : 's'} at the last start`;
+  else if (log.matched) text += ' · found the game at the last start but loaded no plugins';
+  else text += ` · did not load at the last start: ${log.problem || 'it did not recognise the game build, see vise.log'}`;
+  line.textContent = text;
+}
+
+function showVise() {
+  for (const id of VISE_IDS) showViseCard(id);
+  showVisePlay();
+}
+
+// While the game runs, VISE's log fills: PLAY's line follows it (at most every 5 s).
+let viseLogAt = 0;
+function refreshViseLog() {
+  const now = Date.now();
+  if (now - viseLogAt < 5000) return;
+  viseLogAt = now;
+  for (const id of VISE_IDS) {
+    invoke('vise_log', { runtime: id }).then((log) => {
+      vise.log[id] = log;
+      showVisePlay();
+    }).catch((e) => console.warn('vise log', e));
+  }
+}
+
+// ---- Playtime (T1): shown on PLAY, on the save profiles page and on Stats; Settings > Launcher switches it ----
+let playtime = { enabled: true, summary: null };
+
+// "12 h 30 min", "45 min": hours, never days.
+function hoursText(secs) {
+  const mins = Math.floor(secs / 60);
+  const [h, m] = [Math.floor(mins / 60), mins % 60];
+  if (!h) return `${m} min`;
+  return m ? `${h} h ${m} min` : `${h} h`;
+}
+
+// "today", "yesterday" or "3 Dec" for a time in seconds since 1970.
+function whenText(secs) {
+  const d = new Date(secs * 1000);
+  const dayStart = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const ago = Math.round((dayStart(new Date()) - dayStart(d)) / 86400000);
+  if (ago === 0) return 'today';
+  if (ago === 1) return 'yesterday';
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+}
+
+const playSummary = () => (playtime.enabled ? playtime.summary : null);
+
+function profilePlayed(name) {
+  const sum = playSummary();
+  const found = sum && sum.profiles.find((p) => p.name === name);
+  return found ? found.secs : 0;
+}
+
+async function loadPlaytime() {
+  try {
+    playtime = await invoke('playtime_summary');
+  } catch (e) {
+    console.warn('playtime', e);
+    return;
+  }
+  showPlaytime();
+}
+
+function showPlaytime() {
+  showPlayLine();
+  showPlaytimeSwitch();
+  showStatsPlaytime();
+  if (prof.saves) drawProfiles();
+}
+
+// Under the PLAY buttons: the time with the chosen build and its last session.
+function showPlayLine() {
+  showVisePlay();
+  const box = $('play-time');
+  const sum = playSummary();
+  // The game's total over every build, as its own value above the runtime.
+  $('play-total').hidden = !sum;
+  if (sum) $('play-total-value').textContent = sum.total >= 60 ? hoursText(sum.total) : 'Not played yet';
+  if (!sum || !sum.runtimes.length) {
+    box.hidden = true;
+    return;
+  }
+  const pick = runtimeOptions().find((o) => o.id === chosen);
+  const name = pick ? displayName(pick) : chosen;
+  const r = sum.runtimes.find((x) => x.id === chosen);
+  let text = r
+    ? `Played ${hoursText(r.secs)} with ${name} · last session ${hoursText(r.last_secs)}, ${whenText(r.last_end)}`
+    : `Not played with ${name} yet · ${hoursText(sum.total)} in total`;
+  if (addedOf(chosen)) text += ' · counts the whole run, also its own launcher';
+  box.textContent = text;
+  box.hidden = false;
+}
+
+function showPlaytimeSwitch() {
+  $('playtime-switch').setAttribute('aria-checked', String(playtime.enabled));
+}
+
+function playtimeRow(label, value) {
+  const row = el('div', 'detail-row');
+  row.append(el('span', 'detail-label', label), el('span', 'detail-value', value));
+  return row;
+}
+
+// Stats: the total, the time per build, then the last sessions.
+function showStatsPlaytime() {
+  const sum = playSummary();
+  $('stats-playtime').hidden = !sum;
+  if (!sum) return;
+  if (!sum.runtimes.length) {
+    $('playtime-rows').replaceChildren(el('p', 'detail-note', 'No playtime yet. It is counted from the next start on.'));
+    return;
+  }
+  const totals = el('div', 'detail-group');
+  totals.append(el('h3', 'detail-head', 'Total'), playtimeRow('All builds', hoursText(sum.total)));
+  for (const r of sum.runtimes) {
+    totals.append(playtimeRow(r.label, `${hoursText(r.secs)} · ${r.sessions} session${r.sessions === 1 ? '' : 's'}`));
+  }
+  if (sum.gone) totals.append(playtimeRow('Deleted profiles', `${hoursText(sum.gone)} (kept in the total)`));
+  const recent = el('div', 'detail-group');
+  recent.append(el('h3', 'detail-head', `Last ${sum.recent.length === 1 ? 'session' : `${sum.recent.length} sessions`}`));
+  for (const s of sum.recent) {
+    const profile = s.profile ? `${s.profile}${s.gone ? ' (deleted)' : ''}` : 'no save profile';
+    recent.append(playtimeRow(stamp(s.start * 1000), `${s.label} · ${profile} · ${hoursText(s.secs)}`));
+  }
+  $('playtime-rows').replaceChildren(totals, recent);
+}
+
 function zipFacts(z) {
   const when = z.changed ? `, ${dayOf(z.changed * 1000)}` : '';
   return `${z.file}, ${sizeText(z.bytes)}${when}`;
@@ -2154,6 +2429,7 @@ function showSaves(saves) {
   select.replaceChildren(...(saves.profiles.length ? saves.profiles.map((p) => p.name) : [saves.current]).map((n) => new Option(n, n)));
   select.value = saves.current;
   drawProfiles();
+  loadPlaytime(); // a created, renamed or deleted profile changes who the time belongs to
 }
 
 // On success the row edit closes; on a refusal (a taken or bad name) it stays open to correct.
@@ -2262,7 +2538,10 @@ function profileRow(p) {
   if (p.name === prof.saves.current) name.append(el('span', 'tag tag-kira', 'In use'));
   if (p.default) name.append(el('span', 'tag', 'Protected'));
   if (p.analyzer) name.append(el('span', 'tag', 'Made by the analyzer'));
-  text.append(name, el('span', 'row-desc', profileFacts(p)));
+  const desc = el('span', 'row-desc', profileFacts(p));
+  const played = profilePlayed(p.name);
+  if (played) desc.append(el('span', 'nowrap', ` · ${hoursText(played)} played`));
+  text.append(name, desc);
   const actions = el('div', 'row-actions prof-actions');
   actions.append(...profileActions(p));
   row.append(text, actions);
@@ -2599,6 +2878,10 @@ function startMedia() {
   });
   $('anim-switch').addEventListener('click', () => setMedia('anim', !media.anim));
   $('sound-switch').addEventListener('click', () => setMedia('sound', !media.sound));
+  $('playtime-switch').addEventListener('click', async () => {
+    await act('set_playtime', { on: !playtime.enabled });
+    await loadPlaytime();
+  });
   $('volume').addEventListener('input', () => setMedia('volume', Number($('volume').value)));
   $('sound-pick').addEventListener('click', pickMusic);
   $('sound-remove').addEventListener('click', removeMusic);
@@ -2652,9 +2935,16 @@ function wire() {
     else quietForLaunch();
     act(last.running ? 'stop' : 'play').then(updateMedia);
   });
+  $('play-plain').addEventListener('click', () => {
+    quietForLaunch();
+    act('play_without_mods').then(updateMedia);
+  });
   $('drawer-toggle').addEventListener('click', () => setDrawer(!$('drawer').classList.contains('is-open')));
   $('side-collapse').addEventListener('click', () => setSideSmall(!document.body.classList.contains('side-is-small')));
-  $('runtimes-check').addEventListener('click', () => act('check_runtimes', { ask: true }));
+  $('runtimes-check').addEventListener('click', () => {
+    act('check_runtimes', { ask: true });
+    checkVise(true);
+  });
   $('error-close').addEventListener('click', () => showError(''));
   for (const select of document.querySelectorAll('[data-console]')) {
     select.addEventListener('change', () => chooseConsole(select.value));
@@ -2722,6 +3012,8 @@ async function start() {
   fillPresets(info);
   wire();
   loadProfiles(false);
+  loadPlaytime();
+  checkVise(false);
   loadBoard(true);
   loadBuildWatch(true);
   await tick();

@@ -57,7 +57,9 @@ pub fn put_in_place(staged: &Path, target: &Path) -> Result<(), String> {
     if !had {
         return Ok(());
     }
-    let left = move_kept(&old, target);
+    let mut left: Vec<String> = move_kept(&old, target).into_iter().map(str::to_owned).collect();
+    // VISE and the player's plugins, scripts and mods sit in `bin\` and would go with the old folder.
+    left.extend(crate::vise::carry_over(&old.join("bin"), &target.join("bin")));
     if !left.is_empty() {
         return Err(format!(
             "The new version is in place, but {} could not be moved over; they are still in {}.",
