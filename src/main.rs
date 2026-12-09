@@ -6,7 +6,9 @@
 
 mod added;
 mod analyze;
+mod build_tools;
 mod buildwatch;
+mod cnf_build;
 mod config;
 mod github;
 mod gpu;
@@ -193,6 +195,22 @@ fn own_sound() -> Result<tauri::ipc::Response, String> {
 #[tauri::command]
 fn clear_sound() -> Result<(), String> {
     sound::clear()
+}
+
+/// The bytes Kira's own build tools use (Settings > Launcher, C3c).
+#[tauri::command]
+fn build_tools_size() -> u64 {
+    build_tools::own_bytes()
+}
+
+/// Removes Kira's own build tools (not Microsoft's C++ tools or a Rust the PC had) and returns the bytes freed.
+/// Not while CNF is being built from a src.zip.
+#[tauri::command]
+fn remove_build_tools(state: tauri::State<'_, State>) -> Result<u64, String> {
+    if runtimes::working(&state.runtimes) {
+        return Err("Wait until the install or build has finished.".into());
+    }
+    build_tools::remove_own()
 }
 
 /// Opens one of Kira's folders (or the presets file's folder) in Explorer.
@@ -390,25 +408,80 @@ fn remove_runtime(state: tauri::State<'_, State>, id: String) -> Result<(), Stri
     runtimes::remove(&state.runtimes, &id)
 }
 
-/// Installs a runtime without a release feed (CNF Original) from a package zip the player picks.
+/// Installs a runtime without a release feed (CNF Original) from a zip the player picks: the author's
+/// src.zip, which Kira builds (C3), or a package built before. A source whose build scripts Kira has
+/// not read asks first, naming them.
 #[tauri::command]
 async fn install_runtime_file(window: tauri::Window, state: tauri::State<'_, State>, id: String) -> Result<bool, String> {
     runtime_free(&state)?;
     let picked = tauri::async_runtime::spawn_blocking(move || {
-        rfd::FileDialog::new()
-            .set_title("Choose the CNF package (cnf-<date>.zip, made by cnf-build.ps1)")
-            .add_filter("CNF package", &["zip"])
+        let zip = rfd::FileDialog::new()
+            .set_title("Choose CNF's src.zip from the author's post (or a CNF package)")
+            .add_filter("CNF source or package", &["zip"])
             .set_parent(&window)
-            .pick_file()
+            .pick_file()?;
+        let go = scripts_accepted(&window, &zip).map(|go| go && tools_accepted(&window, &zip));
+        Some(go.map(|go| go.then_some(zip)))
     })
     .await
     .map_err(|e| format!("The file dialog failed: {e}"))?;
-    let Some(zip) = picked else { return Ok(false) };
+    let Some(zip) = picked.transpose()?.flatten() else { return Ok(false) };
     if game_running(&mut lock(&state.run)) {
         return Err("Stop the game first: it runs from this folder.".into());
     }
-    runtimes::install_file(&state.runtimes, &id, zip)?;
+    runtimes::install_file(&state.runtimes, &id, zip, &state.lines)?;
     Ok(true)
+}
+
+/// A src.zip whose build scripts are all ones Kira has read goes on; otherwise the player is told which
+/// ones are new and chooses (OK builds anyway). A package zip goes on without asking.
+fn scripts_accepted(window: &tauri::Window, zip: &Path) -> Result<bool, String> {
+    if !cnf_build::is_source(zip) {
+        return Ok(true);
+    }
+    let changed = cnf_build::changed_scripts(zip)?;
+    if changed.is_empty() {
+        return Ok(true);
+    }
+    let text = format!(
+        "This src.zip has build scripts Kira has not read before:\n\n{}\n\nThey run on this PC while CNF is built, \
+         like the game's own code later. Build it only if the zip comes from the author's own post.\n\n\
+         OK builds it anyway; Cancel stops here.",
+        changed.iter().map(|n| format!("  {n}")).collect::<Vec<_>>().join("\n")
+    );
+    let answer = rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Warning)
+        .set_title("New build scripts in CNF's source")
+        .set_description(text)
+        .set_buttons(rfd::MessageButtons::OkCancel)
+        .set_parent(window)
+        .show();
+    Ok(answer == rfd::MessageDialogResult::Ok)
+}
+
+/// A src.zip on a PC without every build tool: the missing ones are named with their size and source, and
+/// OK is the one click that installs them (C3b; the dialog's custom button text does not show on Windows). A package zip or a ready PC goes on.
+fn tools_accepted(window: &tauri::Window, zip: &Path) -> bool {
+    if !cnf_build::is_source(zip) {
+        return true;
+    }
+    let missing = build_tools::missing(&build_tools::found());
+    if missing.is_empty() {
+        return true;
+    }
+    let text = format!(
+        "Building CNF Original needs these tools, which this PC does not have yet:\n\n{}\n\n\
+         OK gets them from their makers, then builds CNF (5-15 minutes the first time). Cancel stops here.",
+        missing.iter().map(|t| format!("- {}", t.line())).collect::<Vec<_>>().join("\n\n")
+    );
+    let answer = rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Info)
+        .set_title("Build tools for CNF Original")
+        .set_description(text)
+        .set_buttons(rfd::MessageButtons::OkCancel)
+        .set_parent(window)
+        .show();
+    answer == rfd::MessageDialogResult::Ok
 }
 
 /// The CNF builds that have a settings page (L1c-1).
@@ -1035,6 +1108,8 @@ fn main() {
             own_sound_name,
             own_sound,
             clear_sound,
+            build_tools_size,
+            remove_build_tools,
             open_folder,
             pc_check,
             pc_live,

@@ -185,7 +185,7 @@ pub fn launch_args(folder: &Path, series_s: bool) -> Vec<String> {
 
 // ---- CNF Original (C2b) ----
 //
-// The package Kira builds from the author's src.zip (`cnf-build.ps1`, C2a) holds the program only:
+// The package Kira builds from the author's src.zip (`cnf_build.rs`, C3) holds the program only:
 // `bin\larp.exe`, `bin\shader-replace\`, `bin\SDL3.dll`, `bin\D3D12\`, LICENSE, version.txt, BUILD.txt.
 // The author's own larp.zip adds start scripts, options.ini and bindings.ini (read as text
 // 2026-12-07, its `bin\launch.ps1`, `bin\options.ps1` and `bindings.ini`). Kira runs none of
@@ -276,7 +276,7 @@ pub const CNF_RESOLUTIONS: [&str; 5] = ["3840x2160", "2560x1440", "1920x1080", "
 pub fn check_cnf_package(root: &Path) -> Result<(), String> {
     let version = std::fs::read_to_string(root.join("version.txt")).unwrap_or_default();
     if !version.trim_start().starts_with("cnf-") || !root.join("BUILD.txt").is_file() {
-        return Err("This file is no CNF package built by Kira (cnf-build.ps1): its version.txt or BUILD.txt is missing.".into());
+        return Err("This file is neither CNF's src.zip nor a package built by Kira: its version.txt or BUILD.txt is missing.".into());
     }
     let needed = [r"bin\shader-replace", r"bin\SDL3.dll", r"bin\D3D12\D3D12Core.dll"];
     match needed.iter().find(|p| !root.join(p).exists()) {
@@ -477,7 +477,7 @@ mod tests {
         let root = temp("cnf-package");
         let (target, staged) = (root.join("cnf"), root.join(".staged"));
         write(&staged.join(r"bin\larp.exe"), "MZ");
-        assert!(check_cnf_package(&staged).unwrap_err().contains("no CNF package"));
+        assert!(check_cnf_package(&staged).unwrap_err().contains("neither CNF's src.zip"));
         write(&staged.join("version.txt"), "cnf-2026.12.06.0018\n936c\n");
         write(&staged.join("BUILD.txt"), "built");
         assert!(check_cnf_package(&staged).unwrap_err().contains("shader-replace"));

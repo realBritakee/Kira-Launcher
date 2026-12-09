@@ -330,8 +330,8 @@
     install_runtime_file({ id }) {
       runtimeFree();
       const r = needRuntime(id);
-      tell('Kira would ask for the package file built by cnf-build.ps1 (cnf-<date>.zip); the sample one is used.');
-      Object.assign(r, { phase: 'installing', note: 'Checking the package' });
+      tell("Kira would ask for the author's src.zip and build it (5-15 minutes the first time); the demo skips that.");
+      Object.assign(r, { phase: 'installing', note: 'Building CNF Original: 312 of 540 parts' });
       later(1500, () => finishInstall(r, r.installed || 'cnf-2026-12-07'));
       return true;
     },
@@ -453,6 +453,12 @@
     },
     clear_sound() {
       return null;
+    },
+    build_tools_size() {
+      return 0;
+    },
+    remove_build_tools() {
+      return 0;
     },
     open_folder({ which }) {
       tell(`Kira would open ${FOLDERS[which] || 'that folder'} in Explorer.`);

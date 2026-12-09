@@ -2,6 +2,21 @@
 
 All notable changes to the Kira Launcher. Newest first.
 
+## 1.1.0 - CNF Original built by Kira
+
+- CNF Original has no release page, only a source zip (`src.zip`) in its author's post. Save it, choose it on the
+  Runtimes page with "Install from file", and Kira builds the game files from it and installs them (about 2
+  minutes with the tools below, longer the first time). A package zip made earlier still installs.
+- Kira checks the build tools first: Rust, Microsoft's C++ build tools with a Windows SDK, and the shader
+  compiler dxc. A missing one is listed with its size and source; nothing is installed until you click OK.
+  Rust and dxc go into Kira's own folder; Microsoft's installer asks for administrator rights and for you to
+  accept its licence.
+- If the source zip holds build scripts Kira has not read before, Kira names them and builds only after you
+  confirm. Only build a zip that comes from the author's own post.
+- Settings > Launcher > Build tools shows how much space Kira's own build tools use and removes them again
+  (Microsoft's C++ tools and a Rust you installed yourself stay).
+- CNF Original is built for NVIDIA cards; on Radeon cards use CNF AMD optimized.
+
 ## 1.0.0 - installer and website
 
 - Each release now has two downloads: the setup `kira-setup-<version>.exe` and the portable `kira-<version>.zip`.

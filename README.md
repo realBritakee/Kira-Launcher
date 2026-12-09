@@ -7,8 +7,10 @@ Website and download: https://realbritakee.github.io/Kira-Launcher/
 
 Kira holds no game code and no game files. You need your own copy of the game. The runtimes it installs are made
 by their own authors (see [CREDITS.md](CREDITS.md)); Kira downloads them from their authors' release pages.
-CNF Original has no release page: `cnf-build.ps1` builds it from its author's source into a package that you
-install on the Runtimes page with "Install from file".
+CNF Original has no release page, only a source zip (`src.zip`) in its author's post. Save it and choose it on the
+Runtimes page with "Install from file": Kira builds it (installing Rust, the shader compiler and, if missing,
+Microsoft's C++ build tools after one click) and installs the result. Settings > Launcher > Build tools removes
+Kira's own copies again.
 
 ![The Play page](screenshots/play.png)
 
@@ -24,6 +26,8 @@ install on the Runtimes page with "Install from file".
 - **Settings**: game file, save profiles and save library, your own launcher music, updates, folders.
 
 ![The Runtimes page](screenshots/runtimes.png)
+
+![The Watcher page](screenshots/watcher.png)
 
 ![The Settings page](screenshots/settings.png)
 

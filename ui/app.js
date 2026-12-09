@@ -31,7 +31,7 @@ const RUNTIME_TILES = { darner: 'D', revictory: 'RV', cnf: 'C', larp: 'LC', 'cnf
 const OWN_SETTINGS = ['revictory', 'cnf', 'larp', 'cnf-amd'];
 // The CNF page's builds, in its order; all start as the console chosen there or on PLAY.
 const CNF_IDS = ['cnf', 'larp', 'cnf-amd'];
-// Runtimes without a release page: installed from a package file (CNF Original, from cnf-build.ps1).
+// Runtimes without a release page: installed from a file (CNF Original: the author's src.zip, built by Kira).
 const FROM_FILE = ['cnf'];
 const PAGES = ['play', 'runtimes', 'watcher', 'stats', 'settings', 'cnfset', 'profiles'];
 let pageNow = 'play';
@@ -78,6 +78,7 @@ function showPage(name) {
   // The Runtimes page asks Stats for the graphics card too: "Best for your card" follows it.
   if (['stats', 'runtimes'].includes(name) && !pcChecked) runPcCheck();
   if (name === 'stats') startLive(); else stopLive();
+  if (name === 'settings') loadBuildTools().catch((e) => showError(String(e)));
   if (['runtimes', 'watcher'].includes(name) && !runtimesChecked) {
     runtimesChecked = true;
     act('check_runtimes');
@@ -461,8 +462,8 @@ function releaseText(r) {
   }
   if (FROM_FILE.includes(r.id)) {
     return r.installed
-      ? `Installed: ${r.installed}. A newer package: Install from file again.`
-      : 'Not installed. Choose the package Kira built from the source (cnf-<date>.zip) with Install from file.';
+      ? `Installed: ${r.installed}. A newer src.zip from the author: Install from file again.`
+      : "Not installed. Save src.zip from the author's post on Fluxer, then choose it with Install from file: Kira builds it.";
   }
   if (!rel && r.only_test) return r.installed ? `Installed: ${r.installed}. ${r.note}` : r.note;
   if (!rel) return r.installed ? `Installed: ${r.installed}.` : 'Not installed.';
@@ -2556,6 +2557,34 @@ async function removeMusic() {
   await loadMusic();
 }
 
+// Settings > Launcher > Build tools (C3c): the size of Kira's own build folder and a two-click remove.
+let toolsArmed = 0;
+
+async function loadBuildTools() {
+  const bytes = await invoke('build_tools_size');
+  const button = $('tools-remove');
+  clearTimeout(toolsArmed);
+  button.textContent = 'Remove';
+  button.disabled = bytes === 0;
+  $('tools-desc').textContent = bytes === 0
+    ? 'Kira has installed no build tools. They are added when you build CNF Original from its src.zip.'
+    : `Rust and the shader compiler Kira installed to build CNF Original, with their downloads: ${sizeText(bytes)}. `
+      + "Microsoft's C++ tools stay: remove those in Windows under Settings, Apps. CNF Original stays installed.";
+}
+
+async function removeBuildTools() {
+  const button = $('tools-remove');
+  if (button.textContent === 'Remove') {
+    button.textContent = 'Click again to remove';
+    toolsArmed = setTimeout(() => { button.textContent = 'Remove'; }, 4000);
+    return;
+  }
+  clearTimeout(toolsArmed);
+  const freed = await act('remove_build_tools');
+  await loadBuildTools();
+  if (typeof freed === 'number') $('tools-desc').textContent = `Removed, ${sizeText(freed)} freed. They are installed again when you build CNF Original.`;
+}
+
 function startMedia() {
   const music = $('music');
   music.addEventListener('canplay', () => {
@@ -2573,6 +2602,7 @@ function startMedia() {
   $('volume').addEventListener('input', () => setMedia('volume', Number($('volume').value)));
   $('sound-pick').addEventListener('click', pickMusic);
   $('sound-remove').addEventListener('click', removeMusic);
+  $('tools-remove').addEventListener('click', removeBuildTools);
   loadMusic().catch((e) => showError(String(e)));
   document.addEventListener('visibilitychange', updateMedia);
   window.addEventListener('focus', updateMedia);

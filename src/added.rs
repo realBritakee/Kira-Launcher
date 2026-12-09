@@ -547,7 +547,7 @@ fn single_folder(staged: &Path) -> PathBuf {
 
 /// Windows Defender's scan of `path` (its MpCmdRun: 0 = nothing found, 2 = a finding). A finding
 /// or a scan that could not run stops the install.
-fn defender_scan(path: &Path) -> Result<(), String> {
+pub(crate) fn defender_scan(path: &Path) -> Result<(), String> {
     let files = std::env::var_os("ProgramFiles").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Program Files"));
     let tool = files.join("Windows Defender").join("MpCmdRun.exe");
     if !tool.is_file() {

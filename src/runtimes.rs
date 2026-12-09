@@ -128,9 +128,9 @@ pub const SOURCES: [Source; 5] = [
         links: &[("GitHub", "https://github.com/iceboerg00/larp-amd")],
     },
     // CNF Original: the author ("cnf" on Fluxer) has no repository and no release feed, only posts
-    // with a src.zip. Kira's `cnf-build.ps1` (C2a) builds that into a package zip, which the player
-    // installs with "Install from file" ([`install_file`]); `package.rs` starts it as the author's
-    // launch.ps1 does. An empty `api` marks a runtime without a feed ([`from_file`]).
+    // with a src.zip. The player chooses that with "Install from file" ([`install_file`]) and Kira builds
+    // it (`cnf_build.rs`, C3); `package.rs` starts it as the author's launch.ps1 does. An empty `api`
+    // marks a runtime without a feed ([`from_file`]).
     Source {
         id: "cnf",
         name: "CNF Original",
@@ -236,14 +236,14 @@ fn only_test_note(src: &Source, picked: Option<Maker>) -> String {
 
 /// Microsoft's D3D12 runtime (Agility SDK) 1.620.2: larp.exe asks Windows for SDK version 620
 /// from `.\D3D12\` beside itself (larp `apps/larp/src/agility.rs`) and makes no device without it.
-const D3D12_VERSION: &str = "1.620.2";
-const D3D12_PACKAGE: &str =
+pub(crate) const D3D12_VERSION: &str = "1.620.2";
+pub(crate) const D3D12_PACKAGE: &str =
     "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.d3d12/1.620.2/microsoft.direct3d.d3d12.1.620.2.nupkg";
 const D3D12_PACKAGE_SIZE: u64 = 35_006_223;
 /// nuget.org's published packageHash (SHA-512) of that package, in hex.
-const D3D12_PACKAGE_SHA512: &str = "d683ff7f5726906c3f43d299f6cdd4b1cad22f8329ccd27b3492d0a1413d9904\
+pub(crate) const D3D12_PACKAGE_SHA512: &str = "d683ff7f5726906c3f43d299f6cdd4b1cad22f8329ccd27b3492d0a1413d9904\
                                     102b8d543419bec3b3545c86bf49f6a500ebf42d95c999aa0969e5d693032735";
-const D3D12_CORE: &str = "build/native/bin/x64/D3D12Core.dll";
+pub(crate) const D3D12_CORE: &str = "build/native/bin/x64/D3D12Core.dll";
 
 /// larp's sources of a release tag (`<tag>.zip`), for its replacement shaders.
 const LARP_SOURCE: &str = "https://github.com/larpcity/larp/archive/refs/tags/";
@@ -639,8 +639,9 @@ fn install_package(shared: &Shared, i: usize, src: &Source, release: &Release, w
     crate::package::put_in_place(&root, target)
 }
 
-/// Installs runtime `id` from a package zip the player chose (CNF Original, built by `cnf-build.ps1`).
-pub fn install_file(shared: &Shared, id: &str, zip: PathBuf) -> Result<(), String> {
+/// Installs runtime `id` from a zip the player chose (CNF Original): the author's src.zip, which Kira
+/// builds first (`cnf_build.rs`, C3), or a package built before. The build's lines go into `lines`.
+pub fn install_file(shared: &Shared, id: &str, zip: PathBuf, lines: &Arc<Mutex<crate::launch::Lines>>) -> Result<(), String> {
     let i = index(id)?;
     if !from_file(&SOURCES[i]) {
         return Err(format!("{} is installed from its release page.", SOURCES[i].name));
@@ -652,9 +653,14 @@ pub fn install_file(shared: &Shared, id: &str, zip: PathBuf) -> Result<(), Strin
         s.note = Some("Unpacking the package".into());
     });
     let shared = shared.clone();
+    let lines = lines.clone();
     std::thread::spawn(move || {
         let src = &SOURCES[i];
-        let result = install_file_now(&shared, i, src, &zip);
+        let result = if crate::cnf_build::is_source(&zip) {
+            build_and_install(&shared, i, src, &zip, &lines)
+        } else {
+            install_file_now(&shared, i, src, &zip)
+        };
         let installed = installed_tag(src);
         set(&shared, i, |s| match result {
             Ok(()) => {
@@ -679,19 +685,37 @@ fn install_file_now(shared: &Shared, i: usize, src: &Source, zip: &Path) -> Resu
         let unpacked = work.join("package");
         untar(zip, &[], &unpacked)?;
         let root = crate::package::package_root(&unpacked, src.exe)
-            .ok_or_else(|| format!("This file is no CNF package: it has no {}.", src.exe))?;
-        crate::package::check_cnf_package(&root)?;
-        is_program(&root.join(src.exe))?;
-        crate::package::cnf_own_files(&root, &target)?;
-        fsr_files(shared, i, &root.join("bin").join("fsr"), &target.join("bin").join("fsr"))?;
-        set(shared, i, |s| {
-            s.phase = Phase::Installing;
-            s.note = Some("Putting it in place".into());
-        });
-        crate::package::put_in_place(&root, &target)
+            .ok_or_else(|| format!("This file is neither CNF's src.zip nor a CNF package: it has no {}.", src.exe))?;
+        install_root(shared, i, src, &root, &target)
     })();
     let _ = std::fs::remove_dir_all(&work);
     result
+}
+
+/// Builds the author's src.zip, installs the result and removes the build's work folder (its downloads stay).
+fn build_and_install(shared: &Shared, i: usize, src: &Source, zip: &Path, lines: &Arc<Mutex<crate::launch::Lines>>) -> Result<(), String> {
+    let target = dir(src).ok_or("LOCALAPPDATA is not set.")?;
+    let (stage, job) = crate::cnf_build::build(shared, i, zip, lines)?;
+    // A first install: `runtimes\` may not exist yet (a zip install makes it with its unpack folder).
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("Could not create {}: {e}", parent.display()))?;
+    }
+    install_root(shared, i, src, &stage, &target)?;
+    let _ = std::fs::remove_dir_all(&job); // the next build of another source starts clean anyway
+    Ok(())
+}
+
+/// A package folder (unpacked or just built) checked and put in place.
+fn install_root(shared: &Shared, i: usize, src: &Source, root: &Path, target: &Path) -> Result<(), String> {
+    crate::package::check_cnf_package(root)?;
+    is_program(&root.join(src.exe))?;
+    crate::package::cnf_own_files(root, target)?;
+    fsr_files(shared, i, &root.join("bin").join("fsr"), &target.join("bin").join("fsr"))?;
+    set(shared, i, |s| {
+        s.phase = Phase::Installing;
+        s.note = Some("Putting it in place".into());
+    });
+    crate::package::put_in_place(root, target)
 }
 
 /// AMD's FSR files into `into`: taken from `old` (the version installed before) when their checksum
@@ -803,10 +827,10 @@ fn files_named(folder: &Path, name: &str, found: &mut Vec<PathBuf>) {
     }
 }
 
-type Hasher = fn(&Path) -> Result<String, String>;
+pub(crate) type Hasher = fn(&Path) -> Result<String, String>;
 
 /// `file` is there and has the checksum `want`.
-fn has_hash(file: &Path, want: &str, hash: Hasher) -> bool {
+pub(crate) fn has_hash(file: &Path, want: &str, hash: Hasher) -> bool {
     file.is_file() && hash(file).is_ok_and(|got| got.eq_ignore_ascii_case(want))
 }
 
@@ -903,7 +927,7 @@ fn shader_replace(shared: &Shared, i: usize, target: &Path, tag: &str) -> Result
 }
 
 /// The newest Windows SDK's x64 dxc.exe.
-fn dxc() -> Option<PathBuf> {
+pub(crate) fn dxc() -> Option<PathBuf> {
     let kits = Path::new(r"C:\Program Files (x86)\Windows Kits\10\bin");
     let mut found: Vec<PathBuf> = std::fs::read_dir(kits)
         .into_iter()
@@ -985,7 +1009,7 @@ fn compile(dxc: &Path, from: &Path, to: &Path, profile: &str) -> Result<(), Stri
 }
 
 /// Downloads `url` to `to` (through `<to>.part`); with `want`, keeps it only with that checksum.
-fn fetch(shared: &Shared, i: usize, what: &str, url: &str, to: &Path, size: u64, want: Option<(&str, Hasher)>) -> Result<(), String> {
+pub(crate) fn fetch(shared: &Shared, i: usize, what: &str, url: &str, to: &Path, size: u64, want: Option<(&str, Hasher)>) -> Result<(), String> {
     let folder = to.parent().ok_or("The file has no folder.")?;
     std::fs::create_dir_all(folder).map_err(|e| format!("Could not create {}: {e}", folder.display()))?;
     let part = to.with_extension("part");
