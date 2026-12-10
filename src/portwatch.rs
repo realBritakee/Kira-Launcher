@@ -179,6 +179,24 @@ fn link(v: &Value, key: &str) -> Option<String> {
     web_link(v.get(key)?.as_str()?)
 }
 
+/// GitHub repos (lower case) whose code lives elsewhere now, with that home: LarpCity's GitHub account
+/// was suspended on 2026-12-10 and its team names git.larpcity.xyz as the only place. PortWatch, the
+/// Lab and BuildWatch still name GitHub.
+const MOVED: [(&str, &str); 2] = [
+    ("larpcity/larp", "https://git.larpcity.xyz/larpcity/larp"),
+    ("gamingwithhomie/larp", "https://git.larpcity.xyz/larpcity/larp"),
+];
+
+/// The new home of GitHub repo `owner/name`, when it moved.
+pub fn moved(repo: &str) -> Option<&'static str> {
+    MOVED.iter().find(|(r, _)| r.eq_ignore_ascii_case(repo)).map(|(_, home)| *home)
+}
+
+/// The code link of GitHub repo `owner/name`: its new home when it moved, else its GitHub page.
+pub fn repo_link(repo: &str) -> Option<String> {
+    web_link(&moved(repo).map_or_else(|| format!("https://github.com/{repo}"), str::to_owned))
+}
+
 fn stability(v: Option<&Value>) -> f64 {
     match v {
         Some(Value::String(word)) => STABILITY_WORDS.iter().find(|(w, _)| w == word).map_or(0.0, |(_, s)| *s),
@@ -251,7 +269,7 @@ fn port(e: &Value) -> Option<Port> {
     let gone = gone(e);
     Some(Port {
         id: text(e, "id"),
-        url: repo.as_ref().and_then(|r| web_link(&format!("https://github.com/{r}"))),
+        url: repo.as_deref().and_then(repo_link),
         kira: kira_mark(repo.as_deref(), &texts(e, "related")),
         private: repo.is_none(),
         repo,
@@ -460,6 +478,14 @@ pub fn shell_open(url: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_moved_repo_links_to_its_new_home() {
+        assert_eq!(repo_link("LarpCity/Larp").as_deref(), Some("https://git.larpcity.xyz/larpcity/larp"));
+        assert_eq!(repo_link("gamingwithhomie/larp").as_deref(), Some("https://git.larpcity.xyz/larpcity/larp"));
+        assert_eq!(repo_link("ReTerryDavis/ReVIctory").as_deref(), Some("https://github.com/ReTerryDavis/ReVIctory"));
+        assert!(moved("iceboerg00/larp-amd").is_none());
+    }
 
     /// The real file's field shapes (2026-12-05), trimmed, with odd entries added on purpose.
     const SAMPLE: &str = r#"{

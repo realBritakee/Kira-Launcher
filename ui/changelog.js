@@ -77,7 +77,7 @@ function notesBox(markdown) {
 function dateText(iso) {
   const date = new Date(iso);
   if (!iso || Number.isNaN(date.getTime())) return '';
-  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  return date.toLocaleDateString(I18n.locale(), { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 function entryBox(e) {
@@ -85,17 +85,17 @@ function entryBox(e) {
   const head = el('div', 'cl-entry-head');
   const name = el('div', 'cl-entry-name');
   name.append(el('h2', 'cl-version', `Kira ${e.version}`));
-  if (e.current) name.append(el('span', 'tag tag-kira', 'You have this'));
+  if (e.current) name.append(el('span', 'tag tag-kira', t('cl.current')));
   const when = dateText(e.published);
   if (when) name.append(el('span', 'cl-date', when));
   head.append(name);
-  const open = el('button', 'btn cl-open', 'Open on GitHub');
+  const open = el('button', 'btn cl-open', t('cl.open'));
   open.type = 'button';
   open.title = e.url;
   open.addEventListener('click', () => invoke('open_release', { url: e.url }).catch((err) => showError(String(err))));
   head.append(open);
   box.append(head);
-  box.append(e.notes ? notesBox(e.notes) : el('p', 'cl-empty', 'This release has no notes.'));
+  box.append(e.notes ? notesBox(e.notes) : el('p', 'cl-empty', t('cl.no.notes')));
   return box;
 }
 
@@ -106,8 +106,28 @@ function showError(text) {
 }
 
 function limitText(until) {
-  const time = new Date(until * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-  return `GitHub's limit for this PC is used up until ${time}. This is the last list Kira kept.`;
+  const time = new Date(until * 1000).toLocaleTimeString(I18n.locale(), { hour: '2-digit', minute: '2-digit' });
+  return t('cl.limit', { time });
+}
+
+// The last list shown, drawn again after a language switch; false after a failed read.
+let shown = null;
+
+function draw() {
+  if (shown === false) {
+    $('cl-lead').textContent = t('cl.failed');
+    return;
+  }
+  if (!shown) return;
+  const view = shown;
+  $('cl-list').replaceChildren(...view.entries.map(entryBox));
+  const current = view.entries.find((e) => e.current);
+  const count = view.entries.length;
+  $('cl-lead').textContent = current ? t('cl.lead.current', { count, version: current.version }) : t('cl.lead', { count });
+  const note = view.note || (view.limited_until ? limitText(view.limited_until) : '');
+  $('cl-note').textContent = note;
+  $('cl-note').hidden = !note;
+  $('cl-roadmap').replaceChildren(view.roadmap ? notesBox(view.roadmap) : el('p', 'cl-empty', t('cl.no.roadmap')));
 }
 
 async function load(ask) {
@@ -115,21 +135,12 @@ async function load(ask) {
   refresh.disabled = true;
   showError('');
   try {
-    const view = await invoke('changelog', { ask });
-    const list = $('cl-list');
-    list.replaceChildren(...view.entries.map(entryBox));
-    const current = view.entries.find((e) => e.current);
-    $('cl-lead').textContent = current
-      ? `The last ${view.entries.length} releases. You have Kira ${current.version}.`
-      : `The last ${view.entries.length} releases.`;
-    const note = view.note || (view.limited_until ? limitText(view.limited_until) : '');
-    $('cl-note').textContent = note;
-    $('cl-note').hidden = !note;
-    $('cl-roadmap').replaceChildren(view.roadmap ? notesBox(view.roadmap) : el('p', 'cl-empty', 'This version has no roadmap.'));
+    shown = await invoke('changelog', { ask });
   } catch (e) {
-    $('cl-lead').textContent = 'The release notes could not be read.';
+    shown = false;
     showError(String(e));
   }
+  draw();
   refresh.disabled = false;
 }
 
@@ -159,4 +170,12 @@ $('win-close').addEventListener('click', () => window.__TAURI__.window.getCurren
 document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape') window.__TAURI__.window.getCurrentWindow().close();
 });
-load(false);
+document.addEventListener('kira-language', draw);
+
+async function start() {
+  const info = await invoke('info');
+  await I18n.use(info.language).catch((e) => console.error(e));
+  load(false);
+}
+
+start().catch((e) => showError(String(e)));

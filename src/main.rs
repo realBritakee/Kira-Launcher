@@ -13,11 +13,13 @@ mod cnf_build;
 mod config;
 mod console;
 mod crash;
+mod feed;
 mod game;
 mod github;
 mod gpu;
 mod icons;
 mod lab;
+mod lang;
 mod launch;
 mod mods;
 mod package;
@@ -76,6 +78,8 @@ struct Info {
     hide_while_playing: bool,
     /// "Show a small console while playing" (Z1b).
     console_window: bool,
+    /// The language of Kira's texts (`lang::CODES`): the saved one, else the Windows display language.
+    language: String,
 }
 
 #[derive(Serialize)]
@@ -122,7 +126,22 @@ fn info(state: tauri::State<'_, State>) -> Info {
         logs: shown(launch::logs_dir()),
         hide_while_playing: choices.hide_while_playing(),
         console_window: choices.console_window(),
+        language: choices.language(),
     }
+}
+
+/// Settings > Launcher > Language and the setup window's choice: saved, then every window switches at once.
+#[tauri::command]
+fn set_language(app: tauri::AppHandle, state: tauri::State<'_, State>, code: String) -> Result<(), String> {
+    use tauri::Emitter;
+    if !lang::known(&code) {
+        return Err(format!("Kira has no language \"{code}\"."));
+    }
+    let mut choices = lock(&state.choices);
+    choices.language = Some(code.clone());
+    config::save_choices(&choices)?;
+    drop(choices);
+    app.emit(lang::CHANGED, code).map_err(|e| format!("The windows could not switch the language: {e}"))
 }
 
 /// The "Hide Kira while the game runs" switch; it counts from the next start on.
@@ -371,6 +390,12 @@ fn open_link(url: String) -> Result<(), String> {
 async fn changelog(ask: Option<bool>) -> Result<changelog::View, String> {
     let ask = ask.unwrap_or(false);
     tauri::async_runtime::spawn_blocking(move || changelog::view(ask)).await.map_err(|e| format!("The changelog failed: {e}"))
+}
+
+/// PLAY's update feed: PortWatch's news and Kira's releases, newest first (both from kept copies).
+#[tauri::command]
+async fn update_feed() -> Result<Vec<feed::Item>, String> {
+    tauri::async_runtime::spawn_blocking(feed::feed).await.map_err(|e| format!("The update feed failed: {e}"))
 }
 
 /// Opens the "What's new" window (a second window; an open one comes to the front).
@@ -752,7 +777,8 @@ fn apply_analysis(state: tauri::State<'_, State>, id: String, changes: Vec<setti
 
 /// The builds that share the save profiles (L1c-2): runtime id and label, CNF AMD first (its saves
 /// become Default on first use).
-const SAVE_BUILDS: [(&str, &str); 3] = [("cnf-amd", "CNF AMD"), ("larp", "LarpCity"), ("cnf", "CNF Original")];
+const SAVE_BUILDS: [(&str, &str); 4] =
+    [("cnf-amd", "CNF AMD"), ("larp", "LarpCity"), ("cnf", "CNF Original"), ("larp-neo", "LarpCity Neo")];
 
 /// Each build's id, label and folder.
 fn cnf_builds() -> Vec<(&'static str, &'static str, PathBuf)> {
@@ -1022,21 +1048,25 @@ fn not_installed(name: &str) -> String {
     format!("{name} is not installed. Install it on the Runtimes page.")
 }
 
-/// CNF AMD starts as its own series-x.cmd / series-s.cmd do: its bin\launch.ps1 in its folder,
-/// after Kira names the game's folder in its game-dir.txt (`package.rs`).
-fn cnf_amd_start(game: &Path, series_s: bool) -> Result<Start, String> {
-    runtimes::exe("cnf-amd").ok_or_else(|| not_installed("CNF AMD"))?;
-    let folder = runtimes::source("cnf-amd").and_then(runtimes::dir).ok_or("LOCALAPPDATA is not set.")?;
+/// CNF AMD and LarpCity Neo start as their own series-x.cmd / series-s.cmd do: the package's bin\launch.ps1
+/// in its folder, after Kira names the game's folder in its game-dir.txt (`package.rs`). Neo's package is laid
+/// out the same way (read 2026-12-10 from neo-t5); Kira runs none of its other scripts.
+fn package_start(id: &str, name: &'static str, note: &'static str, game: &Path, series_s: bool) -> Result<Start, String> {
+    runtimes::exe(id).ok_or_else(|| not_installed(name))?;
+    let folder = runtimes::source(id).and_then(runtimes::dir).ok_or("LOCALAPPDATA is not set.")?;
     package::write_game_dir(&folder, game)?;
     let args = package::launch_args(&folder, series_s);
     let console = if series_s { "Series S" } else { "Series X" };
-    let said = format!("> [CNF AMD, {console}] powershell {}", args.join(" "));
-    let note = "CNF AMD reads options.ini in its folder and takes the rest from its F10 menu in the game. \
-                Presets do not apply. Change both on Kira's Settings page. Saves and settings come from the chosen save profile.";
+    let said = format!("> [{name}, {console}] powershell {}", args.join(" "));
     let since = SystemTime::now();
     let watch = Some(launch::LogWatch::File { path: folder.join("logs").join("play.log"), since });
-    Ok(Start { name: "CNF AMD", exe: package::powershell(), args, cwd: Some(folder), env: Vec::new(), watch, save: None, said, note: Some(note) })
+    Ok(Start { name, exe: package::powershell(), args, cwd: Some(folder), env: Vec::new(), watch, save: None, said, note: Some(note) })
 }
+
+const CNF_AMD_NOTE: &str = "CNF AMD reads options.ini in its folder and takes the rest from its F10 menu in the game. \
+                            Presets do not apply. Change both on Kira's Settings page. Saves and settings come from the chosen save profile.";
+const NEO_NOTE: &str = "LarpCity Neo is experimental, for testers. It reads options.ini in its folder and takes the rest from \
+                        its F10 menu in the game. Presets do not apply. Saves and settings come from the chosen save profile.";
 
 /// CNF Original starts as its author's launch.ps1 does (`package::cnf_start`): Kira names the game's
 /// folder in its options.ini, sets the same variables and writes larp's output to `logs\play.log`.
@@ -1055,7 +1085,8 @@ fn cnf_start(game: &Path, series_s: bool) -> Result<Start, String> {
 
 fn start_for(runtime: &str, game: &Path, preset: &config::Preset, series_s: bool) -> Result<Start, String> {
     match runtime {
-        "cnf-amd" => cnf_amd_start(game, series_s),
+        "cnf-amd" => package_start("cnf-amd", "CNF AMD", CNF_AMD_NOTE, game, series_s),
+        "larp-neo" => package_start("larp-neo", "LarpCity Neo", NEO_NOTE, game, series_s),
         "cnf" => cnf_start(game, series_s),
         "darner" => {
             let exe = runtimes::exe("darner").ok_or_else(|| not_installed("Darner (official)"))?;
@@ -1808,6 +1839,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             info,
+            set_language,
             set_hide_while_playing,
             set_console_window,
             console_lines,
@@ -1862,6 +1894,7 @@ fn main() {
             buildwatch,
             open_link,
             changelog,
+            update_feed,
             open_changelog,
             open_release,
             check_update,
@@ -1981,5 +2014,37 @@ mod tests {
         assert!(calls.len() > 30, "{calls:?}");
         let unknown: Vec<_> = calls.iter().filter(|c| !commands.contains(c)).collect();
         assert!(unknown.is_empty(), "app.js calls commands the launcher does not register: {unknown:?}");
+    }
+
+    // LG1: CNF keeps CNF Original; LarpCity is its own sidebar entry with LarpCity and
+    // AMD optimized, and its own card list on the Runtimes page. The runtime ids stay, so saved choices keep working.
+    #[test]
+    fn larpcity_has_its_own_sidebar_entry() {
+        let ui = Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
+        let app = read(&ui.join("app.js"));
+        assert!(app.contains("{ id: 'cnf-group', name: 'CNF', members: ['cnf'],"), "CNF holds CNF Original only");
+        assert!(
+            app.contains("{ id: 'larp-group', name: 'LarpCity', members: ['larp', 'larp-neo', 'cnf-amd'],"),
+            "LarpCity holds LarpCity, LarpCity Neo (NEO1) and AMD optimized"
+        );
+        assert!(app.contains("const CARD_LIST = { cnf: 'cnf-cards', larp: 'larp-cards', 'larp-neo': 'larp-cards', 'cnf-amd': 'larp-cards' };"));
+        let page = read(&ui.join("index.html"));
+        assert!(page.contains(r#"id="cnf-cards""#) && page.contains(r#"id="larp-cards""#));
+        let cnf = page.find(r#"id="cnf-cards""#).unwrap();
+        assert!(cnf < page.find(r#"id="larp-cards""#).unwrap(), "CNF comes first on the Runtimes page");
+    }
+
+    // NEO1: LarpCity Neo starts as CNF AMD does (its package's launch.ps1), shares the save profiles and is
+    // marked experimental; it has no settings page of Kira's (its options.ini has other keys).
+    #[test]
+    fn larpcity_neo_starts_like_a_package_and_is_marked_experimental() {
+        assert!(super::SAVE_BUILDS.iter().any(|(id, _)| *id == "larp-neo"), "Neo uses the save profiles");
+        assert!(!super::CNF_BUILDS.contains(&"larp-neo"), "no settings page for Neo yet");
+        let app = read(&Path::new(env!("CARGO_MANIFEST_DIR")).join("ui").join("app.js"));
+        assert!(app.contains("const EXPERIMENTAL = ['larp-neo'];"));
+        assert!(app.contains("const SETTINGS_IDS = ['cnf', 'larp', 'cnf-amd'];"));
+        let main = read(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("main.rs"));
+        assert!(main.contains(r#""larp-neo" => package_start("larp-neo", "LarpCity Neo", NEO_NOTE, game, series_s),"#));
+        assert!(super::NEO_NOTE.contains("experimental"));
     }
 }

@@ -110,6 +110,9 @@ pub struct Choices {
     /// The first-start setup window was closed once (SG); missing means it opens at the next start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub setup_seen: Option<bool>,
+    /// The language of Kira's texts (`lang::CODES`, LN); missing means the Windows display language.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
 }
 
 /// The recommended CNF: AMD optimized on an AMD card, the original otherwise.
@@ -142,6 +145,14 @@ impl Choices {
     /// Whether a small console window shows the log while the game runs (Z1b).
     pub fn console_window(&self) -> bool {
         self.console_window == Some(true)
+    }
+
+    /// The saved language when Kira has it, else the first Windows display language Kira has, else English.
+    pub fn language(&self) -> String {
+        match &self.language {
+            Some(code) if crate::lang::known(code) => code.clone(),
+            _ => crate::lang::pick(&crate::lang::windows_tags()).to_owned(),
+        }
     }
 
     /// Whether the setup window opens at Kira's start (SG): the first start, and every start while the
@@ -269,8 +280,12 @@ mod tests {
             hide_while_playing: Some(true),
             console_window: Some(true),
             setup_seen: Some(true),
+            language: Some("de".into()),
         };
         write_choices(&file, &choices).unwrap();
+        assert_eq!(read_choices(&file).unwrap().language(), "de");
+        let unknown = Choices { language: Some("xx".into()), ..Default::default() };
+        assert!(crate::lang::known(&unknown.language()), "an unknown saved language falls back to one Kira has");
         assert!(read_choices(&file).unwrap().hide_while_playing() && !Choices::default().hide_while_playing(), "hiding is off unless switched on");
         assert!(read_choices(&file).unwrap().console_window() && !Choices::default().console_window(), "the console is off unless switched on");
         let old: Choices = serde_json::from_str(r#"{"game":"D:\\game.exe","playtime":false}"#).expect("a file from before Z1 still loads");

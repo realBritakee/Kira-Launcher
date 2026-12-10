@@ -978,7 +978,7 @@ mod tests {
 
     #[test]
     fn only_releases_with_a_digest_are_installed() {
-        let mut r = Release { tag: "v1".into(), published: String::new(), url: "https://x/y".into(), size: 1, digest: None, name: "y.zip".into(), sums: None, mirror: None };
+        let mut r = Release { tag: "v1".into(), published: String::new(), url: "https://x/y".into(), size: 1, digest: None, name: "y.zip".into(), sums: Vec::new() };
         assert!(check_release(&r).is_err());
         r.digest = Some("md5:abc".into());
         assert!(check_release(&r).is_err());

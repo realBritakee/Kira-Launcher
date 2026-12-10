@@ -2,6 +2,20 @@
 
 All notable changes to the Kira Launcher. Newest first.
 
+## 1.3.2 - LarpCity from its own site, LarpCity Neo and German
+
+- LarpCity installs and updates only from git.larpcity.xyz (its GitHub account was suspended); a checksum file
+  that a release carries must list the file. Card and Watcher links point there.
+- LarpCity has its own sidebar entry (LarpCity, LarpCity Neo, AMD optimized); CNF keeps CNF Original. Saved
+  choices, saves and playtime are unchanged.
+- LarpCity Neo (experimental C++ rewrite by the LarpCity team): installed as a whole NVIDIA or AMD package from
+  git.larpcity.xyz, checked against its sha256.txt / sha256-amd.txt, started as its own series-x.cmd /
+  series-s.cmd do, with the save profiles; marked Experimental.
+- English and German for every page and window, chosen in the setup window or Settings > Launcher (the first
+  start follows Windows). Errors, PC check rows, crash explanations and the tray menu stay English until 1.4.0.
+- PLAY's "Updates" row: PortWatch's news and Kira's releases together, newest first.
+- "Work in progress" note on Mods, Watcher, Stats and Crash.
+
 ## 1.3.1 - Every window looks like Kira
 
 - The "What's new" window and the small console while playing have Kira's own title bar (drag, minimise,

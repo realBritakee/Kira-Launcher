@@ -19,18 +19,24 @@ let runtimeList = [];
 let chosen = 'cnf-amd';
 let last = { running: false, exit: null, run_name: '', pid: null };
 
+// Text keys (ui/lang/*.json) of the hint under PLAY's runtime name.
 const RUNTIME_HINTS = {
-  darner: 'The official Darner build. Takes the preset, but its own F1 picture settings may win over it.',
-  revictory: "Opens ReVIctory's own launcher: choose its settings there and press PLAY. Presets do not apply.",
-  cnf: "The real CNF, built by Kira from its author's source. It reads options.ini in its folder and F10 in the game. Presets do not apply.",
-  larp: 'LarpCity, a fork of CNF. Change its settings with F10 in the game. Presets do not apply.',
-  'cnf-amd': "A fork of LarpCity for Radeon cards. It reads options.ini in its folder and F10 in the game. Presets do not apply.",
+  darner: 'play.hint.darner',
+  revictory: 'play.hint.revictory',
+  cnf: 'play.hint.cnf',
+  larp: 'play.hint.larp',
+  'cnf-amd': 'play.hint.cnfamd',
+  'larp-neo': 'play.hint.neo',
 };
-const RUNTIME_TILES = { darner: 'D', revictory: 'RV', cnf: 'C', larp: 'LC', 'cnf-amd': 'CA', 'cnf-group': 'C' };
+const RUNTIME_TILES = { darner: 'D', revictory: 'RV', cnf: 'C', larp: 'LC', 'larp-neo': 'LN', 'cnf-amd': 'CA', 'cnf-group': 'C', 'larp-group': 'LC' };
 // Runtimes that take their settings from their own menu, not from Kira's presets.
-const OWN_SETTINGS = ['revictory', 'cnf', 'larp', 'cnf-amd'];
-// The CNF page's builds, in its order; all start as the console chosen there or on PLAY.
-const CNF_IDS = ['cnf', 'larp', 'cnf-amd'];
+const OWN_SETTINGS = ['revictory', 'cnf', 'larp', 'larp-neo', 'cnf-amd'];
+// The CNF page's builds, in its order; all start as the console chosen there or on PLAY, with the save profiles.
+const CNF_IDS = ['cnf', 'larp', 'larp-neo', 'cnf-amd'];
+// The builds with Kira's settings page. LarpCity Neo has none yet: its options.ini has other keys.
+const SETTINGS_IDS = ['cnf', 'larp', 'cnf-amd'];
+// Builds marked "Experimental" on their card and in PLAY's Version choice.
+const EXPERIMENTAL = ['larp-neo'];
 // Runtimes without a release page: installed from a file (CNF Original: the author's src.zip, built by Kira).
 const FROM_FILE = ['cnf'];
 const PAGES = ['play', 'runtimes', 'watcher', 'stats', 'settings', 'cnfset', 'profiles', 'mods', 'crash'];
@@ -90,28 +96,34 @@ function showPage(name) {
 // Every runtime PLAY can start: the runtimes of the Runtimes page, CNF (the main runtime) first.
 function runtimeOptions() {
   const options = runtimeList.map((r) => ({ id: r.id, name: r.name, ok: !!r.installed, tag: r.installed }));
-  const cnfFirst = (o) => (CNF_IDS.includes(o.id) ? 0 : 1);
+  // CNF Original, LarpCity, AMD optimized (so the sidebar shows CNF, then LarpCity), then the rest as listed.
+  const cnfFirst = (o) => (CNF_IDS.includes(o.id) ? CNF_IDS.indexOf(o.id) : CNF_IDS.length);
   return options.sort((a, b) => cnfFirst(a) - cnfFirst(b));
 }
 
-// CNF (Original, LarpCity, AMD optimized) is one sidebar entry; PLAY's Version choice picks inside
-// the group. The saved runtime stays the member's id (launcher.json unchanged). The group's id is
-// not a runtime id ("cnf" is CNF Original's).
+// A group is one sidebar entry; PLAY's Version choice picks inside it (shown from two members on).
+// CNF holds CNF Original; LarpCity holds LarpCity, LarpCity Neo and AMD optimized (a fork of
+// LarpCity). The saved runtime stays the member's id (launcher.json unchanged), so a saved `larp`
+// or `cnf-amd` opens under LarpCity. A group's id is not a runtime id ("cnf" is CNF Original's).
 const GROUPS = [
-  { id: 'cnf-group', name: 'CNF', members: ['cnf', 'larp', 'cnf-amd'], missing: 'not installed' },
+  { id: 'cnf-group', name: 'CNF', members: ['cnf'], missing: 'rt.not.installed' },
+  { id: 'larp-group', name: 'LarpCity', members: ['larp', 'larp-neo', 'cnf-amd'], missing: 'rt.not.installed' },
 ];
-// Per CNF build: the Version choice's label, the full name, the hint under it.
+// The Runtimes page's card list of each CNF build.
+const CARD_LIST = { cnf: 'cnf-cards', larp: 'larp-cards', 'larp-neo': 'larp-cards', 'cnf-amd': 'larp-cards' };
+// Per CNF build, as text keys: the Version choice's label, the full name, the hint under it.
 const VERSIONS = {
-  cnf: ['Original', 'CNF Original', "The real CNF, built by Kira from its author's source"],
-  larp: ['LarpCity', 'LarpCity', 'A fork of CNF, by gamingwithhomie (now LarpCity)'],
-  'cnf-amd': ['AMD optimized', 'CNF AMD optimized', 'A fork of LarpCity for Radeon cards, by iceboerg00'],
+  cnf: ['cnf.v.original', 'cnf.v.original.name', 'cnf.v.original.hint'],
+  larp: ['cnf.v.larp', 'cnf.v.larp', 'cnf.v.larp.hint'],
+  'larp-neo': ['cnf.v.neo.short', 'cnf.v.neo', 'cnf.v.neo.hint'],
+  'cnf-amd': ['cnf.v.amd', 'cnf.v.amd.name', 'cnf.v.amd.hint'],
 };
 const groupOf = (id) => GROUPS.find((g) => g.members.includes(id));
-// The member each group's entry starts last; CNF starts with the build for this PC's card.
+// The member each group's entry starts last; LarpCity starts with the build for this PC's card.
 const groupPick = {};
-const pickOf = (g) => groupPick[g.id] || (g.id === 'cnf-group' ? recommendedCnf() : g.members[0]);
+const pickOf = (g) => groupPick[g.id] || (g.id === 'larp-group' ? recommendedCnf() : g.members[0]);
 // The name PLAY shows: "CNF AMD optimized", "ReVIctory".
-const displayName = (o) => (VERSIONS[o.id] ? VERSIONS[o.id][1] : o.name);
+const displayName = (o) => (VERSIONS[o.id] ? t(VERSIONS[o.id][1]) : o.name);
 
 // Sidebar: one entry per group (its chosen member) and the other runtimes; the chosen one has the orange bar.
 function sideOptions() {
@@ -132,23 +144,24 @@ function sideOptions() {
 
 // PLAY's Version field: the members of the chosen runtime's group.
 function showVersions(options) {
-  const g = groupOf(chosen);
+  const found = groupOf(chosen);
+  const g = found && found.members.length > 1 ? found : null;
   $('kira-version-field').hidden = !g;
   $('console-field').hidden = !CNF_IDS.includes(chosen) && !addedOf(chosen); // {console} of a start command
   $('profile-field').hidden = !CNF_IDS.includes(chosen);
-  $('open-settings').hidden = !CNF_IDS.includes(chosen);
+  $('open-settings').hidden = !SETTINGS_IDS.includes(chosen);
   showConsole();
   if (!g) return;
   const select = $('kira-version');
   const versions = g.members.map((id) => options.find((o) => o.id === id)).filter(Boolean);
-  const label = (o) => (o.ok ? VERSIONS[o.id][0] : `${VERSIONS[o.id][0]} (${g.missing})`);
+  const name = (o) => (EXPERIMENTAL.includes(o.id) ? `${t(VERSIONS[o.id][0])} · ${t('cnf.experimental')}` : t(VERSIONS[o.id][0]));
+  const label = (o) => (o.ok ? name(o) : `${name(o)} (${t(g.missing)})`);
   const same = select.options.length === versions.length && versions.every((o, i) => select.options[i].value === o.id);
   if (!same) select.replaceChildren(...versions.map((o) => new Option(label(o), o.id)));
   versions.forEach((o, i) => { select.options[i].textContent = label(o); });
   select.value = chosen;
   select.disabled = last.running || busy;
-  const nvidiaOnly = chosen === 'cnf' && cardMaker() === 'amd' ? ' For NVIDIA cards: it crashes on Radeon cards.' : '';
-  $('kira-version-hint').textContent = VERSIONS[chosen][2] + nvidiaOnly;
+  $('kira-version-hint').textContent = t(VERSIONS[chosen][2]);
 }
 
 function runtimeItem(option) {
@@ -242,7 +255,7 @@ function fillSideList(list, side) {
     item.classList.toggle('is-active', g ? g.id === o.id : o.id === chosen);
     item.classList.toggle('is-missing', !o.ok);
     item.disabled = last.running || busy;
-    item.title = o.ok ? o.name : `${o.name} (${o.missing || 'not installed'})`;
+    item.title = o.ok ? o.name : `${o.name} (${t(o.missing || 'rt.not.installed')})`;
     showRuntimeIcon(item.querySelector('.rt-tile'), o);
   });
 }
@@ -250,8 +263,10 @@ function fillSideList(list, side) {
 function runtimeHint(pick) {
   if (!pick || !pick.ok) return '';
   const a = addedOf(pick.id);
-  if (a) return `Added from the Watcher: github.com/${a.repo}. Someone else's build that Kira has not checked.`;
-  return RUNTIME_HINTS[pick.id] || '';
+  if (a) return t('play.hint.added', { repo: a.repo });
+  // CNF Original has no Version field (one build): its NVIDIA note stands under its name.
+  if (pick.id === 'cnf' && cardMaker() === 'amd') return `${t(RUNTIME_HINTS.cnf)} ${t('cnf.v.original.nvidia')}`;
+  return RUNTIME_HINTS[pick.id] ? t(RUNTIME_HINTS[pick.id]) : '';
 }
 
 function showRuntimeList() {
@@ -282,22 +297,23 @@ function chooseRuntime(id) {
 // The line under PLAY: what happens when it is pressed (idea from ReVIctory's launcher).
 function readiness() {
   const pick = runtimeOptions().find((o) => o.id === chosen) || { id: chosen, name: 'CNF', ok: false };
-  if (last.running) return ['run', 'Running', `${last.run_name} (process ${last.pid}).`, true];
-  if (!gameFound) return ['bad', 'Game not found', "Choose the game's program under Settings.", false];
+  const name = last.run_name;
+  if (last.running) return ['run', t('ready.running'), t('ready.running.text', { name, pid: last.pid }), true];
+  if (!gameFound) return ['bad', t('ready.nogame'), t('ready.nogame.text'), false];
   if (!pick.ok) {
-    return ['warn', 'Not installed', `Install ${displayName(pick)} on the Runtimes page.`, false];
+    return ['warn', t('ready.missing'), t('ready.missing.text', { name: displayName(pick) }), false];
   }
   const added = addedOf(pick.id);
   if (added && !added.start) {
-    return ['warn', 'Start command not saved', 'Check and save its start command on the Runtimes page, under Added.', false];
+    return ['warn', t('ready.nostart'), t('ready.nostart.text'), false];
   }
   if (last.stopped && last.exit !== null && last.exit !== undefined) {
-    return ['ok', 'Stopped', `${last.run_name} was stopped. Ready to launch again.`, true];
+    return ['ok', t('ready.stopped'), t('ready.stopped.text', { name }), true];
   }
   if (last.exit !== null && last.exit !== undefined && last.exit !== 0) {
-    return ['bad', 'Last run ended with an error', `${last.run_name} ended with code ${last.exit}. The log is below.`, true];
+    return ['bad', t('ready.error'), t('ready.error.text', { name, code: last.exit }), true];
   }
-  return ['ok', 'Ready to launch', '', true];
+  return ['ok', t('ready.ok'), '', true];
 }
 
 function showReady() {
@@ -307,7 +323,7 @@ function showReady() {
   $('ready-word').textContent = word;
   $('ready-text').textContent = text;
   const play = $('play');
-  play.textContent = last.running ? 'Stop' : 'Play';
+  play.textContent = last.running ? t('play.stop') : t('play.play');
   play.classList.toggle('is-stop', last.running);
   play.disabled = busy || !canPress;
   $('play-plain').disabled = busy || !canPress || last.running;
@@ -358,7 +374,7 @@ function runtimeRow(r) {
 }
 
 // R1: an added build's start command. Kira fills in its guess; Play stays off until it was saved.
-const START_WORDS = '{game} is the game file, {game_dir} its folder, {console} series-x or series-s.';
+// The hint (rt.start.words) names the command's placeholders: t() leaves {game} and the others as they are.
 
 function startField(r) {
   const box = el('div', 'field rt-start');
@@ -367,9 +383,9 @@ function startField(r) {
   input.type = 'text';
   input.spellcheck = false;
   input.maxLength = 400;
-  const label = el('label', 'field-label', 'Start command');
+  const label = el('label', 'field-label', t('rt.start.label'));
   label.htmlFor = input.id;
-  const save = el('button', 'btn', 'Save');
+  const save = el('button', 'btn', t('common.save'));
   save.type = 'button';
   const ui = { box, input, save, hint: el('p', 'field-hint'), edited: false };
   input.addEventListener('input', () => { ui.edited = true; });
@@ -386,27 +402,25 @@ function showStartField(ui, r) {
   ui.box.hidden = !r.installed;
   if (!ui.edited && document.activeElement !== ui.input) ui.input.value = r.start || r.guess || '';
   const saved = r.start && r.start === ui.input.value;
-  ui.hint.textContent = saved
-    ? `Play starts this. ${START_WORDS}`
-    : `Kira's guess: check it against the build's own instructions, then Save. ${START_WORDS}`;
+  ui.hint.textContent = `${t(saved ? 'rt.start.saved' : 'rt.start.guess')} ${t('rt.start.words')}`;
   ui.input.disabled = busy || last.running;
   ui.save.disabled = busy || last.running || !ui.input.value.trim();
 }
 
 // U1: a runtime's "Build" choice (runtimes with one build per card maker) and "Test releases"
 // switch (runtimes with a release page). A change runs that runtime's release check again.
-const MAKER_NAMES = { amd: 'AMD', nvidia: 'NVIDIA', intel: 'Intel' };
-const BUILD_CHOICES = [['auto', 'Auto'], ['nvidia', 'NVIDIA'], ['amd', 'AMD']];
+const MAKER_NAMES = { amd: 'AMD', nvidia: 'NVIDIA', intel: 'Intel' }; // i18n: data (brand names)
+const BUILD_CHOICES = [['auto', 'rt.build.auto'], ['nvidia', 'NVIDIA'], ['amd', 'AMD']]; // a text key or a maker's name
 
 function releaseChoices(r) {
   const box = el('div', 'rt-choices');
   const build = el('div', 'field');
   const select = el('select', 'select select-small');
   select.id = `build-${r.id}`;
-  const label = el('label', 'field-label', 'Build');
+  const label = el('label', 'field-label', t('rt.build'));
   label.htmlFor = select.id;
   for (const [value, text] of BUILD_CHOICES) {
-    const option = el('option', '', text);
+    const option = el('option', '', value === 'auto' ? t(text) : text);
     option.value = value;
     select.append(option);
   }
@@ -418,11 +432,11 @@ function releaseChoices(r) {
   const sw = el('button', 'switch');
   sw.type = 'button';
   sw.setAttribute('role', 'switch');
-  sw.setAttribute('aria-label', `Test releases for ${r.name}`);
+  sw.setAttribute('aria-label', t('rt.test.for', { name: r.name }));
   sw.append(el('span', 'switch-knob'));
   sw.addEventListener('click', () => act('set_test_releases', { id: r.id, on: sw.getAttribute('aria-checked') !== 'true' }));
-  line.append(sw, el('span', 'field-hint', 'Test builds may crash: for testers.'));
-  test.append(el('span', 'field-label', 'Test releases'), line);
+  line.append(sw, el('span', 'field-hint', t('rt.test.hint')));
+  test.append(el('span', 'field-label', t('rt.test')), line);
   box.append(build, test);
   return { box, build, select, buildHint, sw };
 }
@@ -432,54 +446,56 @@ function showReleaseChoices(ui, r) {
   ui.build.hidden = !r.builds;
   if (r.builds && document.activeElement !== ui.select) ui.select.value = r.build;
   const auto = MAKER_NAMES[r.auto];
-  ui.buildHint.textContent = auto ? `Auto: ${auto}${cardName ? `, your ${cardName}` : ''}` : '';
+  let buildHint = '';
+  if (auto) buildHint = cardName ? t('rt.build.auto.card', { maker: auto, card: cardName }) : t('rt.build.auto.maker', { maker: auto });
+  ui.buildHint.textContent = buildHint;
   ui.sw.setAttribute('aria-checked', String(!!r.test_releases));
   const working = ['checking', 'downloading', 'installing'].includes(r.phase);
   ui.select.disabled = working || busy;
   ui.sw.disabled = working || busy;
 }
 
-const shortDate = (iso) => (iso ? iso.slice(0, 10) : 'date unknown');
+const shortDate = (iso) => (iso ? iso.slice(0, 10) : t('date.unknown'));
 const megabytes = (bytes) => (bytes / 1048576).toFixed(1);
 
-const clock = (secs) => new Date(secs * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const clock = (secs) => new Date(secs * 1000).toLocaleTimeString(I18n.locale(), { hour: '2-digit', minute: '2-digit' });
 
 // G1: GitHub answers 60 requests an hour per PC; a used-up limit keeps the last known release.
 function runtimeText(r) {
   // An added build's note after a check or install: Kira saved its guessed start command.
   if (r.added && r.phase === 'checked' && r.note && !r.only_test && !r.limited_until) return `${releaseText(r)} ${r.note}`;
   if (!r.limited_until) return releaseText(r);
-  const until = `GitHub's limit for this PC is used up until ${clock(r.limited_until)}`;
-  if (r.phase === 'failed') return `${until}. Check again after that.`;
-  return `${releaseText(r)} (${until}: this is the last known release.)`;
+  const time = clock(r.limited_until);
+  if (r.phase === 'failed') return t('rt.limit.failed', { time });
+  return t('rt.limit.kept', { text: releaseText(r), time });
 }
 
 function releaseText(r) {
   const rel = r.release;
   switch (r.phase) {
-    case 'checking': return 'Looking for the newest release...';
-    case 'failed': return r.note || 'That did not work.';
+    case 'checking': return t('update.checking');
+    case 'failed': return r.note || t('rt.failed');
     case 'downloading': {
-      const of = r.total ? ` of ${megabytes(r.total)}` : '';
-      return `Downloading ${r.note || rel.tag}: ${megabytes(r.done)}${of} MB`;
+      const name = r.note || rel.tag;
+      if (!r.total) return t('rt.downloading', { name, done: megabytes(r.done) });
+      return t('rt.downloading.of', { name, done: megabytes(r.done), total: megabytes(r.total) });
     }
-    case 'installing': return r.note ? `${r.note}...` : `Checking and installing ${rel.tag}...`;
+    case 'installing': return r.note ? `${r.note}...` : t('rt.installing', { tag: rel.tag });
     default: break;
   }
   if (FROM_FILE.includes(r.id)) {
-    return r.installed
-      ? `Installed: ${r.installed}. A newer src.zip from the author: Install from file again.`
-      : "Not installed. Save src.zip from the author's post on Fluxer, then choose it with Install from file: Kira builds it.";
+    return r.installed ? t('rt.file.installed', { version: r.installed }) : t('rt.file.missing');
   }
-  if (!rel && r.only_test) return r.installed ? `Installed: ${r.installed}. ${r.note}` : r.note;
-  if (!rel) return r.installed ? `Installed: ${r.installed}.` : 'Not installed.';
-  return newestText(r, rel) + (rel.mirror ? ` From the ${rel.mirror}: GitHub has no releases.` : '');
+  if (!rel && r.only_test) return r.installed ? `${t('rt.installed', { version: r.installed })} ${r.note}` : r.note;
+  if (!rel) return r.installed ? t('rt.installed', { version: r.installed }) : t('rt.missing');
+  return newestText(r, rel);
 }
 
 function newestText(r, rel) {
-  if (!r.installed) return `Not installed. Newest release: ${rel.tag} (${shortDate(rel.published)}, ${megabytes(rel.size)} MB).`;
-  if (r.update) return `Installed: ${r.installed}. Newer release: ${rel.tag} (${shortDate(rel.published)}).`;
-  return `Installed: ${r.installed}, the newest release.`;
+  const date = shortDate(rel.published);
+  if (!r.installed) return t('rt.newest.missing', { tag: rel.tag, date, size: megabytes(rel.size) });
+  if (r.update) return t('rt.newer', { version: r.installed, tag: rel.tag, date });
+  return t('rt.newest', { version: r.installed });
 }
 
 function showRuntimes(list, running) {
@@ -497,7 +513,7 @@ function showRuntimes(list, running) {
     ui.fill.style.width = `${progressShare(r)}%`;
     const offer = r.release && (!r.installed || r.update) && !working;
     ui.install.hidden = !offer;
-    if (offer) ui.install.textContent = `${r.installed ? 'Update to' : 'Install'} ${r.release.tag}`;
+    if (offer) ui.install.textContent = t(r.installed ? 'rt.update.to' : 'rt.install.tag', { tag: r.release.tag });
     ui.remove.hidden = !r.installed || working;
     ui.remove.textContent = removeLabel(r.id);
     ui.install.disabled = running || busy;
@@ -518,7 +534,7 @@ function showRuntimes(list, running) {
 // Watcher and CNF cards of the runtimes Kira can install carry the same install button:
 // Install / Update / Play, kept in step with each poll. Any other card with a GitHub repo gets an
 // "Install" that adds the build first (R1, `addButton`); building from source is R2.
-const INSTALLABLE = ['darner', 'revictory', 'cnf', 'larp', 'cnf-amd'];
+const INSTALLABLE = ['darner', 'revictory', 'cnf', 'larp', 'larp-neo', 'cnf-amd'];
 let installButtons = [];
 
 function installButton(id) {
@@ -542,7 +558,7 @@ async function installClick(id, button) {
     showInstallButton(id, button);
     return;
   }
-  if (installText(r) === 'Play') {
+  if (installText(r) === t('play.play')) {
     if (last.running) return;
     await chooseRuntime(id); // saved first, so Play starts this runtime
     quietForLaunch();
@@ -558,23 +574,23 @@ async function installClick(id, button) {
 }
 
 function installText(r) {
-  if (!r) return 'Install';
-  if (FROM_FILE.includes(r.id) && !r.installed && !['installing', 'downloading'].includes(r.phase)) return 'Install from file';
-  if (r.phase === 'downloading') return r.total ? `Downloading ${Math.round((100 * r.done) / r.total)}%` : 'Downloading...';
-  if (r.phase === 'installing') return 'Installing...';
-  if (r.phase === 'checking') return 'Checking...';
-  if (r.installed && r.update && r.release) return `Update to ${r.release.tag}`;
-  if (r.installed) return 'Play';
-  return r.release ? `Install ${r.release.tag}` : 'Install';
+  if (!r) return t('common.install');
+  if (FROM_FILE.includes(r.id) && !r.installed && !['installing', 'downloading'].includes(r.phase)) return t('rt.from.file');
+  if (r.phase === 'downloading') return r.total ? t('rt.btn.downloading.pct', { pct: Math.round((100 * r.done) / r.total) }) : t('rt.btn.downloading');
+  if (r.phase === 'installing') return t('rt.btn.installing');
+  if (r.phase === 'checking') return t('common.checking');
+  if (r.installed && r.update && r.release) return t('rt.update.to', { tag: r.release.tag });
+  if (r.installed) return t('play.play');
+  return r.release ? t('rt.install.tag', { tag: r.release.tag }) : t('common.install');
 }
 
 function showInstallButton(id, button) {
   const r = runtimeList.find((x) => x.id === id);
   if (!r && button.dataset.repo) {
     const waiting = !!button.dataset.wait;
-    button.textContent = waiting ? 'Checking...' : 'Install';
+    button.textContent = waiting ? t('common.checking') : t('common.install');
     button.disabled = waiting || last.running || busy;
-    button.title = `Add ${button.dataset.repo} from its GitHub releases`;
+    button.title = t('rt.add.title', { repo: button.dataset.repo });
     return;
   }
   const working = !r || ['downloading', 'installing', 'checking'].includes(r.phase);
@@ -637,20 +653,19 @@ async function addFlow(button) {
 
 function openAddBox(p, name) {
   addPending = { repo: p.repo, name };
-  $('add-title').textContent = `Install ${name || p.repo}?`;
-  const test = p.test ? ', a test release (the build has no other)' : '';
-  $('add-text').textContent = `github.com/${p.repo}, release ${p.tag} (${shortDate(p.published)})${test}.`;
+  $('add-title').textContent = t('add.title.name', { name: name || p.repo });
+  $('add-text').textContent = t(p.test ? 'add.text.test' : 'add.text', { repo: p.repo, tag: p.tag, date: shortDate(p.published) });
   const select = $('add-file');
   const options = p.files.map((f) => new Option(`${f.name} (${megabytes(f.size)} MB)`, f.name));
   if (!p.picked) {
-    const none = new Option('Choose the file for your PC', '');
+    const none = new Option(t('add.choose'), '');
     none.disabled = true;
     options.unshift(none);
   }
   select.replaceChildren(...options);
   select.value = p.picked || '';
-  let hint = "The release's only Windows file.";
-  if (p.files.length > 1) hint = p.picked ? 'Kira picked this file for your card.' : 'The release has several Windows files: choose the one for your PC.';
+  let hint = t('add.hint.only');
+  if (p.files.length > 1) hint = p.picked ? t('add.hint.picked') : t('add.hint.choose');
   $('add-file-hint').textContent = hint;
   $('add-ok').disabled = !select.value;
   $('add-box').hidden = false;
@@ -685,37 +700,40 @@ let consoleChoice = 'series-x';
 let hideWhilePlaying = false; // Settings > Launcher, Z1
 let consoleWindow = false; // Settings > Launcher, Z1b: the small console window while playing
 const cnfCards = {};
+// Per CNF card: its title (a text key), the line under it (a text key, or the repository as it is), its text.
 const CNF_TEXT = {
   cnf: {
-    title: 'CNF Original',
-    repo: "Built by Kira from its author's source",
-    desc: (maker) => (maker === 'amd'
-      ? 'For NVIDIA cards: it crashes on Radeon cards (in AMD\'s driver while it prepares the shaders). On this PC use AMD optimized. '
-      : '')
-      + "The real CNF by its author \"cnf\", who posts the source on Fluxer only. Kira builds it from that "
-      + 'source and starts it as the author\'s own scripts do. FSR comes from AMD; your options.ini and keys stay through updates.',
+    title: 'cnf.v.original.name',
+    repo: 'cnf.card.cnf.repo',
+    desc: (maker) => (maker === 'amd' ? `${t('cnf.card.cnf.amd')} ` : '') + t('cnf.card.cnf.desc'),
   },
   larp: {
-    title: 'LarpCity',
-    repo: 'github.com/larpcity/larp',
+    title: 'cnf.v.larp',
+    repo: 'git.larpcity.xyz/larpcity/larp',
     desc: (gpu, r) => {
       const picked = (r && r.picked) || (gpu && gpu !== 'amd' ? 'nvidia' : 'amd');
-      const build = picked === 'nvidia'
-        ? 'its NVIDIA build (stable releases)'
-        : 'its AMD build (published as test releases only)';
-      return `A fork of CNF by gamingwithhomie, now called LarpCity. On this PC: ${build}. Settings in its F10 menu in the game.`;
+      const build = picked === 'nvidia' ? t('cnf.card.larp.nvidia') : t('cnf.card.larp.amd');
+      return t('cnf.card.larp.desc', { build });
+    },
+  },
+  'larp-neo': {
+    title: 'cnf.v.neo',
+    repo: 'git.larpcity.xyz/larpcity/larpcity-neo',
+    desc: (gpu, r) => {
+      const picked = (r && r.picked) || (gpu && gpu !== 'amd' ? 'nvidia' : 'amd');
+      const build = picked === 'nvidia' ? t('cnf.card.neo.nvidia') : t('cnf.card.neo.amd');
+      return t('cnf.card.neo.desc', { build });
     },
   },
   'cnf-amd': {
-    title: 'AMD optimized',
+    title: 'cnf.v.amd',
     repo: 'github.com/iceboerg00/larp-amd',
-    desc: () => "iceboerg00's fork of LarpCity for Radeon cards: crash fixes for RX 6000 to RX 9000, FSR and XeSS frame "
-      + 'generation, Anti-Lag 2. Comes as one whole package; your options.ini values stay through updates.',
+    desc: () => t('cnf.card.amd.desc'),
   },
 };
 // The card makers each CNF build runs on: CNF Original crashes on Radeon cards (tested
 // 2026-12-07), LarpCity has an AMD and an NVIDIA build, AMD optimized is for Radeon cards.
-const CNF_MAKERS = { cnf: ['nvidia'], larp: ['nvidia', 'amd'], 'cnf-amd': ['amd'] };
+const CNF_MAKERS = { cnf: ['nvidia'], larp: ['nvidia', 'amd'], 'larp-neo': ['nvidia', 'amd'], 'cnf-amd': ['amd'] };
 // "Best for your card": the build for the graphics card the Stats page reads (its name: RTX / GTX /
 // Radeon RX / Arc), before that the card maker Windows reports at the start.
 const BEST_FOR = { nvidia: 'larp', amd: 'cnf-amd' };
@@ -737,7 +755,7 @@ function cnfCard(r) {
   const head = el('div', 'lab-head');
   const tile = el('span', 'lab-tile', RUNTIME_TILES[r.id]);
   const who = el('div', 'lab-who');
-  who.append(el('span', 'lab-name', text.title), el('span', 'lab-repo', text.repo));
+  who.append(el('span', 'lab-name', t(text.title)), el('span', 'lab-repo', text.repo.includes('/') ? text.repo : t(text.repo)));
   const tags = el('div', 'lab-tags cnf-tags');
   head.append(tile, who, tags);
   const desc = el('p', 'cnf-desc');
@@ -746,12 +764,12 @@ function cnfCard(r) {
   const fill = el('span', 'progress-fill');
   bar.append(fill);
   const actions = cardActions(r.id, r.links);
-  const settings = el('button', 'btn', 'Settings');
+  const settings = el('button', 'btn', t('common.settings'));
   settings.type = 'button';
   settings.addEventListener('click', () => openSettings(r.id));
   const remove = removeButton(r.id);
   // A build from a file updates from a file too: the install button says Play once it is installed.
-  const again = el('button', 'btn', 'Install from file');
+  const again = el('button', 'btn', t('rt.from.file'));
   again.type = 'button';
   again.hidden = true;
   again.addEventListener('click', () => act('install_runtime_file', { id: r.id }));
@@ -759,7 +777,7 @@ function cnfCard(r) {
   const choices = releaseChoices(r);
   const modLoader = VISE_IDS.includes(r.id) ? viseBox(r.id) : null;
   card.append(head, desc, choices.box, state, bar, actions, ...(modLoader ? [modLoader.box] : []));
-  $('cnf-cards').append(card);
+  $(CARD_LIST[r.id]).append(card);
   return { card, tile, tags, desc, choices, state, bar, fill, remove, settings, again, vise: modLoader };
 }
 
@@ -793,16 +811,21 @@ function showCnf(list) {
     ui.fill.style.width = `${progressShare(r)}%`;
     const tags = [];
     if (best) {
-      const tag = el('span', 'tag tag-kira', 'Best for your card');
-      tag.title = cardName ? `For your ${cardName} (read on Stats)` : 'For your graphics card (as Windows reports it)';
+      const tag = el('span', 'tag tag-kira', t('cnf.best'));
+      tag.title = cardName ? t('cnf.best.card', { card: cardName }) : t('cnf.best.gpu');
+      tags.push(tag);
+    }
+    if (EXPERIMENTAL.includes(id)) {
+      const tag = el('span', 'tag tag-warn', t('cnf.experimental'));
+      tag.title = t('cnf.experimental.title');
       tags.push(tag);
     }
     if (CNF_MAKERS[id].includes('nvidia')) tags.push(el('span', 'tag tag-nvidia', 'NVIDIA'));
     if (CNF_MAKERS[id].includes('amd')) tags.push(el('span', 'tag tag-amd', 'AMD'));
-    if (chosen === id) tags.push(el('span', 'tag', 'Chosen on PLAY'));
+    if (chosen === id) tags.push(el('span', 'tag', t('cnf.chosen')));
     ui.tags.replaceChildren(...tags);
     ui.remove.hidden = !r.installed || working;
-    ui.settings.hidden = !r.installed || working;
+    ui.settings.hidden = !SETTINGS_IDS.includes(id) || !r.installed || working;
     ui.again.hidden = !FROM_FILE.includes(id) || !r.installed || working;
     ui.again.disabled = last.running || busy;
     ui.remove.textContent = removeLabel(id);
@@ -846,8 +869,8 @@ async function runPcCheck() {
   pcChecked = true;
   const box = $('pc-checks');
   $('pc-check-again').disabled = true;
-  box.replaceChildren(checkRow('busy', 'Checking...', 'Asking the graphics card, the driver and the drives.'));
-  $('pc-details').replaceChildren(el('p', 'detail-note', 'Reading the PC...'));
+  box.replaceChildren(checkRow('busy', t('common.checking'), t('pc.asking')));
+  $('pc-details').replaceChildren(el('p', 'detail-note', t('pc.reading')));
   try {
     const report = await invoke('pc_check');
     pcReport = report;
@@ -859,8 +882,8 @@ async function runPcCheck() {
     showCnf(runtimeList);
   } catch (e) {
     pcReport = null;
-    box.replaceChildren(checkRow('bad', 'The PC check could not run', String(e)));
-    $('pc-details').replaceChildren(el('p', 'detail-note', 'No details: the PC check could not run.'));
+    box.replaceChildren(checkRow('bad', t('pc.failed'), String(e)));
+    $('pc-details').replaceChildren(el('p', 'detail-note', t('pc.failed.details')));
   }
   $('pc-copy').disabled = !pcReport || !pcReport.details.length;
   $('pc-check-again').disabled = false;
@@ -869,16 +892,17 @@ async function runPcCheck() {
 // TOOLS > PC details: the check's dotted rows (`cpu.name`), grouped by the part before
 // the dot. `live.*` readings are asked again every 3 seconds while TOOLS is open and the window
 // is visible; nothing else is read twice.
+// [the part before the dot, the group's text key]
 const DETAIL_GROUPS = [
-  ['cpu', 'Processor'],
-  ['gpu', 'Graphics card'],
-  ['live', 'Live readings'],
-  ['ram', 'Memory'],
-  ['page', 'Memory'],
-  ['board', 'Motherboard'],
-  ['win', 'Windows'],
-  ['display', 'Displays'],
-  ['drive', 'Drives'],
+  ['cpu', 'pc.group.cpu'],
+  ['gpu', 'pc.group.gpu'],
+  ['live', 'pc.group.live'],
+  ['ram', 'pc.group.memory'],
+  ['page', 'pc.group.memory'],
+  ['board', 'pc.group.board'],
+  ['win', 'pc.group.win'],
+  ['display', 'pc.group.display'],
+  ['drive', 'pc.group.drive'],
 ];
 const LIVE_MS = 3000;
 let pcReport = null;
@@ -909,13 +933,13 @@ function groupedDetails(details) {
 function drawDetails(details) {
   const box = $('pc-details');
   if (!details.length) {
-    box.replaceChildren(el('p', 'detail-note', 'No PC details could be read. Press Check again.'));
+    box.replaceChildren(el('p', 'detail-note', t('pc.none')));
     return;
   }
   box.replaceChildren(...groupedDetails(details).map(([name, rows]) => {
     const group = el('div', 'detail-group');
-    const head = el('h3', 'detail-head', name);
-    if (name === 'Live readings') head.append(el('span', 'live-tag', 'Live'));
+    const head = el('h3', 'detail-head', t(name));
+    if (name === 'pc.group.live') head.append(el('span', 'live-tag', t('pc.live')));
     group.append(head, ...rows.map(detailRow));
     return group;
   }));
@@ -952,12 +976,12 @@ async function refreshLive() {
 // "Copy as text" for bug reports and Discord: the details name no user or PC (no
 // paths, serial numbers or drive labels), so they are copied as they are.
 function pcText(report) {
-  const lines = [`Kira PC details (${new Date().toISOString().slice(0, 10)})`];
+  const lines = [t('pc.copy.head', { date: new Date().toISOString().slice(0, 10) })];
   for (const [name, rows] of groupedDetails(report.details)) {
-    lines.push('', name);
+    lines.push('', t(name));
     for (const d of rows) lines.push(`  ${d.title}: ${d.detail}`);
   }
-  lines.push('', 'PC check');
+  lines.push('', t('stats.check'));
   for (const c of report.checks) lines.push(`  [${c.verdict}] ${c.title}${c.detail ? ` - ${c.detail}` : ''}`);
   return lines.join('\n');
 }
@@ -973,15 +997,14 @@ function copyPcText() {
   box.select();
   const copied = document.execCommand('copy');
   box.remove();
-  button.textContent = copied ? 'Copied' : 'Copy failed';
-  setTimeout(() => { button.textContent = 'Copy as text'; }, 2000);
+  button.textContent = copied ? t('co.copied') : t('co.copy.failed');
+  setTimeout(() => { button.textContent = t('stats.copy'); }, 2000);
 }
 
 // PORTWATCH: PortWatch VI's board (portwatch.rs). Asked at the start (for the PLAY page's news
 // cards) and again when the page opens 15 minutes later; Rust fetches anew only when its kept copy
 // is 3 hours old. Everything from the board is set as plain text (textContent), never as HTML.
 const BOARD_AGAIN_MS = 15 * 60 * 1000;
-const STRIP_CARDS = 6;
 const PW_TABS = ['race', 'news', 'headlines', 'takedowns', 'projects', 'method'];
 let board = null;
 let boardAskedAt = 0;
@@ -989,12 +1012,12 @@ let boardAskedAt = 0;
 function stamp(value) {
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleString(I18n.locale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 }
 
 function dayOf(value) {
   const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? value || '' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  return Number.isNaN(d.getTime()) ? value || '' : d.toLocaleDateString(I18n.locale(), { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 const percent = (v) => `${Number(v).toFixed(1)}%`;
@@ -1008,12 +1031,50 @@ async function loadBoard(again) {
     showBoard();
     if (buildWatch) showBuildWatchList(); // its cards take PortWatch's links of the same runtime
   } catch (e) {
-    if (!board) $('pw-lead').textContent = `PortWatch's board could not be loaded: ${e}`;
+    if (!board) $('pw-lead').textContent = t('pw.failed', { error: String(e) });
   }
+  loadUpdates();
+}
+
+// PLAY's update feed (feed.rs): PortWatch's news and Kira's releases, newest first. Asked after
+// each board load, so a news card can open its article from `board`.
+let updates = [];
+
+async function loadUpdates() {
+  try {
+    updates = await invoke('update_feed');
+  } catch (e) {
+    console.warn('update_feed', e); // the strip keeps its last cards
+  }
+  showUpdates();
+}
+
+function updateCard(item) {
+  if (item.kind === 'news') return newsCard({ id: item.id, date: item.date, category: item.tag, title: item.title }, false);
+  const card = el('button', 'news-card is-kira');
+  card.type = 'button';
+  card.append(el('span', 'news-band', item.tag));
+  const text = el('span', 'news-text');
+  text.append(el('span', 'news-date', dayOf(item.date)), el('span', 'news-title', item.title));
+  if (item.line) text.append(el('span', 'news-line', item.line));
+  card.append(text);
+  card.addEventListener('click', () => invoke('open_changelog').catch((e) => showError(String(e))));
+  return card;
+}
+
+function showUpdates() {
+  $('news-row').replaceChildren(...updates.map(updateCard));
+  $('news-strip').hidden = !updates.length;
 }
 
 function openLink(url) {
   invoke('open_link', { url }).catch((e) => showError(String(e)));
+}
+
+// A build's code link: "GitHub", or "Code (host)" for one that moved off GitHub (LarpCity, portwatch.rs MOVED).
+function codeLabel(url) {
+  const host = new URL(url).host;
+  return host === 'github.com' ? 'GitHub' : t('link.code', { host });
 }
 
 function linkButton(label, url) {
@@ -1039,9 +1100,9 @@ function portLine(p) {
   if (p.fps) parts.push(`${p.fps} fps`);
   if (p.tracks) {
     const [story, picture, , stable] = p.tracks;
-    parts.push(`story ${share(story)}`, `picture ${share(picture)}`, `stability ${share(stable)}`);
+    parts.push(t('pw.story', { v: share(story) }), t('pw.picture', { v: share(picture) }), t('pw.stability', { v: share(stable) }));
   }
-  if (p.stars) parts.push(`${p.stars.toLocaleString('en-GB')} stars`);
+  if (p.stars) parts.push(t('pw.stars', { count: p.stars, n: p.stars.toLocaleString(I18n.locale()) }));
   return parts.join(' · ');
 }
 
@@ -1050,17 +1111,17 @@ function portTags(p) {
   if (p.kira) tags.push(el('span', 'tag tag-kira', p.kira));
   for (const gpu of p.gpu) tags.push(el('span', 'tag', gpu));
   if (p.approach) tags.push(el('span', 'tag', p.approach));
-  if (p.private) tags.push(el('span', 'tag', 'Code not public'));
-  if (p.watchlist) tags.push(el('span', 'tag', 'Watchlist'));
-  if (p.gone) tags.push(el('span', 'tag tag-gone', 'Taken offline'));
+  if (p.private) tags.push(el('span', 'tag', t('pw.private')));
+  if (p.watchlist) tags.push(el('span', 'tag', t('pw.tag.watch')));
+  if (p.gone) tags.push(el('span', 'tag tag-gone', t('pw.filter.gone')));
   return tags;
 }
 
 function portMore(p) {
   if (!p.highlights.length && !p.blockers.length) return null;
   const more = el('details');
-  more.append(el('summary', '', 'Highlights and blockers'));
-  for (const [title, list] of [['Highlights', p.highlights], ['Blockers', p.blockers]]) {
+  more.append(el('summary', '', t('pw.more')));
+  for (const [title, list] of [[t('pw.highlights'), p.highlights], [t('pw.blockers'), p.blockers]]) {
     if (!list.length) continue;
     const ul = el('ul');
     ul.append(...list.map((line) => el('li', '', line)));
@@ -1079,7 +1140,7 @@ function portRow(p, rank) {
   fill.style.width = `${Math.min(100, Math.max(0, p.score))}%`;
   const mark = el('span', 'meter-mark');
   mark.style.left = '50%';
-  mark.title = 'Playable';
+  mark.title = t('scale.s5');
   meter.append(fill, mark);
   main.append(top, meter, el('p', 'port-sub', portLine(p)));
   if (p.byline) main.append(el('p', 'port-byline', p.byline));
@@ -1088,7 +1149,7 @@ function portRow(p, rank) {
   const more = portMore(p);
   if (more) main.append(more);
   const actions = el('div', 'port-actions');
-  if (p.url) actions.append(linkButton('GitHub', p.url));
+  if (p.url) actions.append(linkButton(codeLabel(p.url), p.url));
   row.append(el('div', 'port-rank', rank ? String(rank) : '-'), main, actions);
   return row;
 }
@@ -1119,7 +1180,7 @@ function portWanted(p) {
 function showRace() {
   const all = board.ports;
   const watch = all.filter((p) => p.watchlist).length;
-  $('pw-watch-text').textContent = `Show PortWatch's watchlist (${watch} more ports)`;
+  $('pw-watch-text').textContent = t('pw.watchlist.count', { count: watch });
   const listed = $('pw-watch').checked ? all : all.filter((p) => !p.watchlist);
   const gone = listed.filter((p) => p.gone).length;
   $('port-count-all').textContent = listed.length;
@@ -1140,7 +1201,7 @@ function setPortFilter(button) {
 function newsCard(n, withDek) {
   const card = el('button', 'news-card');
   card.type = 'button';
-  card.append(el('span', 'news-band', n.category || 'News'));
+  card.append(el('span', 'news-band', n.category || t('pw.tab.news')));
   const text = el('span', 'news-text');
   text.append(el('span', 'news-date', dayOf(n.date)), el('span', 'news-title', n.title));
   if (withDek && n.dek) text.append(el('span', 'news-dek', n.dek));
@@ -1170,7 +1231,7 @@ function openArticle(id) {
   $('pw-article-title').textContent = n.title;
   $('pw-article-dek').textContent = n.dek;
   $('pw-article-body').replaceChildren(...n.body.map((line) => el('p', '', line)));
-  const sources = n.sources.map((s) => linkRow(s.title, s.outlet, 'Open', s.url));
+  const sources = n.sources.map((s) => linkRow(s.title, s.outlet, t('settings.open'), s.url));
   $('pw-article-sources').replaceChildren(...sources);
   $('page-watcher').scrollTop = 0;
 }
@@ -1182,7 +1243,9 @@ function closeArticle() {
 
 // Race: PortWatch Lab (lab.rs). A build is ranked in a mode once 25 players tested it there (the Lab's rule).
 const LAB_MIN_TESTERS = 25;
-const LADDER = ['Exe runs', 'First frame', 'Main menu', 'In the world', 'Playable'];
+// The Lab's step names as its data gives them (i18n: data), and the text keys Kira shows for them.
+const LADDER = ['Exe runs', 'First frame', 'Main menu', 'In the world', 'Playable']; // i18n: data
+const LADDER_KEYS = ['ladder.exe', 'scale.s2', 'scale.s3', 'scale.s4', 'scale.s5'];
 const LADDER_STEP = 6; // the Lab's bar puts Playable at 30 %: 6 % per step
 const labFilter = { mode: 'best', maker: '', system: '' };
 
@@ -1227,7 +1290,7 @@ function labTile(b) {
 function labHead(b, m) {
   const head = el('div', 'lab-head');
   const who = el('div', 'lab-who');
-  who.append(el('span', 'lab-name', b.name), el('span', 'lab-repo', b.repo || 'No public code'));
+  who.append(el('span', 'lab-name', b.name), el('span', 'lab-repo', b.repo || (b.url && b.url.replace(/^https:\/\//, '')) || t('pw.nocode')));
   const score = el('div', 'lab-score');
   score.append(el('b', '', percent(m.score)), el('span', '', m.reached));
   head.append(labTile(b), who, score);
@@ -1237,17 +1300,17 @@ function labHead(b, m) {
 function labTags(b, m, rt) {
   const tags = el('div', 'lab-tags');
   if (b.kira) tags.append(el('span', 'tag tag-kira', b.kira));
-  tags.append(el('span', 'tag', rt === 'on' ? 'RT on' : 'RT off'));
+  tags.append(el('span', 'tag', rt === 'on' ? t('filter.rt.on') : t('filter.rt.off')));
   for (const s of m.systems) tags.append(el('span', 'tag', s));
   for (const maker of m.makers) tags.append(el('span', 'tag', maker.name));
   return tags;
 }
 
 function labFacts(m) {
-  const evidence = m.with_evidence != null ? `, ${m.with_evidence} with evidence` : '';
-  const works = m.works != null ? ` (on ${share(m.works)} of tested PCs)` : '';
-  const crashes = m.crashes != null ? ` · ${m.crashes.toFixed(2)} crashes an hour` : '';
-  const facts = el('p', 'lab-facts', `${m.testers} testers${evidence} · furthest step: `);
+  const evidence = m.with_evidence != null ? t('lab.evidence', { count: m.with_evidence }) : '';
+  const works = m.works != null ? t('lab.works', { share: share(m.works) }) : '';
+  const crashes = m.crashes != null ? t('lab.crashes', { n: m.crashes.toFixed(2) }) : '';
+  const facts = el('p', 'lab-facts', t('lab.testers', { count: m.testers, evidence }));
   facts.append(el('b', '', m.reached), `${works}${crashes}`);
   return facts;
 }
@@ -1264,7 +1327,7 @@ function labLadder(m) {
   }
   const reached = m.playable ? LADDER.length : LADDER.indexOf(m.reached) + 1;
   const steps = el('div', 'steps');
-  LADDER.forEach((name, i) => steps.append(el('span', i < reached ? 'is-done' : '', name)));
+  LADDER_KEYS.forEach((key, i) => steps.append(el('span', i < reached ? 'is-done' : '', t(key))));
   return [bar, steps];
 }
 
@@ -1283,13 +1346,16 @@ function meterBox(title, value, fill) {
 function labMeters(m) {
   const range = m.fps_range ? ` (${m.fps_range[0]}-${m.fps_range[1]})` : '';
   const fps = m.fps != null ? `${m.fps} fps${range}` : '-';
-  const gb = (v, more) => (v == null ? null : `${more ? 'over ' : ''}${v} GB`);
-  const memory = [gb(m.vram, m.vram_more) && `${gb(m.vram, m.vram_more)} video`, gb(m.ram, m.ram_more) && `${gb(m.ram, m.ram_more)} RAM`];
+  const gb = (v, more) => {
+    if (v == null) return null;
+    return more ? t('lab.gb.over', { v }) : `${v} GB`;
+  };
+  const memory = [gb(m.vram, m.vram_more) && t('lab.video', { v: gb(m.vram, m.vram_more) }), gb(m.ram, m.ram_more) && `${gb(m.ram, m.ram_more)} RAM`];
   const meters = el('div', 'meters');
   meters.append(
-    meterBox('Frame rate', fps, m.fps != null ? m.fps / 30 : null),
-    meterBox('Picture', m.picture != null ? share(m.picture) : '-', m.picture),
-    meterBox('Memory use', memory.filter(Boolean).join(' · ') || '-', m.memory),
+    meterBox(t('filter.sort.fps'), fps, m.fps != null ? m.fps / 30 : null),
+    meterBox(t('lab.picture'), m.picture != null ? share(m.picture) : '-', m.picture),
+    meterBox(t('lab.memory'), memory.filter(Boolean).join(' · ') || '-', m.memory),
   );
   return meters;
 }
@@ -1307,7 +1373,7 @@ function labCard(row, rank) {
 
 function showLab() {
   if (!board.lab) {
-    $('lab-builds').replaceChildren(el('p', 'lab-empty', `PortWatch Lab could not be loaded: ${board.lab_note || 'not fetched yet'}.`));
+    $('lab-builds').replaceChildren(el('p', 'lab-empty', t('lab.failed', { note: board.lab_note || t('lab.not.fetched') })));
     $('lab-waiting').hidden = true;
     return;
   }
@@ -1315,9 +1381,9 @@ function showLab() {
   const top = rows.filter(ranked);
   const waiting = rows.filter((r) => !ranked(r));
   const cards = top.map((r, i) => labCard(r, i + 1));
-  $('lab-builds').replaceChildren(...(cards.length ? cards : [el('p', 'lab-empty', 'No ranked build fits these filters.')]));
+  $('lab-builds').replaceChildren(...(cards.length ? cards : [el('p', 'lab-empty', t('lab.none'))]));
   $('lab-waiting').hidden = !waiting.length;
-  $('lab-waiting-title').textContent = `Waiting for testers: ${waiting.length} more builds with fewer than ${LAB_MIN_TESTERS} in this mode`;
+  $('lab-waiting-title').textContent = t('pw.waiting.count', { count: waiting.length, min: LAB_MIN_TESTERS });
   $('lab-waiting-list').replaceChildren(...waiting.map((r) => labCard(r, 0)));
 }
 
@@ -1330,21 +1396,21 @@ function setLabFilter(button) {
 }
 
 function showBoardHead() {
-  const fetched = board.fetched ? ` · fetched ${stamp(board.fetched * 1000)}` : '';
-  const failed = board.note ? ` · a newer copy could not be fetched: ${board.note}` : '';
-  const lab = board.lab ? ` · Lab scores ${stamp(board.lab.updated)}` : '';
+  const fetched = board.fetched ? t('pw.fetched', { time: stamp(board.fetched * 1000) }) : '';
+  const failed = board.note ? t('pw.fetch.failed', { note: board.note }) : '';
+  const lab = board.lab ? t('pw.lab.scores', { time: stamp(board.lab.updated) }) : '';
   const labFailed = board.lab_note ? ` · Lab: ${board.lab_note}` : '';
-  $('pw-lead').textContent = 'The race to play GTA VI on PC, with news, press headlines and takedowns.';
-  $('pw-when').textContent = `Board updated ${stamp(board.updated)} by PortWatch's scout${lab}${fetched}${failed}${labFailed}`;
+  $('pw-lead').textContent = t('pw.lead');
+  $('pw-when').textContent = t('pw.when', { time: stamp(board.updated), rest: `${lab}${fetched}${failed}${labFailed}` });
   $('pw-when').classList.toggle('is-bad', !!(board.note || board.lab_note));
   $('pw-stats').hidden = false;
   const top = labRows({ mode: 'best', maker: '', system: '' }, 'score').filter(ranked);
   const three = top.slice(0, 3);
   $('pw-leader').textContent = top.length ? percent(top[0].m.score) : '-';
-  $('pw-leader-name').textContent = top.length ? top[0].b.name : 'No ranked build yet';
+  $('pw-leader-name').textContent = top.length ? top[0].b.name : t('pw.noranked');
   $('pw-top3').textContent = three.length ? percent(three.reduce((s, r) => s + r.m.score, 0) / three.length) : '-';
-  $('pw-testers').textContent = board.lab ? board.lab.testers.toLocaleString('en-GB') : '-';
-  $('pw-count').textContent = board.lab ? `${board.lab.reports.toLocaleString('en-GB')} reports · ${top.length} ranked builds` : '-';
+  $('pw-testers').textContent = board.lab ? board.lab.testers.toLocaleString(I18n.locale()) : '-';
+  $('pw-count').textContent = board.lab ? t('pw.count', { reports: board.lab.reports.toLocaleString(I18n.locale()), ranked: top.length }) : '-';
 }
 
 function showBoard() {
@@ -1352,22 +1418,21 @@ function showBoard() {
   showLab();
   showRace();
   $('pw-news-list').replaceChildren(...board.news.map((n) => newsCard(n, true)));
-  const press = board.headlines.map((h) => linkRow(h.title, [h.outlet, stamp(h.date)].filter(Boolean).join(' · '), 'Open', h.url));
+  const press = board.headlines.map((h) => linkRow(h.title, [h.outlet, stamp(h.date)].filter(Boolean).join(' · '), t('settings.open'), h.url));
   $('pw-press').replaceChildren(...press);
-  const notices = board.takedowns.map((t) => {
-    const title = `${t.repos} ${t.repos === 1 ? 'repository' : 'repositories'}${t.gta6 ? ' · about GTA VI' : ''}`;
-    const named = t.ports.length ? `On the board: ${t.ports.join(', ')}` : '';
-    return linkRow(title, [dayOf(t.date), named].filter(Boolean).join(' · '), 'Notice', t.url);
+  const notices = board.takedowns.map((d) => {
+    const title = t('pw.repos', { count: d.repos }) + (d.gta6 ? ` · ${t('pw.about.gta')}` : '');
+    const named = d.ports.length ? t('pw.on.board', { names: d.ports.join(', ') }) : '';
+    return linkRow(title, [dayOf(d.date), named].filter(Boolean).join(' · '), t('pw.notice'), d.url);
   });
   $('pw-dmca').replaceChildren(...notices);
-  $('news-row').replaceChildren(...board.news.slice(0, STRIP_CARDS).map((n) => newsCard(n, false)));
-  $('news-strip').hidden = !board.news.length;
 }
 
 // WATCHER > BuildWatch (buildwatch.rs): buildwatch.online's list, BuildWatch's own estimates.
 // Asked when its tab opens and again 15 minutes later; Rust fetches anew only when its kept copy
 // is an hour old. Plain text only, as with PortWatch.
-const RIG_LINE = ['Graphics card', 'CPU', 'CPU and RAM', 'Resolution', 'Upscaling', 'Ray tracing'];
+// BuildWatch's own labels of the rig facts, as its data gives them (i18n: data).
+const RIG_LINE = ['Graphics card', 'CPU', 'CPU and RAM', 'Resolution', 'Upscaling', 'Ray tracing']; // i18n: data
 const bwFilter = { maker: '', system: '' };
 let watchSource = 'pw';
 let buildWatch = null;
@@ -1389,7 +1454,7 @@ function withTwin(own, twin) {
   return [...own.links, ...twin.links.filter((t) => !own.links.some((l) => l.url === t.url))];
 }
 
-const labEntry = (b) => ({ name: b.name, links: [b.url && { label: 'GitHub', url: b.url }, b.site].filter(Boolean) });
+const labEntry = (b) => ({ name: b.name, links: [b.url && { label: codeLabel(b.url), url: b.url }, b.site].filter(Boolean) });
 
 function labLinks(b) {
   const own = labEntry(b);
@@ -1427,16 +1492,16 @@ async function loadBuildWatch(again) {
     showBuildWatch();
     if (board) showLab(); // its cards take BuildWatch's links of the same runtime
   } catch (e) {
-    if (!buildWatch) $('bw-lead').textContent = `BuildWatch's list could not be loaded: ${e}`;
+    if (!buildWatch) $('bw-lead').textContent = t('bw.failed', { error: String(e) });
   }
 }
 
 function bwHead(b) {
   const head = el('div', 'lab-head');
   const who = el('div', 'lab-who');
-  who.append(el('span', 'lab-name', b.name), el('span', 'lab-repo', b.author ? `by ${b.author}` : ''));
+  who.append(el('span', 'lab-name', b.name), el('span', 'lab-repo', b.author ? t('bw.by', { author: b.author }) : ''));
   const score = el('div', 'lab-score');
-  const verdict = b.bench && b.bench.verdict ? b.bench.verdict : 'BuildWatch score';
+  const verdict = b.bench && b.bench.verdict ? b.bench.verdict : t('bw.score');
   score.append(el('b', '', b.score != null ? `${b.score}%` : '-'), el('span', '', verdict));
   head.append(labTile(b), who, score);
   return head;
@@ -1448,13 +1513,13 @@ function bwTags(b) {
   if (b.status) tags.append(el('span', 'tag', b.status));
   for (const maker of b.makers) tags.append(el('span', 'tag', maker));
   if (b.system) tags.append(el('span', 'tag', b.system));
-  tags.append(el('span', 'tag', b.verified ? 'Verified by BuildWatch' : 'Not verified'));
+  tags.append(el('span', 'tag', b.verified ? t('bw.verified') : t('bw.unverified')));
   return tags;
 }
 
 function bwRig(bench) {
   const shown = RIG_LINE.map((label) => bench.rig.find((f) => f.label === label)).filter(Boolean);
-  const line = el('p', 'lab-facts', 'Rated on: ');
+  const line = el('p', 'lab-facts', t('bw.rated'));
   line.append(el('b', '', shown.map((f) => f.value).join(' · ')));
   return line;
 }
@@ -1463,10 +1528,10 @@ function bwMeters(b) {
   const fps = parseFloat(b.fps);
   const meters = el('div', 'meters meters-4');
   meters.append(
-    meterBox('Frame rate', b.fps != null ? `${b.fps} fps` : '-', Number.isFinite(fps) ? fps / 30 : null),
-    meterBox('Stability', b.stability || '-', fraction(b.stability)),
-    meterBox('Graphics', b.graphics || '-', fraction(b.graphics)),
-    meterBox('Story', b.story || '-', fraction(b.story)),
+    meterBox(t('filter.sort.fps'), b.fps != null ? `${b.fps} fps` : '-', Number.isFinite(fps) ? fps / 30 : null),
+    meterBox(t('scale.stable'), b.stability || '-', fraction(b.stability)),
+    meterBox(t('bw.graphics'), b.graphics || '-', fraction(b.graphics)),
+    meterBox(t('bw.story'), b.story || '-', fraction(b.story)),
   );
   return meters;
 }
@@ -1478,9 +1543,9 @@ function factGrid(facts) {
 }
 
 function bwBench(bench) {
-  const parts = [el('h4', '', bench.title || 'Benchmark')];
+  const parts = [el('h4', '', bench.title || t('bw.bench'))];
   const fps = bench.fps.map((x) => ({ label: x.label, value: `${x.value} fps` }));
-  if (bench.target_fps) fps.push({ label: 'Target', value: `${bench.target_fps} fps` });
+  if (bench.target_fps) fps.push({ label: t('bw.target'), value: `${bench.target_fps} fps` });
   parts.push(factGrid([...fps, ...bench.frames, ...bench.memory, ...bench.rig]));
   if (bench.footer) parts.push(el('p', 'bw-details', bench.footer));
   if (bench.note) parts.push(el('p', 'bw-details', bench.note));
@@ -1489,9 +1554,9 @@ function bwBench(bench) {
 
 function bwMore(b) {
   const more = el('details', 'bw-more');
-  more.append(el('summary', '', b.bench ? 'Details, pros, cons and benchmark' : 'Details, pros and cons'));
+  more.append(el('summary', '', b.bench ? t('bw.more.bench') : t('bw.more')));
   if (b.details) more.append(el('p', 'bw-details', b.details));
-  for (const [title, list] of [['Pros', b.pros], ['Cons', b.cons]]) {
+  for (const [title, list] of [[t('bw.pros'), b.pros], [t('bw.cons'), b.cons]]) {
     if (!list.length) continue;
     const ul = el('ul');
     ul.append(...list.map((line) => el('li', '', line)));
@@ -1522,31 +1587,31 @@ const bwWanted = (b) => watchHit(b) && (!bwFilter.maker || b.makers.includes(bwF
 function showBuildWatchList() {
   const rows = buildWatch.builds.map((b, i) => ({ b, rank: i + 1 })).filter((r) => bwWanted(r.b));
   const cards = rows.map((r) => bwCard(r.b, r.rank));
-  $('bw-builds').replaceChildren(...(cards.length ? cards : [el('p', 'lab-empty', 'No build fits these filters.')]));
+  $('bw-builds').replaceChildren(...(cards.length ? cards : [el('p', 'lab-empty', t('bw.none'))]));
 }
 
 function showBuildWatchHead() {
   const w = buildWatch;
-  const fetched = w.fetched ? ` · fetched ${stamp(w.fetched * 1000)}` : '';
-  const failed = w.note ? ` · a newer copy could not be fetched: ${w.note}` : '';
-  $('bw-lead').textContent = 'Runtimes as BuildWatch ranks them, with the benchmark it shows for each build.';
-  $('bw-when').textContent = `List updated ${stamp(w.updated)} by BuildWatch${fetched}${failed}`;
+  const fetched = w.fetched ? t('pw.fetched', { time: stamp(w.fetched * 1000) }) : '';
+  const failed = w.note ? t('pw.fetch.failed', { note: w.note }) : '';
+  $('bw-lead').textContent = t('bw.lead');
+  $('bw-when').textContent = t('bw.when', { time: stamp(w.updated), rest: `${fetched}${failed}` });
   $('bw-when').classList.toggle('is-bad', !!w.note);
   const scored = w.builds.filter((b) => b.score != null);
   const three = scored.slice(0, 3);
   $('bw-stats').hidden = false;
   $('bw-leader').textContent = scored.length ? `${scored[0].score}%` : '-';
-  $('bw-leader-name').textContent = scored.length ? scored[0].name : 'No score yet';
+  $('bw-leader-name').textContent = scored.length ? scored[0].name : t('bw.noscore');
   $('bw-top3').textContent = three.length ? percent(three.reduce((s, b) => s + b.score, 0) / three.length) : '-';
   $('bw-count').textContent = String(w.builds.length);
   const benched = w.builds.filter((b) => b.bench).length;
-  $('bw-count-sub').textContent = `${benched} with a benchmark · ${w.builds.filter((b) => b.verified).length} verified`;
+  $('bw-count-sub').textContent = t('bw.count.sub', { benched, verified: w.builds.filter((b) => b.verified).length });
 }
 
 function showBuildWatch() {
   showBuildWatchHead();
   showBuildWatchList();
-  const low = buildWatch.low_end.map((l) => linkRow(l.name, l.score != null ? `Low-end score ${l.score}%` : '', l.link.label, l.link.url));
+  const low = buildWatch.low_end.map((l) => linkRow(l.name, l.score != null ? t('bw.low.score', { score: l.score }) : '', l.link.label, l.link.url));
   $('bw-low-list').replaceChildren(...low);
   $('bw-low').hidden = !low.length;
 }
@@ -1616,30 +1681,30 @@ function setDrawer(open) {
 // The sentence for a checked release: what this copy can do with it.
 function offerText(u) {
   const r = u.release;
-  if (u.offer === 'update') return `Version ${r.version} is ready. This launcher is ${ownVersion}.`;
+  if (u.offer === 'update') return t('update.offer.update', { version: r.version, own: ownVersion });
   if (u.offer === 'install') {
     return u.installed
-      ? `Release ${r.version} is newer than the installed copy (${u.installed}).`
-      : `Release ${r.version} is not installed on this PC yet.`;
+      ? t('update.offer.newer', { version: r.version, installed: u.installed })
+      : t('update.offer.new', { version: r.version });
   }
   return u.running_installed
-    ? `Version ${ownVersion} is the newest release.`
-    : `The installed copy has the newest release (${r.version}).`;
+    ? t('update.offer.newest', { version: ownVersion })
+    : t('update.offer.installed.newest', { version: r.version });
 }
 
 function updateText(u) {
   const r = u.release;
   switch (u.phase) {
-    case 'checking': return 'Looking for the newest release...';
-    case 'failed': return u.note || 'The update failed.';
-    case 'downloading': return `Downloading ${r.version}: ${megabytes(u.done)} of ${megabytes(u.total)} MB`;
-    case 'installing': return `Installing ${r.version}...`;
-    case 'restarting': return `Starting the new launcher ${r.version}...`;
+    case 'checking': return t('update.checking');
+    case 'failed': return u.note || t('update.failed');
+    case 'downloading': return t('update.downloading', { version: r.version, done: megabytes(u.done), total: megabytes(u.total) });
+    case 'installing': return t('update.installing', { version: r.version });
+    case 'restarting': return t('update.restarting', { version: r.version });
     case 'checked': {
       if (!u.limited_until) return offerText(u);
-      return `${offerText(u)} (GitHub's limit for this PC is used up until ${clock(u.limited_until)}: this is the last known release.)`;
+      return t('update.limited', { offer: offerText(u), time: clock(u.limited_until) });
     }
-    default: return 'Not checked yet.';
+    default: return t('update.unchecked');
   }
 }
 
@@ -1648,16 +1713,16 @@ function showUpdate(u) {
   const offered = u.phase === 'checked' && (u.offer === 'update' || u.offer === 'install');
   $('update-desc').textContent = updateText(u);
   $('update-desc').classList.toggle('is-bad', u.phase === 'failed');
-  const where = u.running_installed ? `Installed in ${u.app_dir}` : `This copy is a build. Installs go to ${u.app_dir}`;
+  const where = t(u.running_installed ? 'update.where.installed' : 'update.where.build', { path: u.app_dir });
   $('update-where').textContent = u.app_dir ? where : '-';
   $('update-bar').hidden = !working;
   const share = u.total ? Math.min(100, (100 * u.done) / u.total) : 0;
   $('update-fill').style.width = `${u.phase === 'downloading' ? share : 100}%`;
   $('check-update').disabled = working || u.phase === 'checking';
   $('install-update').hidden = !offered;
-  if (offered) $('install-text').textContent = `${u.offer === 'update' ? 'Update to' : 'Install'} ${u.release.version}`;
+  if (offered) $('install-text').textContent = t(u.offer === 'update' ? 'update.to' : 'update.install', { version: u.release.version });
   $('side-update').hidden = !offered && !working;
-  $('side-update-text').textContent = working ? 'Updating...' : `Update ${offered ? u.release.version : ''} ready`;
+  $('side-update-text').textContent = working ? t('update.side.working') : t('update.side.ready', { version: offered ? u.release.version : '' });
 }
 
 // The popup opens by itself once per offered version and launcher start.
@@ -1671,9 +1736,9 @@ function setSplash(open) {
 }
 
 function splashCount(u) {
-  if (u.phase === 'downloading') return `${megabytes(u.done)} of ${megabytes(u.total)} MB`;
-  if (u.phase === 'installing' || u.phase === 'restarting') return 'Download checked';
-  return u.release ? `${megabytes(u.release.size)} MB download` : '';
+  if (u.phase === 'downloading') return t('splash.count', { done: megabytes(u.done), total: megabytes(u.total) });
+  if (u.phase === 'installing' || u.phase === 'restarting') return t('splash.checked');
+  return u.release ? t('splash.size', { size: megabytes(u.release.size) }) : '';
 }
 
 function showSplash(u) {
@@ -1685,15 +1750,15 @@ function showSplash(u) {
   if (!splashOpen || !u.release) return;
   const working = ['downloading', 'installing', 'restarting'].includes(u.phase);
   const failed = u.phase === 'failed';
-  const from = u.offer === 'update' ? `This launcher is ${ownVersion}.` : 'Not installed on this PC yet.';
-  $('splash-title').textContent = working ? `Installing Kira ${u.release.version}` : `Kira ${u.release.version} is ready`;
+  const from = u.offer === 'update' ? t('splash.from', { version: ownVersion }) : t('splash.new');
+  $('splash-title').textContent = t(working ? 'splash.installing' : 'splash.ready', { version: u.release.version });
   $('splash-step').textContent = failed || working ? updateText(u) : from;
   $('splash-step').classList.toggle('is-bad', failed);
   const share = u.total ? Math.min(100, (100 * u.done) / u.total) : 0;
   $('splash-fill').style.width = `${u.phase === 'downloading' ? share : working ? 100 : 0}%`;
   $('splash-count').textContent = splashCount(u);
   $('splash-install').disabled = working;
-  $('splash-install').textContent = failed ? 'Try again' : 'Install now';
+  $('splash-install').textContent = failed ? t('splash.retry') : t('splash.install');
   $('splash-later').disabled = working;
 }
 
@@ -1713,13 +1778,16 @@ async function tick() {
 }
 
 // ---- CNF settings page (L1c-1): the build's options.ini and its F10 settings.ini as rows ----
+// [group id, its text key]
 const SET_GROUPS = [
-  ['display', 'Display & output'],
-  ['upscaling', 'Upscaling & frame generation'],
-  ['performance', 'Performance & shaders'],
-  ['controls', 'Mouse & controls'],
-  ['advanced', 'Advanced'],
+  ['display', 'set.group.display'],
+  ['upscaling', 'set.group.upscaling'],
+  ['performance', 'set.group.performance'],
+  ['controls', 'set.group.controls'],
+  ['advanced', 'set.group.advanced'],
 ];
+// How the settings page's data names Kira's own start options (i18n: data).
+const KIRA_START = "Kira's start"; // i18n: data
 const RESET_ICON = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>';
 const set = { id: null, page: null, edits: {}, group: 'display', from: 'play', armed: '', ui: {} };
 // The settings analyzer's view (L1c-3, below leaveSettings).
@@ -1738,7 +1806,7 @@ function openSettings(id) {
   set.id = id;
   set.armed = '';
   closeAnalysis();
-  $('set-title').textContent = `Settings: ${VERSIONS[id][1]}`;
+  $('set-title').textContent = t('set.title', { name: t(VERSIONS[id][1]) });
   showPage('cnfset');
   loadSettings();
 }
@@ -1755,12 +1823,9 @@ async function loadSettings() {
 
 function setNote() {
   const p = set.page;
-  if (!p) return 'The settings could not be read.';
-  if (!p.installed) return `${VERSIONS[set.id][1]} is not installed. Install it on the Runtimes page first.`;
-  if (!p.game_file) {
-    return 'Start the game once with this build: the settings of its F10 menu appear here afterwards.'
-      + (p.options_file ? ' The start options below work already.' : '');
-  }
+  if (!p) return t('set.failed');
+  if (!p.installed) return t('set.missing', { name: t(VERSIONS[set.id][1]) });
+  if (!p.game_file) return t('set.nogame') + (p.options_file ? ` ${t('set.options.work')}` : '');
   return '';
 }
 
@@ -1774,15 +1839,13 @@ function drawSettings() {
   $('ana').hidden = !ana.open;
   $('set-bar').hidden = !rows.length && !(p && p.undo);
   const profile = p && p.profile;
-  $('set-title').textContent = `Settings: ${VERSIONS[set.id][1]}` + (profile ? `, profile ${profile}` : '');
-  const files = [p && p.options_file ? 'options.ini (read at each start)' : '', p && p.game_file ? 'the F10 menu\'s settings.ini' : '']
-    .filter(Boolean).join(' and ');
-  const where = profile ? `the save profile "${profile}", its own copy of` : "the build's own";
-  $('set-lead').textContent = (files
-    ? `Written into ${where} ${files}. Every comment in them stays.`
-    : `Written into ${where} settings files.`)
-    + (profile ? ' Each start copies them into the build, and F10 changes go back into the profile when the game ends.'
-      : ' Changes apply at the next start.');
+  const name = t(VERSIONS[set.id][1]);
+  $('set-title').textContent = profile ? t('set.title.profile', { name, profile }) : t('set.title', { name });
+  const files = [p && p.options_file ? t('set.file.options') : '', p && p.game_file ? t('set.file.game') : '']
+    .filter(Boolean).join(t('set.and'));
+  let lead = profile ? t('set.lead.none.profile', { profile }) : t('set.lead.none');
+  if (files) lead = profile ? t('set.lead.files.profile', { profile, files }) : t('set.lead.files', { files });
+  $('set-lead').textContent = `${lead} ${t(profile ? 'set.lead.profile.end' : 'set.lead.end')}`;
   if (rows.length && !rows.some((r) => r.group === set.group)) set.group = rows[0].group;
   drawSetMenu();
   drawSetRows();
@@ -1796,7 +1859,7 @@ function drawSetMenu() {
     item.type = 'button';
     item.dataset.group = id;
     item.classList.toggle('is-active', id === set.group);
-    item.append(el('span', '', name), el('span', 'set-count'));
+    item.append(el('span', '', t(name)), el('span', 'set-count'));
     item.addEventListener('click', () => {
       set.group = id;
       drawSetMenu();
@@ -1832,9 +1895,9 @@ function freeControl(r) {
 
 function setTags(r) {
   const tags = el('div', 'set-tags');
-  if (r.rebuild) tags.append(el('span', 'tag tag-warn', 'Rebuilds shaders'));
-  if (r.set_by) tags.append(el('span', 'tag', r.set_by.startsWith("Kira's start") ? 'Kira sets this' : 'Set by options.ini'));
-  if (r.untested) tags.append(el('span', 'tag', 'Effect not known'));
+  if (r.rebuild) tags.append(el('span', 'tag tag-warn', t('set.tag.rebuild')));
+  if (r.set_by) tags.append(el('span', 'tag', r.set_by.startsWith(KIRA_START) ? t('set.tag.kira') : t('set.tag.options')));
+  if (r.untested) tags.append(el('span', 'tag', t('set.tag.untested')));
   return tags;
 }
 
@@ -1847,8 +1910,8 @@ function setRow(r) {
   const reset = el('button', 'set-reset');
   reset.type = 'button';
   reset.innerHTML = RESET_ICON;
-  reset.title = `Back to ${r.default}`;
-  reset.setAttribute('aria-label', `Set ${r.label} back to ${r.default}`);
+  reset.title = t('set.reset.title', { value: r.default });
+  reset.setAttribute('aria-label', t('set.reset.label', { name: r.label, value: r.default }));
   reset.addEventListener('click', () => {
     parts[0].value = r.default;
     editSetting(r, r.default);
@@ -1876,13 +1939,13 @@ function drawSetRows() {
   const opts = rows.filter((r) => r.file === 'options');
   const game = rows.filter((r) => r.file === 'game' && !r.untested);
   const both = opts.length && game.length;
-  const parts = [el('h3', 'set-group-title', name)];
-  parts.push(...setSection(both ? 'Start options (options.ini)' : '', opts));
-  parts.push(...setSection(both ? 'Game menu (F10)' : '', game));
+  const parts = [el('h3', 'set-group-title', name ? t(name) : '')];
+  parts.push(...setSection(both ? t('set.sub.options') : '', opts));
+  parts.push(...setSection(both ? t('set.sub.game') : '', game));
   const untested = rows.filter((r) => r.untested);
   if (untested.length) {
     const fold = el('details', 'set-fold');
-    fold.append(el('summary', '', `Untested game settings (${untested.length}): effect not known`), ...untested.map(setRow));
+    fold.append(el('summary', '', t('set.untested', { count: untested.length })), ...untested.map(setRow));
     parts.push(fold);
   }
   $('set-rows').replaceChildren(...parts);
@@ -1892,12 +1955,14 @@ function drawSetRows() {
 function showSetHelp(r) {
   $('set-help-name').textContent = r.label;
   const extra = [];
-  if (r.free) extra.push(`Allowed: ${r.choices.length ? `${r.choices.join(', ')} or ` : ''}${r.free}.`);
-  if (r.set_by && r.set_by.startsWith("Kira's start")) extra.push(`${r.set_by} sets this at the start; a value here wins over it.`);
-  else if (r.set_by) extra.push(`${r.set_by} wins over this row: change it there.`);
-  if (r.rebuild) extra.push('A change translates every shader again at the next start (20 to 30 minutes).');
-  $('set-help-text').textContent = [r.help || 'The file has no description for it.', ...extra].join(' ');
-  $('set-help-where').textContent = `${fileOf(r)}  ·  ${r.key}  ·  default ${r.default}`;
+  if (r.free) {
+    extra.push(r.choices.length ? t('set.allowed.list', { list: r.choices.join(', '), free: r.free }) : t('set.allowed', { free: r.free }));
+  }
+  if (r.set_by && r.set_by.startsWith(KIRA_START)) extra.push(t('set.by.kira', { by: r.set_by }));
+  else if (r.set_by) extra.push(t('set.by', { by: r.set_by }));
+  if (r.rebuild) extra.push(t('set.rebuild'));
+  $('set-help-text').textContent = [r.help || t('set.nohelp'), ...extra].join(' ');
+  $('set-help-where').textContent = t('set.where', { file: fileOf(r), key: r.key, value: r.default });
 }
 
 function editSetting(r, value) {
@@ -1934,7 +1999,7 @@ function drawSetSummary(rows) {
     li.append(el('span', '', r.label), el('span', '', valueOf(r)));
     return li;
   });
-  if (!items.length) items.push(el('li', 'is-empty', 'Everything is on its default.'));
+  if (!items.length) items.push(el('li', 'is-empty', t('set.all.default')));
   $('set-summary').replaceChildren(...items);
 }
 
@@ -1947,18 +2012,18 @@ function showSetBar(locked) {
   $('ana-apply').hidden = !ana.open;
   const analyze = $('set-analyze');
   analyze.disabled = locked || n > 0 || !(set.page && set.page.installed && set.page.rows.length);
-  analyze.title = n ? 'Save or discard your changes first.' : 'Suggests settings for this PC from the builds\' own descriptions.';
+  analyze.title = n ? t('set.analyze.first') : t('set.analyze.title');
   if (ana.open) {
     $('set-undo').hidden = !(set.page && set.page.undo);
     $('set-undo').disabled = locked;
     return showAnaBar(locked);
   }
   const rebuildAsked = set.armed && set.armed !== 'leave';
-  if (last.running) state.textContent = 'The game is running and writes these settings itself: read only until it ends.';
+  if (last.running) state.textContent = t('set.running');
   else if (rebuildAsked) state.textContent = set.armed;
-  else state.textContent = n ? `${n} unsaved change${n === 1 ? '' : 's'}` : 'No changes';
+  else state.textContent = n ? t('set.unsaved', { count: n }) : t('set.state.none');
   $('set-save').disabled = locked || !n;
-  $('set-save').textContent = rebuildAsked ? 'Save anyway' : 'Save';
+  $('set-save').textContent = rebuildAsked ? t('set.save.anyway') : t('common.save');
   $('set-discard').disabled = locked || !n;
   $('set-undo').hidden = !(set.page && set.page.undo);
   $('set-undo').disabled = locked;
@@ -1975,7 +2040,7 @@ async function saveSettings() {
   const rows = set.page ? set.page.rows : [];
   const rebuild = rows.filter((r) => r.rebuild && rowKey(r) in set.edits);
   if (rebuild.length && !set.armed) {
-    set.armed = `${rebuild.map((r) => r.label).join(', ')}: the next start translates every shader again (20 to 30 minutes).`;
+    set.armed = t('set.rebuild.ask', { names: rebuild.map((r) => r.label).join(', ') });
     showSetState();
     return;
   }
@@ -1985,7 +2050,7 @@ async function saveSettings() {
   set.page = page;
   set.edits = {};
   drawSettings();
-  $('set-state').textContent = 'Saved. It applies at the next start.';
+  $('set-state').textContent = t('set.saved');
 }
 
 async function undoSettings() {
@@ -1995,7 +2060,7 @@ async function undoSettings() {
   set.edits = {};
   closeAnalysis();
   drawSettings();
-  $('set-state').textContent = 'The files are back as they were before the last save.';
+  $('set-state').textContent = t('set.undone');
 }
 
 function leaveSettings() {
@@ -2003,7 +2068,7 @@ function leaveSettings() {
   if (n && set.armed !== 'leave') {
     set.armed = 'leave';
     showSetBar(setLocked());
-    $('set-state').textContent = `${n} unsaved change${n === 1 ? '' : 's'}: press Back again to leave without saving.`;
+    $('set-state').textContent = t('set.leave', { count: n });
     return;
   }
   set.armed = '';
@@ -2043,7 +2108,7 @@ function anaPick(s) {
   const box = el('input');
   box.type = 'checkbox';
   box.checked = !!ana.picked[anaKey(s)];
-  box.setAttribute('aria-label', `Apply ${s.label}: ${s.suggested}`);
+  box.setAttribute('aria-label', t('ana.pick', { name: s.label, value: s.suggested }));
   box.addEventListener('change', () => {
     ana.picked[anaKey(s)] = box.checked;
     ana.armed = false;
@@ -2059,11 +2124,11 @@ function anaRow(s) {
   row.setAttribute('role', 'row');
   const name = el('div', 'ana-name');
   name.append(el('span', 'set-name', s.label), el('span', 'ana-where', `${s.file === 'options' ? 'options.ini' : 'settings.ini'} · ${s.key}`));
-  if (s.rebuild && s.kind !== 'right') name.append(el('span', 'tag tag-warn', 'Rebuilds shaders'));
+  if (s.rebuild && s.kind !== 'right') name.append(el('span', 'tag tag-warn', t('set.tag.rebuild')));
   const suggested = el('div', 'ana-new');
-  suggested.append(el('span', '', s.kind === 'hint' ? `${s.suggested} (only if)` : s.suggested));
+  suggested.append(el('span', '', s.kind === 'hint' ? t('ana.onlyif', { value: s.suggested }) : s.suggested));
   const why = el('div', 'ana-why');
-  why.append(el('span', '', s.why), el('span', 'ana-source', `Source: ${s.source}`));
+  why.append(el('span', '', s.why), el('span', 'ana-source', t('ana.source', { source: s.source })));
   row.append(anaPick(s), name, el('div', 'ana-now', s.now), suggested, why);
   for (const cell of row.children) cell.setAttribute('role', 'cell');
   return row;
@@ -2072,8 +2137,8 @@ function anaRow(s) {
 function anaHead() {
   const head = el('div', 'ana-row ana-head');
   head.setAttribute('role', 'row');
-  for (const t of ['', 'Setting', 'Now', 'Suggested', 'Why']) {
-    const cell = el('div', '', t);
+  for (const key of ['', 'ana.col.setting', 'ana.col.now', 'ana.col.suggested', 'ana.col.why']) {
+    const cell = el('div', '', key ? t(key) : '');
     cell.setAttribute('role', 'columnheader');
     head.append(cell);
   }
@@ -2082,14 +2147,14 @@ function anaHead() {
 
 function anaAdvice(a) {
   const row = el('div', 'ana-tip');
-  row.append(el('span', 'set-name', a.title), el('span', 'ana-tip-now', `Now: ${a.now}`), el('span', 'ana-tip-steps', a.steps));
+  row.append(el('span', 'set-name', a.title), el('span', 'ana-tip-now', t('ana.now', { value: a.now })), el('span', 'ana-tip-steps', a.steps));
   return row;
 }
 
 function drawAnalysis() {
   drawSettings();
   const d = ana.data;
-  $('ana-pc').textContent = d ? `Looked at: ${d.pc}` : 'Reading the PC (about a second)...';
+  $('ana-pc').textContent = d ? t('ana.looked', { pc: d.pc }) : t('ana.reading');
   $('ana-note').textContent = d && d.note ? d.note : '';
   $('ana-note').hidden = !(d && d.note);
   if (!d) {
@@ -2100,10 +2165,10 @@ function drawAnalysis() {
   const rows = [...d.rows].sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind]);
   $('ana-table').replaceChildren(...(rows.length
     ? [anaHead(), ...rows.map(anaRow)]
-    : [el('p', 'detail-note', 'The builds\' descriptions name nothing for this PC in these settings.')]));
+    : [el('p', 'detail-note', t('ana.none'))]));
   $('ana-advice').replaceChildren(...(d.advice.length
     ? d.advice.map(anaAdvice)
-    : [el('p', 'detail-note', 'Nothing to change in Windows or the BIOS for the game.')]));
+    : [el('p', 'detail-note', t('ana.advice.none'))]));
 }
 
 function showAnaBar(locked) {
@@ -2111,15 +2176,16 @@ function showAnaBar(locked) {
   const picks = anaPicks();
   const apply = $('ana-apply');
   apply.disabled = locked || !ana.data || !picks.length;
-  apply.textContent = ana.armed ? 'Apply now' : `Apply ${picks.length || ''}`.trim();
-  if (last.running) state.textContent = 'The game is running and writes these settings itself: read only until it ends.';
+  let applyText = picks.length ? t('ana.apply.n', { count: picks.length }) : t('ana.apply');
+  if (ana.armed) applyText = t('ana.apply.now');
+  apply.textContent = applyText;
+  if (last.running) state.textContent = t('set.running');
   else if (ana.armed) state.textContent = anaPrompt(picks);
   else if (ana.done) state.textContent = ana.done;
-  else if (!ana.data) state.textContent = 'Reading the PC...';
+  else if (!ana.data) state.textContent = t('pc.reading');
   else {
     const all = ana.data.rows.filter((s) => s.kind === 'change').length;
-    state.textContent = all ? `${picks.length} of ${all} suggested change${all === 1 ? '' : 's'} ticked. Nothing changes before you apply.`
-      : 'Nothing to change: every setting with a rule already fits this PC.';
+    state.textContent = all ? t('ana.ticked', { picked: picks.length, count: all }) : t('ana.fits');
   }
 }
 
@@ -2127,11 +2193,11 @@ function showAnaBar(locked) {
 // use, then used for starts), so the player's own profiles are never changed by it.
 function anaPrompt(picks) {
   const current = set.page && set.page.profile;
-  const own = current && /^Analyzer( \d+)?$/.test(current) ? `the analyzer's profile "${current}"`
-    : `the analyzer's own save profile${current ? ` (made from "${current}" the first time; "${current}" stays as it is)` : ''}`;
+  let own = current ? t('ana.own.from', { name: current }) : t('ana.own');
+  if (current && /^Analyzer( \d+)?$/.test(current)) own = t('ana.own.profile', { name: current });
   const list = picks.map((s) => `${s.label} ${s.now} -> ${s.suggested}`).join('; ');
-  const rebuild = picks.some((s) => s.rebuild) ? ' The next start translates every shader again (20 to 30 minutes).' : '';
-  return `Apply into ${own}, which then starts the game: ${list}.${rebuild}`;
+  const rebuild = picks.some((s) => s.rebuild) ? ` ${t('ana.rebuild')}` : '';
+  return t('ana.prompt', { own, list }) + rebuild;
 }
 
 async function applyAnalysis() {
@@ -2149,8 +2215,7 @@ async function applyAnalysis() {
   set.edits = {};
   for (const s of picks) Object.assign(s, { now: s.suggested, kind: 'right' });
   ana.picked = {};
-  ana.done = `Applied ${picks.length} change${picks.length === 1 ? '' : 's'} into the profile "${page.profile}", now in use. `
-    + 'Your other profiles stay as they were; Manage saves switches back.';
+  ana.done = t('ana.done', { count: picks.length, profile: page.profile });
   drawAnalysis();
   loadProfiles(false);
 }
@@ -2164,23 +2229,23 @@ const sizeText = (bytes) => (bytes < 1048576 ? `${Math.max(1, Math.round(bytes /
 const profLocked = () => !prof.saves || prof.saves.running || busy;
 
 function profileFacts(p) {
-  if (!p.files) return 'No saves yet';
-  const files = `${p.files} file${p.files === 1 ? '' : 's'}`;
-  const when = p.changed ? `, last saved ${stamp(p.changed * 1000)}` : '';
+  if (!p.files) return t('prof.none');
+  const files = t('prof.files', { count: p.files });
+  const when = p.changed ? t('prof.saved', { time: stamp(p.changed * 1000) }) : '';
   return `${files}, ${sizeText(p.bytes)}${when}`;
 }
 
 // ---- VISE (V1): the mod loader in the CNF builds: install, update, on/off, remove, and its line on PLAY ----
 const VISE_IDS = ['cnf', 'cnf-amd'];
 const vise = { info: {}, log: {}, newest: null, working: {}, kept: {}, seen: {}, armed: {} };
-const VISE_WORKING = { install_vise: 'Installing VISE', set_vise: 'Switching VISE', remove_vise: 'Removing VISE' };
+const VISE_WORKING = { install_vise: 'vise.installing', set_vise: 'vise.switching', remove_vise: 'vise.removing' }; // text keys
 
 const viseOf = (id) => (vise.info[id] && vise.info[id].installed) || null;
 
 // The Remove button's second click text: removing the runtime also removes VISE's files and the player's mods in bin\.
 function removeLabel(id) {
-  if (!removeArmed[id]) return 'Remove';
-  return viseOf(id) ? 'Click again: VISE and your mods go too' : 'Click again to remove';
+  if (!removeArmed[id]) return t('settings.remove');
+  return viseOf(id) ? t('rt.remove.vise') : t('settings.tools.confirm');
 }
 
 async function loadViseOf(id) {
@@ -2234,13 +2299,14 @@ function viseBox(id) {
   box.hidden = true;
   const state = el('p', 'row-desc');
   const actions = el('div', 'row-actions vise-actions');
-  const install = viseButton('Install VISE', () => viseDo(id, 'install_vise'), 'btn btn-accent');
-  const power = viseButton('Turn mods off', () => viseDo(id, 'set_vise', { on: !(viseOf(id) && viseOf(id).enabled) }));
-  const folders = ['plugins', 'scripts', 'mods'].map((which) => viseButton(`${which[0].toUpperCase()}${which.slice(1)} folder`, () => act('open_vise_folder', { runtime: id, which })));
-  const remove = viseButton('Remove VISE', () => {
+  const install = viseButton(t('vise.install'), () => viseDo(id, 'install_vise'), 'btn btn-accent');
+  const power = viseButton(t('vise.off'), () => viseDo(id, 'set_vise', { on: !(viseOf(id) && viseOf(id).enabled) }));
+  const folderKeys = { plugins: 'mods.plugins', scripts: 'mods.scripts', mods: 'mods.folder' };
+  const folders = Object.entries(folderKeys).map(([which, key]) => viseButton(t(key), () => act('open_vise_folder', { runtime: id, which })));
+  const remove = viseButton(t('vise.remove'), () => {
     if (!vise.armed[id]) {
       vise.armed[id] = true;
-      remove.textContent = 'Click again to remove VISE';
+      remove.textContent = t('vise.remove.confirm');
       setTimeout(() => { vise.armed[id] = false; showVise(); }, 4000);
       return;
     }
@@ -2248,26 +2314,24 @@ function viseBox(id) {
     viseDo(id, 'remove_vise');
   });
   actions.append(install, power, ...folders, remove);
-  box.append(el('span', 'field-label', 'VISE mod loader'), state, actions);
+  box.append(el('span', 'field-label', t('mods.vise.title')), state, actions);
   return { box, state, install, power, folders, remove };
 }
 
 function viseStateText(id, info) {
   const working = vise.working[id];
-  if (working) return `${VISE_WORKING[working]}...`;
+  if (working) return `${t(VISE_WORKING[working])}...`;
   const newest = vise.newest && vise.newest.version;
   const kept = vise.kept[id] || [];
-  const keptText = kept.length ? ` Kept ${kept.length} file${kept.length === 1 ? '' : 's'} you changed: ${kept.join(', ')}.` : '';
+  const keptText = kept.length ? ` ${t('common.kept', { count: kept.length, files: kept.join(', ') })}` : '';
   if (!info.installed) {
-    const offer = newest
-      ? ` Install downloads VISE ${newest} (${sizeText(vise.newest.size)}) from github.com/letilav0/VISE and checks it against its checksums.`
-      : ' The release page did not answer yet.';
-    return `Not installed. Most mods need it: it loads plugins, scripts and mod files.${offer}${keptText}`;
+    const offer = newest ? t('vise.offer', { version: newest, size: sizeText(vise.newest.size) }) : t('vise.noanswer');
+    return `${t('vise.missing')} ${offer}${keptText}`;
   }
-  const version = info.installed.version || 'unknown version';
-  const power = info.installed.enabled ? 'on' : 'off, mods do not load';
-  const update = newest && info.installed.version !== newest ? ` · ${newest} is available` : '';
-  return `Installed ${version} · ${power}${update}`;
+  const version = info.installed.version || t('vise.unknown');
+  const power = info.installed.enabled ? t('vise.on') : t('vise.off.state');
+  const update = newest && info.installed.version !== newest ? ` · ${t('vise.available', { version: newest })}` : '';
+  return t('vise.installed', { version, power }) + update;
 }
 
 function showViseCard(id) {
@@ -2281,10 +2345,10 @@ function showViseCard(id) {
   const locked = last.running || busy || !!vise.working[id];
   ui.state.textContent = viseStateText(id, info);
   ui.install.hidden = !!inst && (!newest || inst.version === newest);
-  ui.install.textContent = inst ? 'Update VISE' : 'Install VISE';
+  ui.install.textContent = inst ? t('vise.update') : t('vise.install');
   ui.install.disabled = locked || !newest;
   ui.power.hidden = !inst;
-  ui.power.textContent = inst && inst.enabled ? 'Turn mods off' : 'Turn mods on';
+  ui.power.textContent = inst && inst.enabled ? t('vise.off') : t('vise.on.btn');
   ui.power.disabled = locked;
   for (const button of ui.folders) {
     button.hidden = !inst;
@@ -2292,7 +2356,7 @@ function showViseCard(id) {
   }
   ui.remove.hidden = !inst;
   ui.remove.disabled = locked;
-  ui.remove.textContent = vise.armed[id] ? 'Click again to remove VISE' : 'Remove VISE';
+  ui.remove.textContent = vise.armed[id] ? t('vise.remove.confirm') : t('vise.remove');
 }
 
 // PLAY: one line about VISE for the chosen build, and the "Without mods" button while it is on.
@@ -2304,15 +2368,15 @@ function showVisePlay() {
   $('play-plain').hidden = !(inst && inst.enabled);
   if (!inst) return;
   if (!inst.enabled) {
-    line.textContent = last.running ? 'VISE is off for this start: mods do not load.' : 'VISE is off: mods do not load. Turn it on on the CNF page.';
+    line.textContent = last.running ? t('vise.play.off.once') : t('vise.play.off');
     return;
   }
   const log = vise.log[chosen] || {};
-  let text = `VISE${inst.version ? ` ${inst.version}` : ''} is on`;
-  if (!log.found) text += ' · its log appears after the first start';
-  else if (log.matched && log.plugins.length) text += ` · loaded ${log.plugins.length} plugin${log.plugins.length === 1 ? '' : 's'} at the last start`;
-  else if (log.matched) text += ' · found the game at the last start but loaded no plugins';
-  else text += ` · did not load at the last start: ${log.problem || 'it did not recognise the game build, see vise.log'}`;
+  let text = inst.version ? t('vise.play.on.v', { version: inst.version }) : t('vise.play.on');
+  if (!log.found) text += ` · ${t('vise.log.none')}`;
+  else if (log.matched && log.plugins.length) text += ` · ${t('vise.log.loaded', { count: log.plugins.length })}`;
+  else if (log.matched) text += ` · ${t('vise.log.noplugins')}`;
+  else text += ` · ${t('vise.log.failed', { problem: log.problem || t('vise.log.unknown') })}`;
   line.textContent = text;
 }
 
@@ -2324,7 +2388,7 @@ function showVise() {
 
 // ---- Mods (M2): Kira's own list of mods for the CNF builds; every file an install writes is journaled ----
 const mods = { runtime: 'cnf-amd', view: null, newest: {}, working: null, ask: '', armed: '', kept: {}, limited: null };
-const MODS_WORKING = { install_mod: 'Installing', set_mod: 'Switching', remove_mod: 'Removing' };
+const MODS_WORKING = { install_mod: 'mods.installing', set_mod: 'mods.switching', remove_mod: 'mods.removing' }; // text keys
 
 async function loadMods() {
   const runtime = mods.runtime;
@@ -2359,7 +2423,8 @@ function modsRuntimes() {
   const select = $('mods-runtime');
   const options = VISE_IDS.map((id) => {
     const r = runtimeList.find((x) => x.id === id);
-    return new Option(r && r.installed ? VERSIONS[id][1] : `${VERSIONS[id][1]} (not installed)`, id);
+    const name = t(VERSIONS[id][1]);
+    return new Option(r && r.installed ? name : `${name} (${t('rt.not.installed')})`, id);
   });
   select.replaceChildren(...options);
   select.value = mods.runtime;
@@ -2390,34 +2455,34 @@ async function modDo(id, command, args = {}) {
 const modFiles = (m) => m.install.map((s) => s.to.replace(/\//g, '\\')).join(', ');
 
 function modFacts(m) {
-  const kind = { plugin: 'Plugin', script: 'Script', files: 'Files' }[m.kind] || m.kind;
-  return `${m.author ? `by ${m.author} · ` : ''}${m.repo} · ${kind}`;
+  const key = { plugin: 'mods.kind.plugin', script: 'mods.kind.script', files: 'mods.kind.files' }[m.kind];
+  const by = m.author ? `${t('bw.by', { author: m.author })} · ` : '';
+  return `${by}${m.repo} · ${key ? t(key) : m.kind}`;
 }
 
 // What the page says under a mod's name: what is installed, what is wrong, what an install would fetch.
 function modState(m, found) {
   const w = mods.working;
-  if (w && w.id === m.id) return `${MODS_WORKING[w.command]}...`;
+  if (w && w.id === m.id) return `${t(MODS_WORKING[w.command])}...`;
   const s = m.state;
   const kept = mods.kept[m.id] || [];
-  const keptText = kept.length ? ` Kept ${kept.length} file${kept.length === 1 ? '' : 's'} you changed: ${kept.join(', ')}.` : '';
+  const keptText = kept.length ? ` ${t('common.kept', { count: kept.length, files: kept.join(', ') })}` : '';
   if (!s.installed) {
-    if (!mods.view.vise) return `Needs VISE${m.needs_vise ? ` ${m.needs_vise} or newer` : ''}: install it above first.${keptText}`;
-    if (!found) return `The release page did not answer yet.${keptText}`;
-    return found.error ? `${found.error}${keptText}` : `Newest release: ${found.tag} (${sizeText(found.size)}).${keptText}`;
+    if (!mods.view.vise) return (m.needs_vise ? t('mods.needs.v', { version: m.needs_vise }) : t('mods.needs')) + keptText;
+    if (!found) return t('vise.noanswer') + keptText;
+    return found.error ? `${found.error}${keptText}` : t('mods.newest', { tag: found.tag, size: sizeText(found.size) }) + keptText;
   }
-  const bits = [`Installed ${s.version}`];
-  if (!s.enabled) bits.push('off, VISE does not load it');
-  if (found && found.update) bits.push(`${found.tag} is available`);
-  if (!s.complete) bits.push('the last install stopped halfway: Remove cleans up');
-  if (s.missing.length) bits.push(`missing: ${s.missing.join(', ')}`);
+  const bits = [t('mods.installed', { version: s.version })];
+  if (!s.enabled) bits.push(t('mods.off'));
+  if (found && found.update) bits.push(t('vise.available', { version: found.tag }));
+  if (!s.complete) bits.push(t('mods.half'));
+  if (s.missing.length) bits.push(t('mods.missing', { files: s.missing.join(', ') }));
   return bits.join(' · ') + keptText;
 }
 
 // The warning before every install or update: what it fetches, what it writes, that Kira has not checked it.
 function modWarning(m, found) {
-  return `Kira has not checked this mod, and it runs inside the game. This downloads ${m.repo} ${found.tag} (${sizeText(found.size)}), `
-    + `checks it against GitHub's checksum and writes: ${modFiles(m)}. Remove undoes exactly this.`;
+  return t('mods.warning', { repo: m.repo, tag: found.tag, size: sizeText(found.size), files: modFiles(m) });
 }
 
 function modActions(m, found, locked) {
@@ -2425,23 +2490,23 @@ function modActions(m, found, locked) {
   const actions = [];
   const offer = found && !found.error && found.tag;
   if (mods.ask === m.id && offer) {
-    const go = plainButton(s.installed ? 'Update' : 'Install', () => modDo(m.id, 'install_mod'), locked);
+    const go = plainButton(s.installed ? t('update.word') : t('common.install'), () => modDo(m.id, 'install_mod'), locked);
     go.classList.add('btn-accent');
-    return [go, plainButton('Cancel', () => { mods.ask = ''; drawMods(); }, false)];
+    return [go, plainButton(t('common.cancel'), () => { mods.ask = ''; drawMods(); }, false)];
   }
   if (!s.installed) {
-    const install = plainButton('Install', () => { mods.ask = m.id; mods.armed = ''; drawMods(); }, locked || !offer || !mods.view.vise);
+    const install = plainButton(t('common.install'), () => { mods.ask = m.id; mods.armed = ''; drawMods(); }, locked || !offer || !mods.view.vise);
     install.classList.add('btn-accent');
     return [install];
   }
   if (found && found.update && offer) {
-    const update = plainButton('Update', () => { mods.ask = m.id; mods.armed = ''; drawMods(); }, locked);
+    const update = plainButton(t('update.word'), () => { mods.ask = m.id; mods.armed = ''; drawMods(); }, locked);
     update.classList.add('btn-accent');
     actions.push(update);
   }
-  if (m.can_switch) actions.push(plainButton(s.enabled ? 'Turn off' : 'Turn on', () => modDo(m.id, 'set_mod', { on: !s.enabled }), locked));
+  if (m.can_switch) actions.push(plainButton(s.enabled ? t('mods.turn.off') : t('mods.turn.on'), () => modDo(m.id, 'set_mod', { on: !s.enabled }), locked));
   const armed = mods.armed === m.id;
-  const remove = plainButton(armed ? 'Click again to remove' : 'Remove', () => {
+  const remove = plainButton(armed ? t('settings.tools.confirm') : t('settings.remove'), () => {
     if (!armed) {
       mods.armed = m.id;
       setTimeout(() => { if (mods.armed === m.id) { mods.armed = ''; drawMods(); } }, 4000);
@@ -2461,7 +2526,7 @@ function modRow(m, locked) {
   const row = el('div', 'row mod-row');
   const text = el('div', 'row-text');
   const name = el('span', 'row-name', m.name);
-  if (m.state.installed) name.append(el('span', `tag${m.state.enabled ? ' tag-kira' : ''}`, m.state.enabled ? 'Installed' : 'Off'));
+  if (m.state.installed) name.append(el('span', `tag${m.state.enabled ? ' tag-kira' : ''}`, m.state.enabled ? t('mods.tag.installed') : t('mods.tag.off')));
   text.append(name);
   if (m.summary) text.append(el('span', 'row-desc', m.summary));
   text.append(el('span', 'row-path', modFacts(m)), el('span', 'row-desc', modState(m, found)));
@@ -2475,12 +2540,12 @@ function modRow(m, locked) {
 function drawModsVise(locked) {
   const id = mods.runtime;
   const info = { folder: mods.view.folder, installed: mods.view.vise };
-  $('mods-vise').textContent = mods.view.folder ? viseStateText(id, info) : 'This build is not installed: install it on the Runtimes page first.';
+  $('mods-vise').textContent = mods.view.folder ? viseStateText(id, info) : t('mods.build.missing');
   const newest = vise.newest && vise.newest.version;
   const inst = info.installed;
   const buttons = [];
   if (mods.view.folder && (!inst || (newest && inst.version !== newest))) {
-    buttons.push(viseButton(inst ? 'Update VISE' : 'Install VISE', () => viseDo(id, 'install_vise'), 'btn btn-accent'));
+    buttons.push(viseButton(inst ? t('vise.update') : t('vise.install'), () => viseDo(id, 'install_vise'), 'btn btn-accent'));
     buttons[0].disabled = locked || !newest;
   }
   $('mods-vise-actions').replaceChildren(...buttons);
@@ -2491,14 +2556,12 @@ function drawMods() {
   const view = mods.view;
   const locked = last.running || busy || !!mods.working || !!vise.working[mods.runtime] || !view.folder;
   const note = $('mods-note');
-  const warning = view.error || (last.running ? 'The game is running: stop it to install, switch or remove mods.' : '');
+  const warning = view.error || (last.running ? t('mods.running') : '');
   note.hidden = !warning;
   note.textContent = warning;
   $('mods-runtime').disabled = !!mods.working || !!vise.working[mods.runtime];
   drawModsVise(locked);
-  $('mods-list-note').textContent = view.mods.length
-    ? 'The mods Kira can install for this build. Each install is written down and can be undone.'
-    : "Kira's list has no mods for this build yet.";
+  $('mods-list-note').textContent = view.mods.length ? t('mods.list.note') : t('mods.list.empty');
   $('mods-rows').replaceChildren(...view.mods.map((m) => modRow(m, locked)));
   $('mods-found').hidden = !view.untracked.length;
   $('mods-found-rows').replaceChildren(...view.untracked.map((path) => {
@@ -2531,11 +2594,11 @@ const crashUi = { page: null };
 function crashMeaningRow(m) {
   const row = el('div', 'row');
   const text = el('div', 'row-text');
-  text.append(el('span', 'row-name', m.name ? `${m.hex} · ${m.name}` : `${m.hex} · not in Kira's list`));
+  text.append(el('span', 'row-name', `${m.hex} · ${m.name || t('crash.notlisted')}`));
   if (m.meaning) {
-    text.append(el('span', 'row-desc', m.meaning), el('span', 'row-desc', `Try: ${m.fix}`));
+    text.append(el('span', 'row-desc', m.meaning), el('span', 'row-desc', t('crash.try', { fix: m.fix })));
   } else {
-    text.append(el('span', 'row-desc', 'Kira lists only codes with a checked source, so it says nothing about this one. Copy the error report and send it with the code.'));
+    text.append(el('span', 'row-desc', t('crash.unknown')));
   }
   row.append(text);
   return row;
@@ -2549,16 +2612,14 @@ function drawCrash() {
   const page = crashUi.page;
   if (!page) return;
   const last = page.last;
-  $('crash-last-note').textContent = last
-    ? `${crashWhen(last)} · the game ended with code ${last.code}.`
-    : 'No crash recorded yet. A run that ends with an error code (not by Stop) is written down here.';
+  $('crash-last-note').textContent = last ? t('crash.last.note', { when: crashWhen(last), code: last.code }) : t('crash.none');
   $('crash-last').replaceChildren(...(last ? [crashMeaningRow(last)] : []));
   $('crash-problems').replaceChildren(...page.problems.map((p) => {
     const row = el('div', 'row');
     const text = el('div', 'row-text');
-    text.append(el('span', 'row-name', p.title), el('span', 'row-desc', p.signs), el('span', 'row-desc', `Fix: ${p.fix}`));
+    text.append(el('span', 'row-name', p.title), el('span', 'row-desc', p.signs), el('span', 'row-desc', t('crash.fix', { fix: p.fix })));
     const actions = el('div', 'row-actions');
-    actions.append(plainButton(`Open ${p.page_name}`, () => openCrashFix(p.page), false));
+    actions.append(plainButton(t('crash.open', { page: p.page_name }), () => openCrashFix(p.page), false));
     row.append(text, actions);
     return row;
   }));
@@ -2586,7 +2647,7 @@ async function loadCrash() {
 // The page that fixes a problem; the CNF settings open for the build chosen on PLAY (AMD optimized when it is not a CNF build).
 function openCrashFix(page) {
   if (page === 'cnfset') {
-    openSettings(CNF_IDS.includes(chosen) ? chosen : 'cnf-amd');
+    openSettings(SETTINGS_IDS.includes(chosen) ? chosen : 'cnf-amd');
     return;
   }
   showPage(page);
@@ -2617,17 +2678,17 @@ function copyText(text) {
 async function copyCrashReport() {
   const button = $('crash-copy');
   button.disabled = true;
-  button.textContent = 'Reading the PC...';
+  button.textContent = t('pc.reading');
   let label;
   try {
-    label = copyText(await invoke('crash_report')) ? 'Copied' : 'Copy failed';
+    label = copyText(await invoke('crash_report')) ? t('co.copied') : t('co.copy.failed');
   } catch (e) {
     showError(String(e));
-    label = 'Copy error report';
+    label = t('crash.copy');
   }
   button.textContent = label;
   button.disabled = false;
-  setTimeout(() => { button.textContent = 'Copy error report'; }, 2000);
+  setTimeout(() => { button.textContent = t('crash.copy'); }, 2000);
 }
 
 function wireCrash() {
@@ -2666,9 +2727,9 @@ function whenText(secs) {
   const d = new Date(secs * 1000);
   const dayStart = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const ago = Math.round((dayStart(new Date()) - dayStart(d)) / 86400000);
-  if (ago === 0) return 'today';
-  if (ago === 1) return 'yesterday';
-  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  if (ago === 0) return t('time.today');
+  if (ago === 1) return t('time.yesterday');
+  return d.toLocaleDateString(I18n.locale(), { day: 'numeric', month: 'short' });
 }
 
 const playSummary = () => (playtime.enabled ? playtime.summary : null);
@@ -2703,7 +2764,7 @@ function showPlayLine() {
   const sum = playSummary();
   // The game's total over every build, as its own value above the runtime.
   $('play-total').hidden = !sum;
-  if (sum) $('play-total-value').textContent = sum.total >= 60 ? hoursText(sum.total) : 'Not played yet';
+  if (sum) $('play-total-value').textContent = sum.total >= 60 ? hoursText(sum.total) : t('play.total.none');
   if (!sum || !sum.runtimes.length) {
     box.hidden = true;
     return;
@@ -2712,9 +2773,9 @@ function showPlayLine() {
   const name = pick ? displayName(pick) : chosen;
   const r = sum.runtimes.find((x) => x.id === chosen);
   let text = r
-    ? `Played ${hoursText(r.secs)} with ${name} · last session ${hoursText(r.last_secs)}, ${whenText(r.last_end)}`
-    : `Not played with ${name} yet · ${hoursText(sum.total)} in total`;
-  if (addedOf(chosen)) text += ' · counts the whole run, also its own launcher';
+    ? t('play.time', { time: hoursText(r.secs), name, last: hoursText(r.last_secs), when: whenText(r.last_end) })
+    : t('play.time.none', { name, total: hoursText(sum.total) });
+  if (addedOf(chosen)) text += ` · ${t('play.time.added')}`;
   box.textContent = text;
   box.hidden = false;
 }
@@ -2735,19 +2796,20 @@ function showStatsPlaytime() {
   $('stats-playtime').hidden = !sum;
   if (!sum) return;
   if (!sum.runtimes.length) {
-    $('playtime-rows').replaceChildren(el('p', 'detail-note', 'No playtime yet. It is counted from the next start on.'));
+    $('playtime-rows').replaceChildren(el('p', 'detail-note', t('stats.none')));
     return;
   }
   const totals = el('div', 'detail-group');
-  totals.append(el('h3', 'detail-head', 'Total'), playtimeRow('All builds', hoursText(sum.total)));
+  totals.append(el('h3', 'detail-head', t('stats.total')), playtimeRow(t('stats.all'), hoursText(sum.total)));
   for (const r of sum.runtimes) {
-    totals.append(playtimeRow(r.label, `${hoursText(r.secs)} · ${r.sessions} session${r.sessions === 1 ? '' : 's'}`));
+    totals.append(playtimeRow(r.label, `${hoursText(r.secs)} · ${t('stats.sessions', { count: r.sessions })}`));
   }
-  if (sum.gone) totals.append(playtimeRow('Deleted profiles', `${hoursText(sum.gone)} (kept in the total)`));
+  if (sum.gone) totals.append(playtimeRow(t('stats.deleted'), t('stats.kept', { time: hoursText(sum.gone) })));
   const recent = el('div', 'detail-group');
-  recent.append(el('h3', 'detail-head', `Last ${sum.recent.length === 1 ? 'session' : `${sum.recent.length} sessions`}`));
+  recent.append(el('h3', 'detail-head', t('stats.last', { count: sum.recent.length })));
   for (const s of sum.recent) {
-    const profile = s.profile ? `${s.profile}${s.gone ? ' (deleted)' : ''}` : 'no save profile';
+    let profile = t('stats.noprofile');
+    if (s.profile) profile = s.gone ? t('stats.profile.deleted', { name: s.profile }) : s.profile;
     recent.append(playtimeRow(stamp(s.start * 1000), `${s.label} · ${profile} · ${hoursText(s.secs)}`));
   }
   $('playtime-rows').replaceChildren(totals, recent);
@@ -2833,16 +2895,16 @@ function editRow(p) {
   input.maxLength = 60;
   input.value = prof.edit.value;
   input.addEventListener('input', () => { prof.edit.value = input.value; });
-  input.setAttribute('aria-label', mode === 'copy' ? `Name of the copy of ${p.name}` : `New name for ${p.name}`);
+  input.setAttribute('aria-label', t(mode === 'copy' ? 'prof.copy.name' : 'prof.rename.name', { name: p.name }));
   const command = mode === 'copy' ? 'copy_profile' : 'rename_profile';
   const confirm = () => profAct(command, { from: p.name, to: input.value });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') confirm();
     if (e.key === 'Escape') { prof.edit = null; drawProfiles(); }
   });
-  const ok = plainButton(mode === 'copy' ? 'Copy' : 'Rename', confirm, profLocked());
+  const ok = plainButton(mode === 'copy' ? t('co.copy') : t('prof.rename'), confirm, profLocked());
   ok.classList.add('btn-accent');
-  const cancel = plainButton('Cancel', () => { prof.edit = null; drawProfiles(); }, false);
+  const cancel = plainButton(t('common.cancel'), () => { prof.edit = null; drawProfiles(); }, false);
   const fresh = !prof.edit.shown;
   prof.edit.shown = true;
   setTimeout(() => { input.focus(); if (fresh) input.select(); }, 0);
@@ -2850,7 +2912,7 @@ function editRow(p) {
 }
 
 function startEdit(p, mode) {
-  prof.edit = { name: p.name, mode, value: mode === 'copy' ? `${p.name} copy` : p.name, shown: false };
+  prof.edit = { name: p.name, mode, value: mode === 'copy' ? t('prof.copy.default', { name: p.name }) : p.name, shown: false };
   disarm();
   drawProfiles();
 }
@@ -2859,19 +2921,19 @@ function profileActions(p) {
   if (prof.edit && prof.edit.name === p.name) return editRow(p);
   const s = prof.saves;
   const locked = profLocked();
-  const use = plainButton(p.name === s.current ? 'In use' : 'Use', () => profAct('set_profile', { name: p.name }), locked || p.name === s.current);
+  const use = plainButton(p.name === s.current ? t('prof.inuse') : t('prof.use'), () => profAct('set_profile', { name: p.name }), locked || p.name === s.current);
   if (p.name !== s.current) use.classList.add('btn-accent');
-  const copy = plainButton('Copy', () => startEdit(p, 'copy'), locked);
-  const rename = plainButton('Rename', () => startEdit(p, 'rename'), locked || p.default);
-  const open = plainButton('Open folder', () => act('open_profile', { name: p.name }), false);
+  const copy = plainButton(t('co.copy'), () => startEdit(p, 'copy'), locked);
+  const rename = plainButton(t('prof.rename'), () => startEdit(p, 'rename'), locked || p.default);
+  const open = plainButton(t('prof.open'), () => act('open_profile', { name: p.name }), false);
   const zipped = s.zips.some((z) => z.name.toLowerCase() === p.name.toLowerCase());
   const save = () => profAct('save_to_library', { name: p.name, replace: zipped });
   const toLib = zipped
-    ? twoClick(`lib:${p.name}`, 'Save to library', 'Replace the zip', save)
-    : plainButton('Save to library', save, locked || !p.files || !s.library_found);
+    ? twoClick(`lib:${p.name}`, t('prof.tolib'), t('prof.replace.zip'), save)
+    : plainButton(t('prof.tolib'), save, locked || !p.files || !s.library_found);
   if (zipped) toLib.disabled = locked || !p.files;
   const actions = [use, copy, rename, open, toLib];
-  if (!p.default) actions.push(twoClick(`del:${p.name}`, 'Delete', 'Click to delete', () => profAct('delete_profile', { name: p.name })));
+  if (!p.default) actions.push(twoClick(`del:${p.name}`, t('prof.delete'), t('prof.delete.confirm'), () => profAct('delete_profile', { name: p.name })));
   return actions;
 }
 
@@ -2879,12 +2941,12 @@ function profileRow(p) {
   const row = el('div', 'row prof-row');
   const text = el('div', 'row-text');
   const name = el('span', 'row-name prof-name', p.name);
-  if (p.name === prof.saves.current) name.append(el('span', 'tag tag-kira', 'In use'));
-  if (p.default) name.append(el('span', 'tag', 'Protected'));
-  if (p.analyzer) name.append(el('span', 'tag', 'Made by the analyzer'));
+  if (p.name === prof.saves.current) name.append(el('span', 'tag tag-kira', t('prof.inuse')));
+  if (p.default) name.append(el('span', 'tag', t('prof.protected')));
+  if (p.analyzer) name.append(el('span', 'tag', t('prof.analyzer')));
   const desc = el('span', 'row-desc', profileFacts(p));
   const played = profilePlayed(p.name);
-  if (played) desc.append(el('span', 'nowrap', ` · ${hoursText(played)} played`));
+  if (played) desc.append(el('span', 'nowrap', ` · ${t('prof.played', { time: hoursText(played) })}`));
   text.append(name, desc);
   const actions = el('div', 'row-actions prof-actions');
   actions.append(...profileActions(p));
@@ -2899,8 +2961,8 @@ function zipRow(z) {
   const taken = prof.saves.profiles.some((p) => p.name.toLowerCase() === z.name.toLowerCase());
   const load = () => profAct('load_save_zip', { file: z.file, replace: taken });
   const button = taken
-    ? twoClick(`load:${z.file}`, 'Load into profile', 'Replace the profile', load)
-    : plainButton('Load into profile', load, profLocked());
+    ? twoClick(`load:${z.file}`, t('lib.load'), t('lib.replace'), load)
+    : plainButton(t('lib.load'), load, profLocked());
   const actions = el('div', 'row-actions');
   actions.append(button);
   row.append(text, actions);
@@ -2908,8 +2970,8 @@ function zipRow(z) {
 }
 
 function profNote(s) {
-  if (s.running) return 'The game is running and saves into the profile in use: profiles cannot change until it ends.';
-  if (s.did.length) return `${s.did.join(' ')} A zip copy of every moved save is in .backups.`;
+  if (s.running) return t('prof.running');
+  if (s.did.length) return `${s.did.join(' ')} ${t('prof.backups')}`;
   return '';
 }
 
@@ -2923,11 +2985,11 @@ function drawProfiles() {
   $('prof-name').disabled = profLocked();
   $('prof-create').disabled = profLocked();
   $('prof-rows').replaceChildren(...s.profiles.map(profileRow));
-  $('lib-path').textContent = s.library_found ? s.library : `Not found: ${s.library}`;
+  $('lib-path').textContent = s.library_found ? s.library : t('settings.game.missing', { path: s.library });
   $('lib-path').classList.toggle('is-bad', !s.library_found);
   $('lib-open').disabled = !s.library_found;
   $('lib-pick').disabled = busy;
-  const empty = el('p', 'row-desc prof-empty', s.library_found ? 'No zips in this folder.' : 'Choose the folder with Change.');
+  const empty = el('p', 'row-desc prof-empty', s.library_found ? t('lib.empty') : t('lib.choose'));
   $('lib-rows').replaceChildren(...(s.zips.length ? s.zips.map(zipRow) : [empty]));
 }
 
@@ -2960,25 +3022,13 @@ async function act(command, args) {
   return result;
 }
 
+// Runtimes that ignore Kira's presets, and the text key that says where their settings come from.
+const PRESET_UNUSED = { revictory: 'preset.revictory', 'cnf-amd': 'preset.cnfamd', larp: 'preset.larp', cnf: 'preset.cnf' };
+
 function showPresetHint() {
-  if (chosen === 'revictory') {
-    $('preset-hint').textContent = 'Not used: ReVIctory takes the settings from its own launcher.';
-    return;
-  }
-  if (chosen === 'cnf-amd') {
-    $('preset-hint').textContent = 'Not used: CNF AMD takes the settings from its options.ini and its F10 menu.';
-    return;
-  }
-  if (chosen === 'larp') {
-    $('preset-hint').textContent = 'Not used: LarpCity takes the settings from its F10 menu in the game.';
-    return;
-  }
-  if (chosen === 'cnf') {
-    $('preset-hint').textContent = 'Not used: CNF Original takes the settings from its options.ini and its F10 menu.';
-    return;
-  }
-  if (addedOf(chosen)) {
-    $('preset-hint').textContent = 'Not used: an added build starts with its start command only.';
+  const unused = PRESET_UNUSED[chosen] || (addedOf(chosen) ? 'preset.added' : '');
+  if (unused) {
+    $('preset-hint').textContent = t(unused);
     return;
   }
   const pick = presets.find((p) => p.id === $('preset').value);
@@ -3006,12 +3056,71 @@ function showInfo(info) {
   $('console-window-switch').setAttribute('aria-checked', String(consoleWindow));
   showConsole();
   $('version').textContent = info.version;
-  $('game-path').textContent = info.game_found ? info.game : `Not found: ${info.game}`;
-  $('game-path').classList.toggle('is-bad', !info.game_found);
-  $('saves-path').textContent = info.saves || 'Not known';
-  $('logs-path').textContent = info.logs || 'Not known';
-  $('presets-path').textContent = info.presets_file || 'Built-in presets (no file)';
+  showPaths(info);
   if (info.presets_problem) showError(info.presets_problem);
+}
+
+// Settings: the game and folder paths, and the language (LN).
+let shownInfo = null;
+const ISSUES = 'https://github.com/realBritakee/Kira-Launcher/issues';
+
+function showPaths(info) {
+  shownInfo = info;
+  $('game-path').textContent = info.game_found ? info.game : t('settings.game.missing', { path: info.game });
+  $('game-path').classList.toggle('is-bad', !info.game_found);
+  $('saves-path').textContent = info.saves || t('settings.unknown');
+  $('logs-path').textContent = info.logs || t('settings.unknown');
+  $('presets-path').textContent = info.presets_file || t('settings.presets.builtin');
+}
+
+function showLanguage() {
+  I18n.fillSelect($('lang-select'));
+  $('lang-ai').hidden = I18n.current() === 'en';
+}
+
+// Rows and cards built once (labels, buttons) are built again in the new language; the next poll fills them.
+function rebuildRuntimeRows() {
+  for (const id of Object.keys(runtimeRows)) {
+    runtimeRows[id].row.remove();
+    delete runtimeRows[id];
+  }
+  for (const id of Object.keys(cnfCards)) {
+    cnfCards[id].card.remove();
+    delete cnfCards[id];
+  }
+  if (runtimeList.length) showRuntimes(runtimeList, last.running);
+}
+
+/** Every text app.js wrote, again in the language just chosen (here or in the setup window). The poll
+ *  redraws PLAY, the runtime rows and the update texts by itself; the rest is drawn here. */
+function redrawTexts() {
+  showLanguage();
+  setSideSmall(document.body.classList.contains('side-is-small'));
+  if (shownInfo) showPaths(shownInfo);
+  showMediaSettings();
+  loadBuildTools().catch((e) => showError(String(e)));
+  rebuildRuntimeRows();
+  showRuntimeList();
+  if (board) showBoard();
+  showUpdates();
+  if (buildWatch) showBuildWatch();
+  if (pcReport) {
+    drawDetails(pcReport.details);
+    if (pageNow !== 'stats') stopLive(); // drawDetails starts the live readings, which only Stats needs
+  }
+  if (ana.open) drawAnalysis();
+  else if (set.id) drawSettings();
+  showPlaytime();
+  if (prof.saves) drawProfiles();
+  modsRuntimes();
+  if (mods.view) drawMods();
+  drawCrash();
+  showVise();
+}
+
+async function chooseLanguage() {
+  await act('set_language', { code: $('lang-select').value });
+  showLanguage();
 }
 
 async function pickGame() {
@@ -3025,8 +3134,6 @@ async function pickGame() {
 const SLIDE_MS = 8000;
 const FADE_MS = 1200;
 const REDUCED = window.matchMedia('(prefers-reduced-motion: reduce)');
-const ANIM_DESC = 'The PLAY page shows the wallpapers as a slideshow with a slow zoom. Off: one still wallpaper.';
-const SOUND_DESC = 'Music on the PLAY page. It fades out when the game starts or you open another page.';
 const media = {
   anim: localStorage.getItem('kira.anim') !== '0',
   sound: localStorage.getItem('kira.sound') === '1',
@@ -3134,12 +3241,12 @@ function showMediaSettings() {
   const anim = $('anim-switch');
   anim.setAttribute('aria-checked', String(animOn()));
   anim.disabled = REDUCED.matches;
-  $('anim-desc').textContent = REDUCED.matches ? 'Off, because Windows is set to show fewer animations.' : ANIM_DESC;
+  $('anim-desc').textContent = REDUCED.matches ? t('settings.anim.reduced') : t('settings.anim.desc');
   const sound = $('sound-switch');
   sound.setAttribute('aria-checked', String(media.sound && media.soundOk));
   sound.disabled = !media.soundOk;
-  $('sound-desc').textContent = media.soundOk ? SOUND_DESC : 'Choose a music file to play on the PLAY page.';
-  $('sound-file').textContent = media.own ? `Your music: ${media.own}` : 'No music chosen';
+  $('sound-desc').textContent = media.soundOk ? t('settings.sound.desc') : t('settings.sound.choose.first');
+  $('sound-file').textContent = media.own ? t('settings.sound.own', { name: media.own }) : t('settings.sound.none');
   $('sound-remove').hidden = !media.own;
   $('volume-field').hidden = !media.soundOk || !media.sound;
   $('volume').value = String(media.volume);
@@ -3191,25 +3298,29 @@ async function loadBuildTools() {
   const bytes = await invoke('build_tools_size');
   const button = $('tools-remove');
   clearTimeout(toolsArmed);
-  button.textContent = 'Remove';
+  toolsArmed = 0;
+  button.textContent = t('settings.remove');
   button.disabled = bytes === 0;
   $('tools-desc').textContent = bytes === 0
-    ? 'Kira has installed no build tools. They are added when you build CNF Original from its src.zip.'
-    : `Rust and the shader compiler Kira installed to build CNF Original, with their downloads: ${sizeText(bytes)}. `
-      + "Microsoft's C++ tools stay: remove those in Windows under Settings, Apps. CNF Original stays installed.";
+    ? t('settings.tools.none')
+    : t('settings.tools.size', { size: sizeText(bytes) });
 }
 
 async function removeBuildTools() {
   const button = $('tools-remove');
-  if (button.textContent === 'Remove') {
-    button.textContent = 'Click again to remove';
-    toolsArmed = setTimeout(() => { button.textContent = 'Remove'; }, 4000);
+  if (!toolsArmed) {
+    button.textContent = t('settings.tools.confirm');
+    toolsArmed = setTimeout(() => {
+      toolsArmed = 0;
+      button.textContent = t('settings.remove');
+    }, 4000);
     return;
   }
   clearTimeout(toolsArmed);
+  toolsArmed = 0;
   const freed = await act('remove_build_tools');
   await loadBuildTools();
-  if (typeof freed === 'number') $('tools-desc').textContent = `Removed, ${sizeText(freed)} freed. They are installed again when you build CNF Original.`;
+  if (typeof freed === 'number') $('tools-desc').textContent = t('settings.tools.removed', { size: sizeText(freed) });
 }
 
 function startMedia() {
@@ -3258,7 +3369,7 @@ function startMedia() {
 
 function setSideSmall(small) {
   document.body.classList.toggle('side-is-small', small);
-  const label = small ? 'Make the sidebar wider' : 'Make the sidebar smaller';
+  const label = small ? t('side.wider') : t('side.smaller');
   $('side-collapse').setAttribute('aria-label', label);
   $('side-collapse').title = label;
   localStorage.setItem('kira.side-small', small ? '1' : '0');
@@ -3310,6 +3421,9 @@ function wire() {
     select.addEventListener('change', () => chooseConsole(select.value));
   }
   $('pick-game').addEventListener('click', pickGame);
+  $('lang-select').addEventListener('change', chooseLanguage);
+  $('lang-fix').addEventListener('click', () => openLink(ISSUES));
+  document.addEventListener('kira-language', redrawTexts);
   $('open-setup').addEventListener('click', () => invoke('open_setup').catch((e) => showError(String(e))));
   // The setup window closed: show HOME with the game and runtime it chose (and its option switches).
   window.__TAURI__.event.listen('setup-closed', async () => {
@@ -3373,10 +3487,13 @@ function wire() {
 }
 
 async function start() {
-  setSideSmall(localStorage.getItem('kira.side-small') === '1');
   loadGameLogo();
-  startMedia();
+  // The texts first: everything drawn below takes them from the chosen language.
   const info = await invoke('info');
+  await I18n.use(info.language).catch((e) => console.error(e));
+  setSideSmall(localStorage.getItem('kira.side-small') === '1');
+  showLanguage();
+  startMedia();
   showInfo(info);
   fillPresets(info);
   wire();

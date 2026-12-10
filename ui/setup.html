@@ -3,50 +3,54 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Set up Kira</title>
-  <link rel="stylesheet" href="style.css?v=41">
+  <title data-i18n="setup.title">Set up Kira</title>
+  <link rel="stylesheet" href="style.css?v=47">
 </head>
 <body class="cl-body su-body">
   <div class="win-bar" data-tauri-drag-region>
     <img class="win-bar-logo" src="img/logo.png" alt="" width="20" height="20" data-tauri-drag-region>
     <span class="win-bar-title" data-tauri-drag-region>Kira</span>
-    <div class="win su-win" aria-label="Window">
-      <button class="win-btn" id="win-min" type="button" aria-label="Minimise" title="Minimise">
+    <div class="win su-win" aria-label="Window" data-i18n-label="win.window">
+      <button class="win-btn" id="win-min" type="button" aria-label="Minimise" title="Minimise" data-i18n-label="win.minimise" data-i18n-title="win.minimise">
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>
       </button>
-      <button class="win-btn win-close" id="win-close" type="button" aria-label="Close" title="Close">
+      <button class="win-btn win-close" id="win-close" type="button" aria-label="Close" title="Close" data-i18n-label="win.close" data-i18n-title="win.close">
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
       </button>
     </div>
   </div>
   <main class="su">
     <header>
-      <h1 class="cl-title">Set up Kira</h1>
-      <p class="cl-lead">Four short steps. Leave any of them as it is: everything can be changed later in Settings.</p>
-      <nav class="su-nav" id="su-nav" aria-label="Setup steps"></nav>
+      <h1 class="cl-title" data-i18n="setup.title">Set up Kira</h1>
+      <p class="cl-lead" data-i18n="setup.lead">Four short steps. Leave any of them as it is: everything can be changed later in Settings.</p>
+      <div class="field su-lang" id="su-lang-field">
+        <label class="field-label" for="su-lang" data-i18n="setup.language">Language</label>
+        <select class="select" id="su-lang"></select>
+      </div>
+      <nav class="su-nav" id="su-nav" aria-label="Setup steps" data-i18n-label="setup.steps"></nav>
     </header>
     <ol class="su-steps">
       <li class="su-card" id="su-game">
         <div class="su-head">
           <span class="su-mark" aria-hidden="true"><span class="su-num">1</span><svg class="i su-tick" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>
           <div class="su-name">
-            <h2 class="su-title">Game</h2>
-            <p class="su-state" id="su-game-state">Searching your drives for the game...</p>
+            <h2 class="su-title" data-i18n="setup.game.title">Game</h2>
+            <p class="su-state" id="su-game-state" data-i18n="setup.game.searching">Searching your drives for the game...</p>
           </div>
         </div>
-        <div class="su-list" id="su-games" role="radiogroup" aria-label="Games found"></div>
+        <div class="su-list" id="su-games" role="radiogroup" aria-label="Games found" data-i18n-label="setup.game.list"></div>
         <p class="error su-error" id="su-game-error" hidden></p>
         <div class="su-actions">
-          <button class="btn" id="su-folder" type="button">Choose folder</button>
-          <button class="btn" id="su-exe" type="button">Choose the exe</button>
+          <button class="btn" id="su-folder" type="button" data-i18n="setup.game.folder">Choose folder</button>
+          <button class="btn" id="su-exe" type="button" data-i18n="setup.game.exe">Choose the exe</button>
         </div>
       </li>
       <li class="su-card" id="su-pc">
         <div class="su-head">
           <span class="su-mark" aria-hidden="true"><span class="su-num">2</span><svg class="i su-tick" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>
           <div class="su-name">
-            <h2 class="su-title">Your PC</h2>
-            <p class="su-state" id="su-pc-state">Reading your graphics card...</p>
+            <h2 class="su-title" data-i18n="setup.pc.title">Your PC</h2>
+            <p class="su-state" id="su-pc-state" data-i18n="setup.pc.reading">Reading your graphics card...</p>
           </div>
         </div>
         <dl class="su-facts" id="su-pc-facts" hidden></dl>
@@ -58,58 +62,58 @@
         <div class="su-head">
           <span class="su-mark" aria-hidden="true"><span class="su-num">3</span><svg class="i su-tick" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>
           <div class="su-name">
-            <h2 class="su-title">Runtime</h2>
-            <p class="su-state">The program that runs the game. Install the suggested one, or choose another.</p>
+            <h2 class="su-title" data-i18n="setup.rt.title">Runtime</h2>
+            <p class="su-state" data-i18n="setup.rt.lead">The program that runs the game. Install the suggested one, or choose another.</p>
           </div>
         </div>
         <div class="su-now su-indent" id="su-rt-now">
           <span class="su-now-name" id="su-rt-name"></span>
-          <span class="su-meta" id="su-rt-text">Looking for the newest versions...</span>
+          <span class="su-meta" id="su-rt-text" data-i18n="setup.rt.looking">Looking for the newest versions...</span>
           <div class="progress" id="su-rt-progress" hidden><span class="progress-fill" id="su-rt-fill"></span></div>
         </div>
-        <div class="su-list" id="su-runtimes" role="radiogroup" aria-label="Runtimes" hidden></div>
+        <div class="su-list" id="su-runtimes" role="radiogroup" aria-label="Runtimes" data-i18n-label="setup.rt.list" hidden></div>
         <p class="error su-error" id="su-rt-error" hidden></p>
         <div class="su-actions">
-          <button class="btn btn-accent" id="su-install" type="button" disabled>Install</button>
-          <button class="btn" id="su-rt-other" type="button" aria-expanded="false" aria-controls="su-runtimes">Choose another</button>
+          <button class="btn btn-accent" id="su-install" type="button" data-i18n="setup.rt.install" disabled>Install</button>
+          <button class="btn" id="su-rt-other" type="button" aria-expanded="false" aria-controls="su-runtimes" data-i18n="setup.rt.other">Choose another</button>
         </div>
       </li>
       <li class="su-card" id="su-options">
         <div class="su-head">
           <span class="su-mark" aria-hidden="true"><span class="su-num">4</span><svg class="i su-tick" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>
           <div class="su-name">
-            <h2 class="su-title">Options</h2>
-            <p class="su-state">The same switches as in Settings. Each one is saved at once.</p>
+            <h2 class="su-title" data-i18n="setup.opt.title">Options</h2>
+            <p class="su-state" data-i18n="setup.opt.lead">The same switches as in Settings. Each one is saved at once.</p>
           </div>
         </div>
         <div class="su-opts su-indent">
           <div class="su-opt">
             <div class="su-opt-text">
-              <span class="su-opt-name">Hide Kira while the game runs</span>
-              <span class="su-meta">Kira goes to the tray icon and comes back when the game ends.</span>
+              <span class="su-opt-name" data-i18n="opt.hide">Hide Kira while the game runs</span>
+              <span class="su-meta" data-i18n="setup.opt.hide.desc">Kira goes to the tray icon and comes back when the game ends.</span>
             </div>
-            <button class="switch" id="su-hide" type="button" role="switch" aria-checked="false" aria-label="Hide Kira while the game runs" disabled><span class="switch-knob"></span></button>
+            <button class="switch" id="su-hide" type="button" role="switch" aria-checked="false" aria-label="Hide Kira while the game runs" data-i18n-label="opt.hide" disabled><span class="switch-knob"></span></button>
           </div>
           <div class="su-opt">
             <div class="su-opt-text">
-              <span class="su-opt-name">Show a small console while playing</span>
-              <span class="su-meta">A small window shows Kira's lines and the game log while the game runs.</span>
+              <span class="su-opt-name" data-i18n="opt.console">Show a small console while playing</span>
+              <span class="su-meta" data-i18n="setup.opt.console.desc">A small window shows Kira's lines and the game log while the game runs.</span>
             </div>
-            <button class="switch" id="su-console" type="button" role="switch" aria-checked="false" aria-label="Show a small console while playing" disabled><span class="switch-knob"></span></button>
+            <button class="switch" id="su-console" type="button" role="switch" aria-checked="false" aria-label="Show a small console while playing" data-i18n-label="opt.console" disabled><span class="switch-knob"></span></button>
           </div>
           <div class="su-opt">
             <div class="su-opt-text">
-              <span class="su-opt-name">Count playtime</span>
-              <span class="su-meta">Kira notes how long you play with each runtime and save profile.</span>
+              <span class="su-opt-name" data-i18n="opt.playtime">Count playtime</span>
+              <span class="su-meta" data-i18n="setup.opt.playtime.desc">Kira notes how long you play with each runtime and save profile.</span>
             </div>
-            <button class="switch" id="su-playtime" type="button" role="switch" aria-checked="true" aria-label="Count playtime" disabled><span class="switch-knob"></span></button>
+            <button class="switch" id="su-playtime" type="button" role="switch" aria-checked="true" aria-label="Count playtime" data-i18n-label="opt.playtime" disabled><span class="switch-knob"></span></button>
           </div>
           <div class="su-opt">
             <div class="su-opt-text">
-              <span class="su-opt-name">Mods</span>
-              <span class="su-meta" id="su-mods-text">Mods run through VISE, which the Mods page adds once the runtime is installed.</span>
+              <span class="su-opt-name" data-i18n="setup.opt.mods">Mods</span>
+              <span class="su-meta" id="su-mods-text" data-i18n="setup.opt.mods.none">Mods run through VISE, which the Mods page adds once the runtime is installed.</span>
             </div>
-            <button class="switch" id="su-mods" type="button" role="switch" aria-checked="false" aria-label="Mods on" hidden><span class="switch-knob"></span></button>
+            <button class="switch" id="su-mods" type="button" role="switch" aria-checked="false" aria-label="Mods on" data-i18n-label="setup.opt.mods.label" hidden><span class="switch-knob"></span></button>
           </div>
         </div>
         <p class="error su-error" id="su-opt-error" hidden></p>
@@ -117,10 +121,11 @@
     </ol>
   </main>
   <footer class="su-foot">
-    <button class="btn" id="su-back" type="button" hidden>Back</button>
-    <button class="btn btn-accent" id="su-next" type="button">Next</button>
-    <button class="btn btn-accent" id="su-done" type="button" hidden>Done</button>
+    <button class="btn" id="su-back" type="button" data-i18n="setup.back" hidden>Back</button>
+    <button class="btn btn-accent" id="su-next" type="button" data-i18n="setup.next">Next</button>
+    <button class="btn btn-accent" id="su-done" type="button" data-i18n="setup.done" hidden>Done</button>
   </footer>
+  <script src="i18n.js"></script>
   <script src="setup.js"></script>
 </body>
 </html>

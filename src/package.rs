@@ -161,7 +161,7 @@ pub fn remove(target: &Path) -> Result<(), String> {
 pub fn write_game_dir(folder: &Path, game: &Path) -> Result<(), String> {
     let name = game.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     if !name.eq_ignore_ascii_case(GAME_FILE) {
-        return Err(format!("CNF AMD starts {GAME_FILE} from the game's folder, but the chosen game file is {name}."));
+        return Err(format!("This runtime starts {GAME_FILE} from the game's folder, but the chosen game file is {name}."));
     }
     let dir = game.parent().ok_or("The game file has no folder.")?;
     let file = folder.join("game-dir.txt");

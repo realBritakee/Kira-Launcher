@@ -379,6 +379,10 @@
     info() {
       return copy(state.info);
     },
+    set_language({ code }) {
+      if (code !== 'en') throw 'The demo shows English only. Kira itself switches to this language at once.';
+      return null;
+    },
     set_preset({ id }) {
       if (!state.info.presets.some((p) => p.id === id)) throw `There is no preset "${id}".`;
       state.info.preset = id;
@@ -599,6 +603,10 @@
     changelog() {
       // The real window reads GitHub's release list; the demo has no such window (see open_changelog).
       return { entries: [], note: null, limited_until: null, roadmap: '' };
+    },
+    update_feed() {
+      // The real feed adds Kira's releases from GitHub; the demo shows PortWatch's news only.
+      return S.board.news.slice(0, 6).map((n) => ({ kind: 'news', id: n.id, date: n.date, tag: n.category, title: n.title, line: '' }));
     },
     open_changelog() {
       // The real launcher opens its "What's new" window; here the same notes open on GitHub.

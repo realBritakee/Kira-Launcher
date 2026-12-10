@@ -4,29 +4,30 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Kira console</title>
-  <link rel="stylesheet" href="style.css?v=41">
+  <link rel="stylesheet" href="style.css?v=47">
 </head>
 <body class="co-body">
   <header class="co-head" data-tauri-drag-region>
     <div class="co-name" data-tauri-drag-region>
       <img class="win-bar-logo" src="img/logo.png" alt="" width="20" height="20" data-tauri-drag-region>
       <span class="co-dot" id="co-dot" aria-hidden="true"></span>
-      <span class="co-run" id="co-run" data-tauri-drag-region>Waiting for the game...</span>
+      <span class="co-run" id="co-run" data-tauri-drag-region data-i18n="co.waiting">Waiting for the game...</span>
     </div>
-    <label class="follow"><input type="checkbox" id="co-follow" checked> Follow</label>
-    <button class="btn co-btn" id="co-copy" type="button">Copy</button>
-    <button class="btn co-btn" id="co-show" type="button">Show Kira</button>
-    <div class="co-win" aria-label="Window">
-      <button class="win-btn" id="win-min" type="button" aria-label="Minimise" title="Minimise">
+    <label class="follow"><input type="checkbox" id="co-follow" checked> <span data-i18n="co.follow">Follow</span></label>
+    <button class="btn co-btn" id="co-copy" type="button" data-i18n="co.copy">Copy</button>
+    <button class="btn co-btn" id="co-show" type="button" data-i18n="co.show">Show Kira</button>
+    <div class="co-win" aria-label="Window" data-i18n-label="win.window">
+      <button class="win-btn" id="win-min" type="button" aria-label="Minimise" title="Minimise" data-i18n-label="win.minimise" data-i18n-title="win.minimise">
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>
       </button>
-      <button class="win-btn win-close" id="win-close" type="button" aria-label="Close" title="Close">
+      <button class="win-btn win-close" id="win-close" type="button" aria-label="Close" title="Close" data-i18n-label="win.close" data-i18n-title="win.close">
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
       </button>
     </div>
   </header>
   <pre class="console co-lines" id="co-lines" aria-live="off"></pre>
   <p class="error co-error" id="co-error" hidden></p>
+  <script src="i18n.js"></script>
   <script src="console.js"></script>
 </body>
 </html>

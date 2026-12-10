@@ -5,7 +5,7 @@
   <meta name="robots" content="noindex">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Kira Launcher</title>
-  <link rel="stylesheet" href="style.css?v=41">
+  <link rel="stylesheet" href="style.css?v=47">
 </head>
 <body>
   <aside class="side" id="side">
@@ -13,47 +13,47 @@
       <img class="logo" src="img/logo.png" alt="" width="40" height="40">
       <span class="side-name">Kira <span class="side-version" id="version">-</span></span>
     </div>
-    <p class="side-heading">Runtimes</p>
-    <nav class="rt-list" id="rt-list" aria-label="Runtimes"></nav>
-    <p class="side-heading side-heading-added" id="added-heading" hidden>Added</p>
-    <nav class="rt-list" id="rt-added" aria-label="Added builds"></nav>
+    <p class="side-heading" data-i18n="side.runtimes">Runtimes</p>
+    <nav class="rt-list" id="rt-list" aria-label="Runtimes" data-i18n-label="side.runtimes"></nav>
+    <p class="side-heading side-heading-added" id="added-heading" data-i18n="side.added" hidden>Added</p>
+    <nav class="rt-list" id="rt-added" aria-label="Added builds" data-i18n-label="side.added.label"></nav>
     <a class="side-update" id="side-update" href="#settings" data-page="settings" hidden>
       <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
-      <span class="side-label" id="side-update-text">Update ready</span>
+      <span class="side-label" id="side-update-text" data-i18n="update.ready">Update ready</span>
     </a>
-    <button class="side-collapse" id="side-collapse" type="button" aria-label="Make the sidebar smaller" title="Make the sidebar smaller">
+    <button class="side-collapse" id="side-collapse" type="button" aria-label="Make the sidebar smaller" title="Make the sidebar smaller" data-i18n-label="side.smaller" data-i18n-title="side.smaller">
       <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/></svg>
     </button>
   </aside>
 
   <main class="main">
     <header class="top" data-tauri-drag-region>
-      <div class="win" aria-label="Window">
-        <button class="win-btn" id="win-min" type="button" aria-label="Minimise" title="Minimise">
+      <div class="win" aria-label="Window" data-i18n-label="win.window">
+        <button class="win-btn" id="win-min" type="button" aria-label="Minimise" title="Minimise" data-i18n-label="win.minimise" data-i18n-title="win.minimise">
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>
         </button>
-        <button class="win-btn" id="win-max" type="button" aria-label="Maximise" title="Maximise">
+        <button class="win-btn" id="win-max" type="button" aria-label="Maximise" title="Maximise" data-i18n-label="win.maximise" data-i18n-title="win.maximise">
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect width="14" height="14" x="5" y="5" rx="1"/></svg>
         </button>
-        <button class="win-btn win-close" id="win-close" type="button" aria-label="Close" title="Close">
+        <button class="win-btn win-close" id="win-close" type="button" aria-label="Close" title="Close" data-i18n-label="win.close" data-i18n-title="win.close">
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
         </button>
       </div>
-      <nav class="top-nav" aria-label="Pages">
-        <a class="top-item is-active" href="#play" data-page="play">Play</a>
-        <a class="top-item" href="#runtimes" data-page="runtimes">Runtimes</a>
-        <a class="top-item" href="#mods" data-page="mods">Mods</a>
-        <a class="top-item" href="#watcher" data-page="watcher">Watcher</a>
-        <a class="top-item" href="#stats" data-page="stats">Stats</a>
-        <a class="top-item" href="#crash" data-page="crash">Crash</a>
-        <a class="top-item" href="#settings" data-page="settings">Settings</a>
+      <nav class="top-nav" aria-label="Pages" data-i18n-label="nav.pages">
+        <a class="top-item is-active" href="#play" data-page="play" data-i18n="nav.play">Play</a>
+        <a class="top-item" href="#runtimes" data-page="runtimes" data-i18n="side.runtimes">Runtimes</a>
+        <a class="top-item" href="#mods" data-page="mods" data-i18n="nav.mods">Mods</a>
+        <a class="top-item" href="#watcher" data-page="watcher" data-i18n="nav.watcher">Watcher</a>
+        <a class="top-item" href="#stats" data-page="stats" data-i18n="nav.stats">Stats</a>
+        <a class="top-item" href="#crash" data-page="crash" data-i18n="nav.crash">Crash</a>
+        <a class="top-item" href="#settings" data-page="settings" data-i18n="common.settings">Settings</a>
       </nav>
     </header>
 
     <div class="error banner" id="error" role="alert" hidden>
       <span class="error-text" id="error-text"></span>
       <span class="error-count" id="error-count"></span>
-      <button class="error-close" id="error-close" type="button" aria-label="Close">
+      <button class="error-close" id="error-close" type="button" aria-label="Close" data-i18n-label="win.close">
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
       </button>
     </div>
@@ -69,53 +69,53 @@
           <h1 class="game-title">Grand Theft Auto VI</h1>
         </div>
         <div class="play-total" id="play-total" hidden>
-          <span class="play-total-label">Play time</span>
-          <strong class="play-total-value" id="play-total-value">Not played yet</strong>
+          <span class="play-total-label" data-i18n="play.total">Play time</span>
+          <strong class="play-total-value" id="play-total-value" data-i18n="play.total.none">Not played yet</strong>
         </div>
         <p class="play-runtime"><span id="play-runtime">CNF</span><span class="play-hint" id="runtime-hint"></span></p>
         <div class="fields">
           <div class="field" id="kira-version-field">
-            <label class="field-label" for="kira-version">Version</label>
+            <label class="field-label" for="kira-version" data-i18n="play.version">Version</label>
             <select class="select" id="kira-version"></select>
             <p class="field-hint" id="kira-version-hint"></p>
           </div>
           <div class="field" id="console-field" hidden>
-            <label class="field-label" for="console">Console</label>
+            <label class="field-label" for="console" data-i18n="play.console">Console</label>
             <select class="select" id="console" data-console>
               <option value="series-x">Xbox Series X</option>
               <option value="series-s">Xbox Series S</option>
             </select>
-            <p class="field-hint">The console the game sees.</p>
+            <p class="field-hint" data-i18n="play.console.hint">The console the game sees.</p>
           </div>
           <div class="field" id="profile-field" hidden>
-            <label class="field-label" for="profile">Save profile</label>
+            <label class="field-label" for="profile" data-i18n="play.profile">Save profile</label>
             <select class="select" id="profile"></select>
-            <p class="field-hint"><button class="field-link" id="manage-saves" type="button">Manage saves</button></p>
+            <p class="field-hint"><button class="field-link" id="manage-saves" type="button" data-i18n="play.profile.manage">Manage saves</button></p>
           </div>
           <div class="field" id="preset-field">
-            <label class="field-label" for="preset">Preset</label>
+            <label class="field-label" for="preset" data-i18n="play.preset">Preset</label>
             <select class="select" id="preset"></select>
             <p class="field-hint" id="preset-hint"></p>
           </div>
         </div>
         <div class="play-actions">
-          <button class="btn-big" id="play" type="button">Play</button>
+          <button class="btn-big" id="play" type="button" data-i18n="play.play">Play</button>
           <button class="btn-side" id="open-settings" type="button" hidden>
             <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></svg>
-            Settings
+            <span data-i18n="common.settings">Settings</span>
           </button>
-          <button class="btn-side" id="play-plain" type="button" title="Starts the game once with VISE switched off; it comes back when the game ends." hidden>
+          <button class="btn-side" id="play-plain" type="button" title="Starts the game once with VISE switched off; it comes back when the game ends." data-i18n-title="play.plain.title" hidden>
             <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></svg>
-            Without mods
+            <span data-i18n="play.plain">Without mods</span>
           </button>
         </div>
-        <p class="ready" id="ready"><span class="dot"></span><span class="ready-word" id="ready-word">Checking</span><span class="ready-text" id="ready-text"></span></p>
+        <p class="ready" id="ready"><span class="dot"></span><span class="ready-word" id="ready-word" data-i18n="ready.checking">Checking</span><span class="ready-text" id="ready-text"></span></p>
         <p class="play-time" id="play-time" hidden></p>
         <p class="play-time" id="play-vise" hidden></p>
       </section>
 
-      <section class="news-strip" id="news-strip" aria-label="PortWatch news" hidden>
-        <p class="news-strip-head">Latest from PortWatch</p>
+      <section class="news-strip" id="news-strip" aria-label="Updates from PortWatch and Kira" data-i18n-label="play.news.label" hidden>
+        <p class="news-strip-head" data-i18n="play.news">Updates</p>
         <div class="news-row" id="news-row"></div>
       </section>
 
@@ -123,10 +123,10 @@
         <div class="drawer-head">
           <button class="drawer-toggle" id="drawer-toggle" type="button" aria-expanded="false" aria-controls="log-lines">
             <svg class="i drawer-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg>
-            Log
+            <span data-i18n="log.title">Log</span>
           </button>
-          <span class="drawer-file" id="log-file">No run yet</span>
-          <label class="follow"><input type="checkbox" id="follow" checked> Follow new lines</label>
+          <span class="drawer-file" id="log-file" data-i18n="log.none">No run yet</span>
+          <label class="follow"><input type="checkbox" id="follow" checked> <span data-i18n="log.follow">Follow new lines</span></label>
         </div>
         <pre class="console" id="log-lines" aria-live="off"></pre>
       </section>
@@ -134,20 +134,23 @@
 
     <div class="page page-rows" id="page-runtimes" hidden>
       <div class="column column-wide">
-        <h2 class="page-title">Runtimes</h2>
-        <p class="page-lead">Every runtime Kira can start, installed from its project's own releases. Each keeps its own folder, settings, saves and shader cache.</p>
-        <h3 class="section-title">CNF</h3>
-        <p class="row-desc">Three builds: CNF Original (built by Kira from its author's source), LarpCity (a fork of CNF) and a fork of LarpCity made for Radeon cards. Pick one on PLAY under Version.</p>
+        <h2 class="page-title" data-i18n="side.runtimes">Runtimes</h2>
+        <p class="page-lead" data-i18n="rt.lead">Every runtime Kira can start, installed from its project's own releases. Each keeps its own folder, settings, saves and shader cache.</p>
         <div class="cnf-bar">
-          <button class="btn" id="runtimes-check" type="button">Check for updates</button>
+          <button class="btn" id="runtimes-check" type="button" data-i18n="rt.check">Check for updates</button>
         </div>
-        <div id="cnf-cards"></div>
+        <h3 class="section-title">CNF</h3>
+        <p class="row-desc" data-i18n="rt.cnf.desc">CNF Original, built by Kira from its author's source. Choose CNF in the sidebar to play it.</p>
+        <div class="cnf-cards" id="cnf-cards"></div>
+        <h3 class="section-title section-next">LarpCity</h3>
+        <p class="row-desc" data-i18n="rt.larp.desc">Three builds: LarpCity (a fork of CNF), LarpCity Neo (the team's experimental rewrite) and a fork of LarpCity made for Radeon cards. Choose LarpCity in the sidebar and pick one on PLAY under Version.</p>
+        <div class="cnf-cards" id="larp-cards"></div>
 
         <section class="rows rows-after">
           <div class="rows-head">
             <div class="row-text">
-              <h3 class="rows-title">Other runtimes</h3>
-              <span class="row-desc">To compare them with CNF on this PC.</span>
+              <h3 class="rows-title" data-i18n="rt.other">Other runtimes</h3>
+              <span class="row-desc" data-i18n="rt.other.desc">To compare them with CNF on this PC.</span>
             </div>
           </div>
           <div id="runtime-rows"></div>
@@ -156,8 +159,8 @@
         <section class="rows rows-after" id="added-section" hidden>
           <div class="rows-head">
             <div class="row-text">
-              <h3 class="rows-title">Added</h3>
-              <span class="row-desc">Builds you installed from a Watcher card. Someone else's programs: Kira only checked GitHub's checksum and had Windows Defender scan them.</span>
+              <h3 class="rows-title" data-i18n="side.added">Added</h3>
+              <span class="row-desc" data-i18n="rt.added.desc">Builds you installed from a Watcher card. Someone else's programs: Kira only checked GitHub's checksum and had Windows Defender scan them.</span>
             </div>
           </div>
           <div id="added-rows"></div>
@@ -169,154 +172,155 @@
       <div class="column column-set">
         <button class="back" id="set-back" type="button">
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
-          Back
+          <span data-i18n="nav.back">Back</span>
         </button>
-        <h2 class="page-title" id="set-title">Settings</h2>
-        <p class="page-lead" id="set-lead">Written into the build's own settings files. Changes apply at the next start.</p>
+        <h2 class="page-title" id="set-title" data-i18n="common.settings">Settings</h2>
+        <p class="page-lead" id="set-lead" data-i18n="set.lead">Written into the build's own settings files. Changes apply at the next start.</p>
         <p class="set-note" id="set-note" hidden></p>
         <div class="set-layout" id="set-layout">
-          <nav class="set-menu" id="set-menu" aria-label="Sections"></nav>
+          <nav class="set-menu" id="set-menu" aria-label="Sections" data-i18n-label="set.sections"></nav>
           <section class="set-rows" id="set-rows" aria-live="polite"></section>
           <aside class="set-side">
             <div class="set-box" id="set-help">
-              <p class="set-box-head">About this setting</p>
-              <p class="set-help-name" id="set-help-name">Point at a setting</p>
-              <p class="set-help-text" id="set-help-text">Its own description from the build's files shows here.</p>
+              <p class="set-box-head" data-i18n="set.about">About this setting</p>
+              <p class="set-help-name" id="set-help-name" data-i18n="set.help.name">Point at a setting</p>
+              <p class="set-help-text" id="set-help-text" data-i18n="set.help.text">Its own description from the build's files shows here.</p>
               <p class="set-help-where" id="set-help-where"></p>
             </div>
             <div class="set-box">
-              <p class="set-box-head">Changed from default</p>
+              <p class="set-box-head" data-i18n="set.changed">Changed from default</p>
               <ul class="set-summary" id="set-summary"></ul>
             </div>
           </aside>
         </div>
         <section class="ana" id="ana" hidden aria-live="polite">
-          <h3 class="set-group-title">Analysis for this PC</h3>
+          <h3 class="set-group-title" data-i18n="ana.title">Analysis for this PC</h3>
           <p class="ana-pc" id="ana-pc"></p>
           <p class="set-note" id="ana-note" hidden></p>
-          <div class="ana-table" id="ana-table" role="table" aria-label="Suggested settings"></div>
-          <p class="set-sub">Windows and BIOS: advice only, Kira changes nothing here</p>
+          <div class="ana-table" id="ana-table" role="table" aria-label="Suggested settings" data-i18n-label="ana.table"></div>
+          <p class="set-sub" data-i18n="ana.advice">Windows and BIOS: advice only, Kira changes nothing here</p>
           <div class="ana-advice" id="ana-advice"></div>
         </section>
         <div class="set-bar" id="set-bar">
-          <span class="set-state" id="set-state">No changes</span>
-          <button class="btn" id="set-analyze" type="button">Analyze for this PC</button>
-          <button class="btn" id="ana-back" type="button" hidden>Back to settings</button>
-          <button class="btn" id="set-undo" type="button" hidden>Undo last save</button>
-          <button class="btn" id="set-discard" type="button" disabled>Discard</button>
-          <button class="btn btn-accent" id="set-save" type="button" disabled>Save</button>
-          <button class="btn btn-accent" id="ana-apply" type="button" hidden disabled>Apply</button>
+          <span class="set-state" id="set-state" data-i18n="set.state.none">No changes</span>
+          <button class="btn" id="set-analyze" type="button" data-i18n="set.analyze">Analyze for this PC</button>
+          <button class="btn" id="ana-back" type="button" data-i18n="ana.back" hidden>Back to settings</button>
+          <button class="btn" id="set-undo" type="button" data-i18n="set.undo" hidden>Undo last save</button>
+          <button class="btn" id="set-discard" type="button" data-i18n="set.discard" disabled>Discard</button>
+          <button class="btn btn-accent" id="set-save" type="button" data-i18n="common.save" disabled>Save</button>
+          <button class="btn btn-accent" id="ana-apply" type="button" data-i18n="ana.apply" hidden disabled>Apply</button>
         </div>
       </div>
     </div>
 
     <div class="page page-rows" id="page-watcher" hidden>
       <div class="column column-wide">
-        <h2 class="page-title">Watcher</h2>
-        <nav class="source-tabs" id="watch-tabs" role="tablist" aria-label="Sources">
+        <div class="page-head"><h2 class="page-title" data-i18n="nav.watcher">Watcher</h2><span class="tag tag-warn" data-i18n="wip.tag">Work in progress</span></div>
+        <p class="wip-line" data-i18n="wip.line">This page is still being built: some things are missing or change.</p>
+        <nav class="source-tabs" id="watch-tabs" role="tablist" aria-label="Sources" data-i18n-label="watch.sources">
           <button class="source-tab is-active" type="button" role="tab" data-source="pw" aria-selected="true">PortWatch</button>
           <button class="source-tab" type="button" role="tab" data-source="bw" aria-selected="false">BuildWatch</button>
         </nav>
         <div class="field watch-search">
-          <label class="field-label" for="watch-search">Search</label>
-          <input class="set-input" id="watch-search" type="search" spellcheck="false" autocomplete="off" placeholder="Build, author or repository">
+          <label class="field-label" for="watch-search" data-i18n="watch.search">Search</label>
+          <input class="set-input" id="watch-search" type="search" spellcheck="false" autocomplete="off" placeholder="Build, author or repository" data-i18n-ph="watch.search.ph">
         </div>
 
         <div class="watch-source" id="watch-pw" role="tabpanel">
-        <p class="page-lead" id="pw-lead">Loading PortWatch VI's board...</p>
+        <p class="page-lead" id="pw-lead" data-i18n="pw.loading">Loading PortWatch VI's board...</p>
         <p class="pw-when" id="pw-when"></p>
         <div class="pw-stats" id="pw-stats" hidden>
-          <div class="stat"><span class="stat-label">Leader</span><span class="stat-value" id="pw-leader">-</span><span class="stat-sub" id="pw-leader-name">-</span></div>
-          <div class="stat"><span class="stat-label">Top 3 average</span><span class="stat-value" id="pw-top3">-</span><span class="stat-sub" id="pw-top3-sub">ranked Lab builds</span></div>
-          <div class="stat"><span class="stat-label">Lab testers</span><span class="stat-value" id="pw-testers">-</span><span class="stat-sub" id="pw-count">-</span></div>
+          <div class="stat"><span class="stat-label" data-i18n="stat.leader">Leader</span><span class="stat-value" id="pw-leader">-</span><span class="stat-sub" id="pw-leader-name">-</span></div>
+          <div class="stat"><span class="stat-label" data-i18n="stat.top3">Top 3 average</span><span class="stat-value" id="pw-top3">-</span><span class="stat-sub" id="pw-top3-sub" data-i18n="pw.top3.sub">ranked Lab builds</span></div>
+          <div class="stat"><span class="stat-label" data-i18n="pw.testers">Lab testers</span><span class="stat-value" id="pw-testers">-</span><span class="stat-sub" id="pw-count">-</span></div>
         </div>
         <nav class="tabs" id="pw-tabs" role="tablist" aria-label="PortWatch">
-          <button class="tab is-active" type="button" role="tab" data-tab="race" aria-selected="true">Race</button>
-          <button class="tab" type="button" role="tab" data-tab="news" aria-selected="false">News</button>
-          <button class="tab" type="button" role="tab" data-tab="headlines" aria-selected="false">Headlines</button>
-          <button class="tab" type="button" role="tab" data-tab="takedowns" aria-selected="false">Takedowns</button>
-          <button class="tab" type="button" role="tab" data-tab="projects" aria-selected="false">Projects</button>
-          <button class="tab" type="button" role="tab" data-tab="method" aria-selected="false">Method</button>
+          <button class="tab is-active" type="button" role="tab" data-tab="race" aria-selected="true" data-i18n="pw.tab.race">Race</button>
+          <button class="tab" type="button" role="tab" data-tab="news" aria-selected="false" data-i18n="pw.tab.news">News</button>
+          <button class="tab" type="button" role="tab" data-tab="headlines" aria-selected="false" data-i18n="pw.tab.headlines">Headlines</button>
+          <button class="tab" type="button" role="tab" data-tab="takedowns" aria-selected="false" data-i18n="pw.tab.takedowns">Takedowns</button>
+          <button class="tab" type="button" role="tab" data-tab="projects" aria-selected="false" data-i18n="pw.tab.projects">Projects</button>
+          <button class="tab" type="button" role="tab" data-tab="method" aria-selected="false" data-i18n="pw.tab.method">Method</button>
         </nav>
 
         <section class="pw-tab" id="pw-race" role="tabpanel">
-          <p class="pw-note" id="lab-lead">The builds players test in PortWatch Lab, ranked by the Lab's score from their reports.</p>
+          <p class="pw-note" id="lab-lead" data-i18n="pw.race.lead">The builds players test in PortWatch Lab, ranked by the Lab's score from their reports.</p>
           <div class="filters" id="lab-filters">
-            <div class="chips" role="group" aria-label="Ray tracing">
-              <button class="chip is-on" type="button" data-filter="mode" data-value="best">Best mode</button>
-              <button class="chip" type="button" data-filter="mode" data-value="off">RT off</button>
-              <button class="chip" type="button" data-filter="mode" data-value="on">RT on</button>
+            <div class="chips" role="group" aria-label="Ray tracing" data-i18n-label="filter.rt">
+              <button class="chip is-on" type="button" data-filter="mode" data-value="best" data-i18n="filter.best">Best mode</button>
+              <button class="chip" type="button" data-filter="mode" data-value="off" data-i18n="filter.rt.off">RT off</button>
+              <button class="chip" type="button" data-filter="mode" data-value="on" data-i18n="filter.rt.on">RT on</button>
             </div>
-            <div class="chips" role="group" aria-label="Graphics card">
-              <button class="chip is-on" type="button" data-filter="maker" data-value="">All cards</button>
+            <div class="chips" role="group" aria-label="Graphics card" data-i18n-label="filter.card">
+              <button class="chip is-on" type="button" data-filter="maker" data-value="" data-i18n="filter.cards.all">All cards</button>
               <button class="chip" type="button" data-filter="maker" data-value="AMD">AMD</button>
               <button class="chip" type="button" data-filter="maker" data-value="NVIDIA">NVIDIA</button>
             </div>
-            <div class="chips" role="group" aria-label="System">
-              <button class="chip is-on" type="button" data-filter="system" data-value="">All systems</button>
+            <div class="chips" role="group" aria-label="System" data-i18n-label="filter.system">
+              <button class="chip is-on" type="button" data-filter="system" data-value="" data-i18n="filter.systems.all">All systems</button>
               <button class="chip" type="button" data-filter="system" data-value="Windows">Windows</button>
               <button class="chip" type="button" data-filter="system" data-value="Linux">Linux</button>
             </div>
             <div class="sort">
-              <label class="field-label" for="lab-sort">Sort</label>
+              <label class="field-label" for="lab-sort" data-i18n="filter.sort">Sort</label>
               <select class="select select-small" id="lab-sort">
-                <option value="score">Score</option>
-                <option value="fps">Frame rate</option>
-                <option value="crashes">Fewest crashes</option>
+                <option value="score" data-i18n="filter.sort.score">Score</option>
+                <option value="fps" data-i18n="filter.sort.fps">Frame rate</option>
+                <option value="crashes" data-i18n="filter.sort.crashes">Fewest crashes</option>
               </select>
             </div>
           </div>
           <div id="lab-builds"></div>
           <details class="waiting" id="lab-waiting" hidden>
-            <summary id="lab-waiting-title">Waiting for testers</summary>
+            <summary id="lab-waiting-title" data-i18n="pw.waiting">Waiting for testers</summary>
             <div id="lab-waiting-list"></div>
           </details>
         </section>
 
         <section class="pw-tab" id="pw-projects" role="tabpanel" hidden>
-          <p class="pw-note">PortWatch's older list of GTA VI projects, many of them taken offline since. Scores by the scale at the bottom.</p>
+          <p class="pw-note" data-i18n="pw.projects.lead">PortWatch's older list of GTA VI projects, many of them taken offline since. Scores by the scale at the bottom.</p>
           <div class="filters" id="port-filters">
-            <div class="chips" role="group" aria-label="Online">
-              <button class="chip is-on" type="button" data-value="">All <span class="chip-count" id="port-count-all"></span></button>
-              <button class="chip" type="button" data-value="online">Still online <span class="chip-count" id="port-count-online"></span></button>
-              <button class="chip" type="button" data-value="gone">Taken offline <span class="chip-count" id="port-count-gone"></span></button>
+            <div class="chips" role="group" aria-label="Online" data-i18n-label="pw.online">
+              <button class="chip is-on" type="button" data-value=""><span data-i18n="pw.filter.all">All</span> <span class="chip-count" id="port-count-all"></span></button>
+              <button class="chip" type="button" data-value="online"><span data-i18n="pw.filter.online">Still online</span> <span class="chip-count" id="port-count-online"></span></button>
+              <button class="chip" type="button" data-value="gone"><span data-i18n="pw.filter.gone">Taken offline</span> <span class="chip-count" id="port-count-gone"></span></button>
             </div>
-            <label class="check"><input type="checkbox" id="pw-watch"> <span id="pw-watch-text">Show the watchlist</span></label>
+            <label class="check"><input type="checkbox" id="pw-watch"> <span id="pw-watch-text" data-i18n="pw.watchlist">Show the watchlist</span></label>
           </div>
           <div id="pw-ports"></div>
-          <p class="pw-note" id="port-none" hidden>No project matches this filter.</p>
+          <p class="pw-note" id="port-none" hidden data-i18n="pw.projects.none">No project matches this filter.</p>
 
           <section class="scale" aria-labelledby="scale-title">
-            <p class="scale-kicker">Methodology</p>
-            <h3 class="scale-title" id="scale-title">How the progress bar works</h3>
-            <p class="scale-lead">One scale for every project, in two parts. Getting in is a ladder to 50 %: groundwork fills the first 10 %, then each step needs the one before it, up to Playable. Playing well fills the rest: how far you can play, how right it looks, how fast it runs and how long it keeps running. 100 % is the whole game, finished. Kira works the bars out itself from this method; the inputs are PortWatch's assessments.</p>
+            <p class="scale-kicker" data-i18n="scale.kicker">Methodology</p>
+            <h3 class="scale-title" id="scale-title" data-i18n="scale.title">How the progress bar works</h3>
+            <p class="scale-lead" data-i18n="scale.lead">One scale for every project, in two parts. Getting in is a ladder to 50 %: groundwork fills the first 10 %, then each step needs the one before it, up to Playable. Playing well fills the rest: how far you can play, how right it looks, how fast it runs and how long it keeps running. 100 % is the whole game, finished. Kira works the bars out itself from this method; the inputs are PortWatch's assessments.</p>
             <div class="scale-grid">
               <div class="scale-steps">
-                <div class="scale-step"><span class="scale-num">0-10</span><div><span class="scale-name">Groundwork</span><span class="scale-desc">Loader, system libraries, shader translation and graphics layer, built before the game's program runs.</span></div></div>
-                <div class="scale-step"><span class="scale-num">10</span><div><span class="scale-name">Program runs</span><span class="scale-desc">GTA VI's program is loaded, its imports resolve and its own code starts running.</span></div></div>
-                <div class="scale-step"><span class="scale-num">20</span><div><span class="scale-name">First frame</span><span class="scale-desc">The game draws its first real frames: logos, a loading screen or the intro.</span></div></div>
-                <div class="scale-step"><span class="scale-num">30</span><div><span class="scale-name">Main menu</span><span class="scale-desc">The title screen or first menus show and respond to input.</span></div></div>
-                <div class="scale-step"><span class="scale-num">40</span><div><span class="scale-name">In the world</span><span class="scale-desc">Story mode loads into the game world and draws it, however broken.</span></div></div>
-                <div class="scale-step"><span class="scale-num">50</span><div><span class="scale-name">Playable</span><span class="scale-desc">You control a character in the world: move around, with the HUD or pause menu working.</span></div></div>
+                <div class="scale-step"><span class="scale-num">0-10</span><div><span class="scale-name" data-i18n="scale.s0">Groundwork</span><span class="scale-desc" data-i18n="scale.s0.desc">Loader, system libraries, shader translation and graphics layer, built before the game's program runs.</span></div></div>
+                <div class="scale-step"><span class="scale-num">10</span><div><span class="scale-name" data-i18n="scale.s1">Program runs</span><span class="scale-desc" data-i18n="scale.s1.desc">GTA VI's program is loaded, its imports resolve and its own code starts running.</span></div></div>
+                <div class="scale-step"><span class="scale-num">20</span><div><span class="scale-name" data-i18n="scale.s2">First frame</span><span class="scale-desc" data-i18n="scale.s2.desc">The game draws its first real frames: logos, a loading screen or the intro.</span></div></div>
+                <div class="scale-step"><span class="scale-num">30</span><div><span class="scale-name" data-i18n="scale.s3">Main menu</span><span class="scale-desc" data-i18n="scale.s3.desc">The title screen or first menus show and respond to input.</span></div></div>
+                <div class="scale-step"><span class="scale-num">40</span><div><span class="scale-name" data-i18n="scale.s4">In the world</span><span class="scale-desc" data-i18n="scale.s4.desc">Story mode loads into the game world and draws it, however broken.</span></div></div>
+                <div class="scale-step"><span class="scale-num">50</span><div><span class="scale-name" data-i18n="scale.s5">Playable</span><span class="scale-desc" data-i18n="scale.s5.desc">You control a character in the world: move around, with the HUD or pause menu working.</span></div></div>
                 <div class="scale-step scale-step-wide"><span class="scale-num">50-100</span><div>
-                  <span class="scale-name">Playing well: four tracks</span>
-                  <span class="scale-desc">Past Playable, the last 50 points come from four tracks side by side.</span>
+                  <span class="scale-name" data-i18n="scale.well">Playing well: four tracks</span>
+                  <span class="scale-desc" data-i18n="scale.well.desc">Past Playable, the last 50 points come from four tracks side by side.</span>
                   <div class="scale-tracks">
-                    <div class="scale-track"><span class="scale-name">Story progress</span><span class="scale-pts">17.5 pts</span><span class="scale-desc">How far into the game you can play: stuck in the opening, prologue cleared, first missions, first act, half the story, main story to the credits, 100 % completion.</span></div>
-                    <div class="scale-track"><span class="scale-name">Rendering</span><span class="scale-pts">12.5 pts</span><span class="scale-desc">How close the picture is to the console: black or broken, shapes mostly unlit, lit but major effects missing, close with minor glitches, matches the console.</span></div>
-                    <div class="scale-track"><span class="scale-name">Performance</span><span class="scale-pts">10 pts</span><span class="scale-desc">Average frame rate divided by 30, on a named PC. Full at 30 fps.</span></div>
-                    <div class="scale-track"><span class="scale-name">Stability</span><span class="scale-pts">10 pts</span><span class="scale-desc">From crashing constantly to stable over long sessions.</span></div>
+                    <div class="scale-track"><span class="scale-name" data-i18n="scale.story">Story progress</span><span class="scale-pts">17.5 <span data-i18n="scale.pts">pts</span></span><span class="scale-desc" data-i18n="scale.story.desc">How far into the game you can play: stuck in the opening, prologue cleared, first missions, first act, half the story, main story to the credits, 100 % completion.</span></div>
+                    <div class="scale-track"><span class="scale-name" data-i18n="scale.render">Rendering</span><span class="scale-pts">12.5 <span data-i18n="scale.pts">pts</span></span><span class="scale-desc" data-i18n="scale.render.desc">How close the picture is to the console: black or broken, shapes mostly unlit, lit but major effects missing, close with minor glitches, matches the console.</span></div>
+                    <div class="scale-track"><span class="scale-name" data-i18n="scale.perf">Performance</span><span class="scale-pts">10 <span data-i18n="scale.pts">pts</span></span><span class="scale-desc" data-i18n="scale.perf.desc">Average frame rate divided by 30, on a named PC. Full at 30 fps.</span></div>
+                    <div class="scale-track"><span class="scale-name" data-i18n="scale.stable">Stability</span><span class="scale-pts">10 <span data-i18n="scale.pts">pts</span></span><span class="scale-desc" data-i18n="scale.stable.desc">From crashing constantly to stable over long sessions.</span></div>
                   </div>
                 </div></div>
               </div>
               <aside class="scale-side">
-                <h4 class="scale-side-title">Groundwork, weighted</h4>
-                <div class="scale-track"><span class="scale-name">Loader and system libraries</span><span class="scale-pts">2 pts</span><span class="scale-desc">Program loading plus stand-ins for the console-only libraries.</span></div>
-                <div class="scale-track"><span class="scale-name">Shader translation</span><span class="scale-pts">2.8 pts</span><span class="scale-desc">Share of GTA VI's about 26,500 console shaders translated to PC formats.</span></div>
-                <div class="scale-track"><span class="scale-name">Graphics layer</span><span class="scale-pts">3.2 pts</span><span class="scale-desc">Xbox graphics calls turned into PC D3D12 or Vulkan: devices, command lists, pipelines, draws, present.</span></div>
-                <div class="scale-track"><span class="scale-name">Proven on another game</span><span class="scale-pts">2 pts</span><span class="scale-desc">The same layer already runs a different Xbox Series game.</span></div>
-                <p class="scale-desc">A step that works only in part, such as a menu that shows but is broken, counts its share of the way to its mark. The four tracks count only once a build is Playable.</p>
-                <p class="scale-desc">The leader and top-3 numbers leave out projects taken offline, unless PortWatch kept their progress. Projects without public code are listed but get no rank.</p>
+                <h4 class="scale-side-title" data-i18n="scale.side.title">Groundwork, weighted</h4>
+                <div class="scale-track"><span class="scale-name" data-i18n="scale.loader">Loader and system libraries</span><span class="scale-pts">2 <span data-i18n="scale.pts">pts</span></span><span class="scale-desc" data-i18n="scale.loader.desc">Program loading plus stand-ins for the console-only libraries.</span></div>
+                <div class="scale-track"><span class="scale-name" data-i18n="scale.shaders">Shader translation</span><span class="scale-pts">2.8 <span data-i18n="scale.pts">pts</span></span><span class="scale-desc" data-i18n="scale.shaders.desc">Share of GTA VI's about 26,500 console shaders translated to PC formats.</span></div>
+                <div class="scale-track"><span class="scale-name" data-i18n="scale.graphics">Graphics layer</span><span class="scale-pts">3.2 <span data-i18n="scale.pts">pts</span></span><span class="scale-desc" data-i18n="scale.graphics.desc">Xbox graphics calls turned into PC D3D12 or Vulkan: devices, command lists, pipelines, draws, present.</span></div>
+                <div class="scale-track"><span class="scale-name" data-i18n="scale.proven">Proven on another game</span><span class="scale-pts">2 <span data-i18n="scale.pts">pts</span></span><span class="scale-desc" data-i18n="scale.proven.desc">The same layer already runs a different Xbox Series game.</span></div>
+                <p class="scale-desc" data-i18n="scale.note.part">A step that works only in part, such as a menu that shows but is broken, counts its share of the way to its mark. The four tracks count only once a build is Playable.</p>
+                <p class="scale-desc" data-i18n="scale.note.offline">The leader and top-3 numbers leave out projects taken offline, unless PortWatch kept their progress. Projects without public code are listed but get no rank.</p>
               </aside>
             </div>
           </section>
@@ -327,7 +331,7 @@
           <article class="article" id="pw-article" hidden>
             <button class="btn" id="pw-back" type="button">
               <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
-              All news
+              <span data-i18n="pw.news.all">All news</span>
             </button>
             <p class="article-meta" id="pw-article-meta"></p>
             <h3 class="article-title" id="pw-article-title"></h3>
@@ -338,69 +342,73 @@
         </section>
 
         <section class="pw-tab" id="pw-headlines" role="tabpanel" hidden>
-          <p class="pw-note">Press articles about GTA VI on PC, as PortWatch's scout found them. They open in the browser.</p>
+          <p class="pw-note" data-i18n="pw.headlines.lead">Press articles about GTA VI on PC, as PortWatch's scout found them. They open in the browser.</p>
           <div id="pw-press"></div>
         </section>
 
         <section class="pw-tab" id="pw-takedowns" role="tabpanel" hidden>
-          <p class="pw-note">Takedown notices about GTA VI projects in GitHub's public DMCA list, newest first. They open in the browser.</p>
+          <p class="pw-note" data-i18n="pw.takedowns.lead">Takedown notices about GTA VI projects in GitHub's public DMCA list, newest first. They open in the browser.</p>
           <div id="pw-dmca"></div>
         </section>
 
         <section class="pw-tab method" id="pw-method" role="tabpanel" hidden>
-          <h3>The race</h3>
-          <p>The Race tab shows PortWatch Lab's own scores, as the Lab publishes them about every 15 minutes. Players run each build at 1440p upscaled to 4K without frame generation and report how far it gets, how fast it runs, how it looks, how much memory it needs and how often it crashes. A build is ranked once at least 25 players have tested it in that mode (ray tracing off or on); the others wait below. Kira shows these numbers as they are and does not test them.</p>
-          <h3>The projects scale</h3>
-          <p>The Projects tab places every project on one scale from 0 to 100 %. "How the progress bar works" at the bottom of that tab explains every step and track.</p>
-          <h3>When Kira refreshes</h3>
-          <p>The Race (PortWatch Lab) is fetched again after 15 minutes, the rest of the board (projects, news, headlines, takedowns) after 3 hours. Kira asks when the launcher starts, and again when you open this page and the last ask is over 15 minutes old; between those times it shows its kept copy. Without internet the last kept copy stays on screen with its date.</p>
+          <h3 data-i18n="pw.method.race">The race</h3>
+          <p data-i18n="pw.method.race.text">The Race tab shows PortWatch Lab's own scores, as the Lab publishes them about every 15 minutes. Players run each build at 1440p upscaled to 4K without frame generation and report how far it gets, how fast it runs, how it looks, how much memory it needs and how often it crashes. A build is ranked once at least 25 players have tested it in that mode (ray tracing off or on); the others wait below. Kira shows these numbers as they are and does not test them.</p>
+          <h3 data-i18n="pw.method.scale">The projects scale</h3>
+          <p data-i18n="pw.method.scale.text">The Projects tab places every project on one scale from 0 to 100 %. "How the progress bar works" at the bottom of that tab explains every step and track.</p>
+          <h3 data-i18n="pw.method.refresh">When Kira refreshes</h3>
+          <p data-i18n="pw.method.refresh.text">The Race (PortWatch Lab) is fetched again after 15 minutes, the rest of the board (projects, news, headlines, takedowns) after 3 hours. Kira asks when the launcher starts, and again when you open this page and the last ask is over 15 minutes old; between those times it shows its kept copy. Without internet the last kept copy stays on screen with its date.</p>
         </section>
 
-        <p class="pw-credit">Data from PortWatch VI (portwatch-vi.xyz), a fan-made tracker: the Race at most every 15 minutes, the rest at most every 3 hours. Not part of Kira.</p>
+        <p class="pw-credit" data-i18n="pw.credit">Data from PortWatch VI (portwatch-vi.xyz), a fan-made tracker: the Race at most every 15 minutes, the rest at most every 3 hours. Not part of Kira.</p>
         </div>
 
         <div class="watch-source" id="watch-bw" role="tabpanel" hidden>
-          <p class="page-lead" id="bw-lead">Loading BuildWatch's list...</p>
+          <p class="page-lead" id="bw-lead" data-i18n="bw.loading">Loading BuildWatch's list...</p>
           <p class="pw-when" id="bw-when"></p>
           <p class="bw-warn">
             <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
-            <span>BuildWatch's own estimates, not measured by players: its site says the numbers come from AI-assisted modelling of community posts. Each card names the PC it was rated on. Invite buttons open Discord or Fluxer servers, not code.</span>
+            <span data-i18n="bw.warn">BuildWatch's own estimates, not measured by players: its site says the numbers come from AI-assisted modelling of community posts. Each card names the PC it was rated on. Invite buttons open Discord or Fluxer servers, not code.</span>
           </p>
           <div class="pw-stats" id="bw-stats" hidden>
-            <div class="stat"><span class="stat-label">Leader</span><span class="stat-value" id="bw-leader">-</span><span class="stat-sub" id="bw-leader-name">-</span></div>
-            <div class="stat"><span class="stat-label">Top 3 average</span><span class="stat-value" id="bw-top3">-</span><span class="stat-sub">BuildWatch scores</span></div>
-            <div class="stat"><span class="stat-label">Builds</span><span class="stat-value" id="bw-count">-</span><span class="stat-sub" id="bw-count-sub">-</span></div>
+            <div class="stat"><span class="stat-label" data-i18n="stat.leader">Leader</span><span class="stat-value" id="bw-leader">-</span><span class="stat-sub" id="bw-leader-name">-</span></div>
+            <div class="stat"><span class="stat-label" data-i18n="stat.top3">Top 3 average</span><span class="stat-value" id="bw-top3">-</span><span class="stat-sub" data-i18n="bw.top3.sub">BuildWatch scores</span></div>
+            <div class="stat"><span class="stat-label" data-i18n="bw.builds">Builds</span><span class="stat-value" id="bw-count">-</span><span class="stat-sub" id="bw-count-sub">-</span></div>
           </div>
           <div class="filters" id="bw-filters">
-            <div class="chips" role="group" aria-label="Graphics card">
-              <button class="chip is-on" type="button" data-filter="maker" data-value="">All cards</button>
+            <div class="chips" role="group" aria-label="Graphics card" data-i18n-label="filter.card">
+              <button class="chip is-on" type="button" data-filter="maker" data-value="" data-i18n="filter.cards.all">All cards</button>
               <button class="chip" type="button" data-filter="maker" data-value="AMD">AMD</button>
               <button class="chip" type="button" data-filter="maker" data-value="NVIDIA">NVIDIA</button>
             </div>
-            <div class="chips" role="group" aria-label="System">
-              <button class="chip is-on" type="button" data-filter="system" data-value="">All systems</button>
+            <div class="chips" role="group" aria-label="System" data-i18n-label="filter.system">
+              <button class="chip is-on" type="button" data-filter="system" data-value="" data-i18n="filter.systems.all">All systems</button>
               <button class="chip" type="button" data-filter="system" data-value="Windows">Windows</button>
               <button class="chip" type="button" data-filter="system" data-value="Linux">Linux</button>
             </div>
           </div>
           <div id="bw-builds"></div>
           <section class="bw-low" id="bw-low" hidden>
-            <h3 class="bw-low-title">Best on low-end PCs</h3>
-            <p class="pw-note">BuildWatch's own ranking for weaker graphics cards.</p>
+            <h3 class="bw-low-title" data-i18n="bw.low.title">Best on low-end PCs</h3>
+            <p class="pw-note" data-i18n="bw.low.lead">BuildWatch's own ranking for weaker graphics cards.</p>
             <div id="bw-low-list"></div>
           </section>
-          <p class="pw-credit">Data from BuildWatch (buildwatch.online), a fan-made site, fetched at most every hour. Not part of Kira.</p>
+          <p class="pw-credit" data-i18n="bw.credit">Data from BuildWatch (buildwatch.online), a fan-made site, fetched at most every hour. Not part of Kira.</p>
         </div>
       </div>
     </div>
 
     <div class="page page-rows" id="page-stats" hidden>
       <div class="column stats-split">
+        <div class="stats-top">
+          <div class="page-head"><h2 class="page-title" data-i18n="nav.stats">Stats</h2><span class="tag tag-warn" data-i18n="wip.tag">Work in progress</span></div>
+          <p class="wip-line" data-i18n="wip.line">This page is still being built: some things are missing or change.</p>
+        </div>
         <section class="rows rows-playtime" id="stats-playtime" hidden>
           <div class="rows-head">
             <div class="row-text">
-              <h2 class="rows-title">Playtime</h2>
-              <span class="row-desc">How long the game ran with Kira, from its start until it ended. Starts under a minute are not counted.</span>
+              <h2 class="rows-title" data-i18n="stats.playtime">Playtime</h2>
+              <span class="row-desc" data-i18n="stats.playtime.desc">How long the game ran with Kira, from its start until it ended. Starts under a minute are not counted.</span>
             </div>
           </div>
           <div id="playtime-rows"></div>
@@ -409,12 +417,12 @@
         <section class="rows">
           <div class="rows-head">
             <div class="row-text">
-              <h2 class="rows-title">PC details</h2>
-              <span class="row-desc">What this PC is made of, read from Windows. Live readings refresh every 3 seconds while this page is open.</span>
+              <h2 class="rows-title" data-i18n="stats.pc">PC details</h2>
+              <span class="row-desc" data-i18n="stats.pc.desc">What this PC is made of, read from Windows. Live readings refresh every 3 seconds while this page is open.</span>
             </div>
             <div class="head-actions">
-              <button class="btn" id="pc-check-again" type="button">Check again</button>
-              <button class="btn" id="pc-copy" type="button" disabled>Copy as text</button>
+              <button class="btn" id="pc-check-again" type="button" data-i18n="stats.check.again">Check again</button>
+              <button class="btn" id="pc-copy" type="button" disabled data-i18n="stats.copy">Copy as text</button>
             </div>
           </div>
           <div id="pc-details"></div>
@@ -423,8 +431,8 @@
         <section class="rows">
           <div class="rows-head">
             <div class="row-text">
-              <h2 class="rows-title">PC check</h2>
-              <span class="row-desc" id="pc-check-note">Checks what makes the game run well on this PC. Nothing is changed.</span>
+              <h2 class="rows-title" data-i18n="stats.check">PC check</h2>
+              <span class="row-desc" id="pc-check-note" data-i18n="stats.check.desc">Checks what makes the game run well on this PC. Nothing is changed.</span>
             </div>
           </div>
           <div id="pc-checks"></div>
@@ -436,24 +444,24 @@
       <div class="column column-wide">
         <button class="back" id="prof-back" type="button">
           <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
-          Back
+          <span data-i18n="nav.back">Back</span>
         </button>
-        <h2 class="page-title">Save profiles</h2>
-        <p class="page-lead">Both CNF builds start with the chosen profile. The game saves straight into it, so every profile keeps its own progress, and its own settings for each build.</p>
+        <h2 class="page-title" data-i18n="prof.title">Save profiles</h2>
+        <p class="page-lead" data-i18n="prof.lead">Both CNF builds start with the chosen profile. The game saves straight into it, so every profile keeps its own progress, and its own settings for each build.</p>
         <p class="set-note" id="prof-note" hidden></p>
 
         <div class="split-2">
         <section class="rows rows-after">
           <div class="rows-head">
             <div class="row-text">
-              <h3 class="rows-title">Profiles</h3>
+              <h3 class="rows-title" data-i18n="prof.list">Profiles</h3>
               <span class="row-path" id="prof-where">-</span>
             </div>
             <div class="field prof-new">
-              <label class="field-label" for="prof-name">New profile</label>
+              <label class="field-label" for="prof-name" data-i18n="prof.new">New profile</label>
               <div class="prof-line">
-                <input class="set-input" id="prof-name" type="text" spellcheck="false" maxlength="60" placeholder="Name">
-                <button class="btn" id="prof-create" type="button">Create</button>
+                <input class="set-input" id="prof-name" type="text" spellcheck="false" maxlength="60" placeholder="Name" data-i18n-ph="prof.name">
+                <button class="btn" id="prof-create" type="button" data-i18n="prof.create">Create</button>
               </div>
             </div>
           </div>
@@ -463,13 +471,13 @@
         <section class="rows rows-after">
           <div class="rows-head">
             <div class="row-text">
-              <h3 class="rows-title">Save library</h3>
-              <span class="row-desc">Zips with a saves folder inside. Load one to make a profile named after it.</span>
+              <h3 class="rows-title" data-i18n="lib.title">Save library</h3>
+              <span class="row-desc" data-i18n="lib.desc">Zips with a saves folder inside. Load one to make a profile named after it.</span>
               <span class="row-path" id="lib-path">-</span>
             </div>
             <div class="row-actions">
-              <button class="btn" id="lib-open" type="button">Open</button>
-              <button class="btn" id="lib-pick" type="button">Change</button>
+              <button class="btn" id="lib-open" type="button" data-i18n="settings.open">Open</button>
+              <button class="btn" id="lib-pick" type="button" data-i18n="settings.change">Change</button>
             </div>
           </div>
           <div id="lib-rows"></div>
@@ -480,10 +488,11 @@
 
     <div class="page page-rows" id="page-mods" hidden>
       <div class="column column-wide">
-        <h2 class="page-title">Mods</h2>
-        <p class="page-lead">Mods are files that VISE loads into the game. Kira keeps its own list, writes down every file it puts there and undoes an install exactly: nothing else is touched.</p>
+        <div class="page-head"><h2 class="page-title" data-i18n="nav.mods">Mods</h2><span class="tag tag-warn" data-i18n="wip.tag">Work in progress</span></div>
+        <p class="wip-line" data-i18n="wip.line">This page is still being built: some things are missing or change.</p>
+        <p class="page-lead" data-i18n="mods.lead">Mods are files that VISE loads into the game. Kira keeps its own list, writes down every file it puts there and undoes an install exactly: nothing else is touched.</p>
         <div class="field mods-build">
-          <label class="field-label" for="mods-runtime">Build</label>
+          <label class="field-label" for="mods-runtime" data-i18n="mods.build">Build</label>
           <select class="select" id="mods-runtime"></select>
         </div>
         <p class="set-note" id="mods-note" hidden></p>
@@ -491,7 +500,7 @@
         <section class="rows rows-after">
           <div class="rows-head">
             <div class="row-text">
-              <h3 class="rows-title">VISE mod loader</h3>
+              <h3 class="rows-title" data-i18n="mods.vise.title">VISE mod loader</h3>
               <span class="row-desc" id="mods-vise">-</span>
             </div>
             <div class="row-actions" id="mods-vise-actions"></div>
@@ -501,7 +510,7 @@
         <section class="rows rows-after">
           <div class="rows-head">
             <div class="row-text">
-              <h3 class="rows-title">Kira's list</h3>
+              <h3 class="rows-title" data-i18n="mods.list.title">Kira's list</h3>
               <span class="row-desc" id="mods-list-note">-</span>
             </div>
           </div>
@@ -511,12 +520,12 @@
         <section class="rows rows-after" id="mods-found" hidden>
           <div class="rows-head">
             <div class="row-text">
-              <h3 class="rows-title">Found in the folders, not installed by Kira</h3>
-              <span class="row-desc">Plugins and scripts nobody wrote down. Kira only lists them: it never changes them.</span>
+              <h3 class="rows-title" data-i18n="mods.found.title">Found in the folders, not installed by Kira</h3>
+              <span class="row-desc" data-i18n="mods.found.desc">Plugins and scripts nobody wrote down. Kira only lists them: it never changes them.</span>
             </div>
             <div class="row-actions">
-              <button class="btn" id="mods-open-plugins" type="button">Plugins folder</button>
-              <button class="btn" id="mods-open-scripts" type="button">Scripts folder</button>
+              <button class="btn" id="mods-open-plugins" type="button" data-i18n="mods.plugins">Plugins folder</button>
+              <button class="btn" id="mods-open-scripts" type="button" data-i18n="mods.scripts">Scripts folder</button>
             </div>
           </div>
           <div id="mods-found-rows"></div>
@@ -526,17 +535,18 @@
 
     <div class="page page-rows" id="page-crash" hidden>
       <div class="column column-wide">
-        <h2 class="page-title">Crash</h2>
-        <p class="page-lead">When the game ends with an error, Kira writes the code down. Look a code up here, read the common fixes, and copy a report for a bug report.</p>
+        <div class="page-head"><h2 class="page-title" data-i18n="nav.crash">Crash</h2><span class="tag tag-warn" data-i18n="wip.tag">Work in progress</span></div>
+        <p class="wip-line" data-i18n="wip.line">This page is still being built: some things are missing or change.</p>
+        <p class="page-lead" data-i18n="crash.lead">When the game ends with an error, Kira writes the code down. Look a code up here, read the common fixes, and copy a report for a bug report.</p>
 
         <section class="rows rows-after">
           <div class="rows-head">
             <div class="row-text">
-              <h3 class="rows-title">Last crash</h3>
+              <h3 class="rows-title" data-i18n="crash.last">Last crash</h3>
               <span class="row-desc" id="crash-last-note">-</span>
             </div>
             <div class="row-actions">
-              <button class="btn btn-accent" id="crash-copy" type="button">Copy error report</button>
+              <button class="btn btn-accent" id="crash-copy" type="button" data-i18n="crash.copy">Copy error report</button>
             </div>
           </div>
           <div id="crash-last"></div>
@@ -545,13 +555,13 @@
         <section class="rows rows-after">
           <div class="rows-head">
             <div class="row-text">
-              <h3 class="rows-title">Look up an exit code</h3>
-              <span class="row-desc">Write the code as 3221225477 or 0xC0000005. Kira only lists codes with a checked source (Microsoft's NTSTATUS and DXGI lists).</span>
+              <h3 class="rows-title" data-i18n="crash.lookup.title">Look up an exit code</h3>
+              <span class="row-desc" data-i18n="crash.lookup.desc">Write the code as 3221225477 or 0xC0000005. Kira only lists codes with a checked source (Microsoft's NTSTATUS and DXGI lists).</span>
             </div>
           </div>
           <div class="row crash-lookup">
             <input class="set-input" id="crash-code" type="text" placeholder="0xC0000005" spellcheck="false" autocomplete="off">
-            <button class="btn" id="crash-lookup" type="button">Look up</button>
+            <button class="btn" id="crash-lookup" type="button" data-i18n="crash.lookup">Look up</button>
           </div>
           <div id="crash-answer"></div>
         </section>
@@ -559,8 +569,8 @@
         <section class="rows rows-after">
           <div class="rows-head">
             <div class="row-text">
-              <h3 class="rows-title">Common problems</h3>
-              <span class="row-desc">What players meet most, and the page that fixes it.</span>
+              <h3 class="rows-title" data-i18n="crash.common">Common problems</h3>
+              <span class="row-desc" data-i18n="crash.common.desc">What players meet most, and the page that fixes it.</span>
             </div>
           </div>
           <div id="crash-problems"></div>
@@ -569,8 +579,8 @@
         <section class="rows rows-after" id="crash-earlier" hidden>
           <div class="rows-head">
             <div class="row-text">
-              <h3 class="rows-title">Earlier crashes</h3>
-              <span class="row-desc">The last ten, newest first.</span>
+              <h3 class="rows-title" data-i18n="crash.earlier">Earlier crashes</h3>
+              <span class="row-desc" data-i18n="crash.earlier.desc">The last ten, newest first.</span>
             </div>
           </div>
           <div id="crash-earlier-rows"></div>
@@ -582,92 +592,103 @@
       <div class="column split-2">
         <div>
         <section class="rows">
-          <h2 class="rows-title rows-title-solo">Game</h2>
+          <h2 class="rows-title rows-title-solo" data-i18n="settings.game">Game</h2>
           <div class="row">
             <div class="row-text">
-              <span class="row-name">Game program</span>
-              <span class="row-desc">The game's .exe that Kira starts. Changes apply at the next Play.</span>
+              <span class="row-name" data-i18n="settings.game.program">Game program</span>
+              <span class="row-desc" data-i18n="settings.game.desc">The game's .exe that Kira starts. Changes apply at the next Play.</span>
               <span class="row-path" id="game-path">-</span>
             </div>
-            <button class="btn" id="pick-game" type="button">Change</button>
+            <button class="btn" id="pick-game" type="button" data-i18n="settings.change">Change</button>
           </div>
         </section>
 
         <section class="rows">
-          <h2 class="rows-title rows-title-solo">Launcher</h2>
+          <h2 class="rows-title rows-title-solo" data-i18n="settings.launcher">Launcher</h2>
           <div class="row">
             <div class="row-text">
-              <span class="row-name">Setup</span>
-              <span class="row-desc">The first-start steps again: game, PC, runtime and options.</span>
+              <label class="row-name" for="lang-select" data-i18n="settings.language">Language</label>
+              <span class="row-desc" data-i18n="settings.language.desc">The language of Kira's own texts. Texts from PortWatch, GitHub and the runtimes stay as they come.</span>
+              <select class="select lang-select" id="lang-select"></select>
+              <p class="lang-ai" id="lang-ai" hidden>
+                <span data-i18n="settings.language.ai">Translated by AI, corrections welcome.</span>
+                <button class="field-link" id="lang-fix" type="button" data-i18n="settings.language.fix">Suggest a correction</button>
+              </p>
             </div>
-            <button class="btn" id="open-setup" type="button">Run setup again</button>
           </div>
           <div class="row">
             <div class="row-text">
-              <span class="row-name">Animations</span>
-              <span class="row-desc" id="anim-desc">The PLAY page shows the wallpapers as a slideshow with a slow zoom. Off: one still wallpaper.</span>
+              <span class="row-name" data-i18n="settings.setup">Setup</span>
+              <span class="row-desc" data-i18n="settings.setup.desc">The first-start steps again: game, PC, runtime and options.</span>
             </div>
-            <button class="switch" id="anim-switch" type="button" role="switch" aria-checked="true" aria-label="Animations"><span class="switch-knob"></span></button>
+            <button class="btn" id="open-setup" type="button" data-i18n="settings.setup.again">Run setup again</button>
           </div>
           <div class="row">
             <div class="row-text">
-              <span class="row-name">Count playtime</span>
-              <span class="row-desc" id="playtime-desc">Kira notes how long the game runs with each build and save profile, and shows it on PLAY, Save profiles and Stats. Off: nothing is recorded or shown; times already saved are kept.</span>
+              <span class="row-name" data-i18n="settings.anim">Animations</span>
+              <span class="row-desc" id="anim-desc" data-i18n="settings.anim.desc">The PLAY page shows the wallpapers as a slideshow with a slow zoom. Off: one still wallpaper.</span>
             </div>
-            <button class="switch" id="playtime-switch" type="button" role="switch" aria-checked="true" aria-label="Count playtime"><span class="switch-knob"></span></button>
+            <button class="switch" id="anim-switch" type="button" role="switch" aria-checked="true" aria-label="Animations" data-i18n-label="settings.anim"><span class="switch-knob"></span></button>
           </div>
           <div class="row">
             <div class="row-text">
-              <span class="row-name">Hide Kira while the game runs</span>
-              <span class="row-desc">After a start Kira's window goes to an icon in the taskbar's notification area. Click it to bring Kira back, or right-click it to stop the game. Kira comes back by itself when the game ends.</span>
+              <span class="row-name" data-i18n="opt.playtime">Count playtime</span>
+              <span class="row-desc" id="playtime-desc" data-i18n="settings.playtime.desc">Kira notes how long the game runs with each build and save profile, and shows it on PLAY, Save profiles and Stats. Off: nothing is recorded or shown; times already saved are kept.</span>
             </div>
-            <button class="switch" id="hide-switch" type="button" role="switch" aria-checked="false" aria-label="Hide Kira while the game runs"><span class="switch-knob"></span></button>
+            <button class="switch" id="playtime-switch" type="button" role="switch" aria-checked="true" aria-label="Count playtime" data-i18n-label="opt.playtime"><span class="switch-knob"></span></button>
           </div>
           <div class="row">
             <div class="row-text">
-              <span class="row-name">Show a small console while playing</span>
-              <span class="row-desc">After a start a small window shows Kira's lines and the game log as they come in. It closes when the game ends. With Kira hidden, the tray icon's menu opens it again.</span>
+              <span class="row-name" data-i18n="opt.hide">Hide Kira while the game runs</span>
+              <span class="row-desc" data-i18n="settings.hide.desc">After a start Kira's window goes to an icon in the taskbar's notification area. Click it to bring Kira back, or right-click it to stop the game. Kira comes back by itself when the game ends.</span>
             </div>
-            <button class="switch" id="console-window-switch" type="button" role="switch" aria-checked="false" aria-label="Show a small console while playing"><span class="switch-knob"></span></button>
+            <button class="switch" id="hide-switch" type="button" role="switch" aria-checked="false" aria-label="Hide Kira while the game runs" data-i18n-label="opt.hide"><span class="switch-knob"></span></button>
           </div>
           <div class="row">
             <div class="row-text">
-              <span class="row-name">Sound</span>
-              <span class="row-desc" id="sound-desc">Music on the PLAY page. It fades out when the game starts or you open another page.</span>
-              <span class="row-path" id="sound-file">No music chosen</span>
+              <span class="row-name" data-i18n="opt.console">Show a small console while playing</span>
+              <span class="row-desc" data-i18n="settings.console.desc">After a start a small window shows Kira's lines and the game log as they come in. It closes when the game ends. With Kira hidden, the tray icon's menu opens it again.</span>
+            </div>
+            <button class="switch" id="console-window-switch" type="button" role="switch" aria-checked="false" aria-label="Show a small console while playing" data-i18n-label="opt.console"><span class="switch-knob"></span></button>
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <span class="row-name" data-i18n="settings.sound">Sound</span>
+              <span class="row-desc" id="sound-desc" data-i18n="settings.sound.desc">Music on the PLAY page. It fades out when the game starts or you open another page.</span>
+              <span class="row-path" id="sound-file" data-i18n="settings.sound.none">No music chosen</span>
               <div class="volume" id="volume-field">
-                <label class="field-label" for="volume">Volume</label>
+                <label class="field-label" for="volume" data-i18n="settings.sound.volume">Volume</label>
                 <input class="volume-range" id="volume" type="range" min="0" max="100" step="5" value="40">
               </div>
             </div>
             <div class="row-actions">
-              <button class="btn" id="sound-remove" type="button" hidden>Remove</button>
-              <button class="btn" id="sound-pick" type="button">Choose music</button>
+              <button class="btn" id="sound-remove" type="button" data-i18n="settings.remove" hidden>Remove</button>
+              <button class="btn" id="sound-pick" type="button" data-i18n="settings.sound.pick">Choose music</button>
             </div>
-            <button class="switch" id="sound-switch" type="button" role="switch" aria-checked="false" aria-label="Sound"><span class="switch-knob"></span></button>
+            <button class="switch" id="sound-switch" type="button" role="switch" aria-checked="false" aria-label="Sound" data-i18n-label="settings.sound"><span class="switch-knob"></span></button>
           </div>
           <div class="row">
             <div class="row-text">
-              <span class="row-name">Build tools</span>
-              <span class="row-desc" id="tools-desc">Rust and the shader compiler Kira installed to build CNF Original, with their downloads. Microsoft's C++ tools stay: remove those in Windows under Settings, Apps.</span>
+              <span class="row-name" data-i18n="settings.tools">Build tools</span>
+              <span class="row-desc" id="tools-desc" data-i18n="settings.tools.desc">Rust and the shader compiler Kira installed to build CNF Original, with their downloads. Microsoft's C++ tools stay: remove those in Windows under Settings, Apps.</span>
             </div>
-            <button class="btn" id="tools-remove" type="button" disabled>Remove</button>
+            <button class="btn" id="tools-remove" type="button" data-i18n="settings.remove" disabled>Remove</button>
           </div>
         </section>
 
         <section class="rows">
-          <h2 class="rows-title rows-title-solo">Updates</h2>
+          <h2 class="rows-title rows-title-solo" data-i18n="settings.updates">Updates</h2>
           <div class="row">
             <div class="row-text">
-              <span class="row-name">Launcher version</span>
-              <span class="row-desc" id="update-desc">Looking for the newest release...</span>
+              <span class="row-name" data-i18n="settings.version">Launcher version</span>
+              <span class="row-desc" id="update-desc" data-i18n="update.checking">Looking for the newest release...</span>
               <span class="row-path" id="update-where">-</span>
               <div class="progress" id="update-bar" hidden><span class="progress-fill" id="update-fill"></span></div>
             </div>
             <div class="row-actions">
-              <button class="btn" id="open-changelog" type="button">What's new</button>
-              <button class="btn" id="check-update" type="button">Check now</button>
-              <button class="btn btn-accent" id="install-update" type="button" hidden><span id="install-text">Update</span></button>
+              <button class="btn" id="open-changelog" type="button" data-i18n="settings.whats.new">What's new</button>
+              <button class="btn" id="check-update" type="button" data-i18n="settings.check.now">Check now</button>
+              <button class="btn btn-accent" id="install-update" type="button" hidden><span id="install-text" data-i18n="update.word">Update</span></button>
             </div>
           </div>
         </section>
@@ -675,30 +696,30 @@
 
         <div>
         <section class="rows">
-          <h2 class="rows-title rows-title-solo">Folders</h2>
+          <h2 class="rows-title rows-title-solo" data-i18n="settings.folders">Folders</h2>
           <div class="row">
             <div class="row-text">
-              <span class="row-name">Saves</span>
-              <span class="row-desc">Saves of the old Kira runtime. CNF's saves are in its save profiles (PLAY, Manage saves).</span>
+              <span class="row-name" data-i18n="settings.saves">Saves</span>
+              <span class="row-desc" data-i18n="settings.saves.desc">Saves of the old Kira runtime. CNF's saves are in its save profiles (PLAY, Manage saves).</span>
               <span class="row-path" id="saves-path">-</span>
             </div>
-            <button class="btn" type="button" data-open="saves">Open</button>
+            <button class="btn" type="button" data-open="saves" data-i18n="settings.open">Open</button>
           </div>
           <div class="row">
             <div class="row-text">
-              <span class="row-name">Logs</span>
-              <span class="row-desc">One play log per game start, newest last.</span>
+              <span class="row-name" data-i18n="settings.logs">Logs</span>
+              <span class="row-desc" data-i18n="settings.logs.desc">One play log per game start, newest last.</span>
               <span class="row-path" id="logs-path">-</span>
             </div>
-            <button class="btn" type="button" data-open="logs">Open</button>
+            <button class="btn" type="button" data-open="logs" data-i18n="settings.open">Open</button>
           </div>
           <div class="row">
             <div class="row-text">
-              <span class="row-name">Presets</span>
-              <span class="row-desc">presets.json beside the launcher. Edit it to add or change presets, then restart the launcher.</span>
+              <span class="row-name" data-i18n="settings.presets">Presets</span>
+              <span class="row-desc" data-i18n="settings.presets.desc">presets.json beside the launcher. Edit it to add or change presets, then restart the launcher.</span>
               <span class="row-path" id="presets-path">-</span>
             </div>
-            <button class="btn" type="button" data-open="presets">Open</button>
+            <button class="btn" type="button" data-open="presets" data-i18n="settings.open">Open</button>
           </div>
         </section>
         </div>
@@ -709,18 +730,18 @@
   <!-- Update popup, in the layout of kira.exe's shader preload splash (apps/darner/src/preload_ui.rs). -->
   <div class="splash-back" id="splash" hidden>
     <div class="splash" role="dialog" aria-modal="true" aria-labelledby="splash-title">
-      <button class="splash-close" id="splash-close" type="button" aria-label="Not now">
+      <button class="splash-close" id="splash-close" type="button" aria-label="Not now" data-i18n-label="splash.later">
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
       </button>
       <img class="splash-mark" src="img/logo.png" alt="Kira" width="96" height="96">
-      <h2 class="splash-title" id="splash-title">Update ready</h2>
+      <h2 class="splash-title" id="splash-title" data-i18n="update.ready">Update ready</h2>
       <p class="splash-step" id="splash-step">-</p>
       <div class="splash-bar"><span class="splash-fill" id="splash-fill"></span></div>
       <p class="splash-count" id="splash-count">-</p>
-      <p class="splash-note" id="splash-note">The launcher restarts after the install. Your saves and settings stay.</p>
+      <p class="splash-note" id="splash-note" data-i18n="splash.note">The launcher restarts after the install. Your saves and settings stay.</p>
       <div class="splash-actions">
-        <button class="btn" id="splash-later" type="button">Not now</button>
-        <button class="btn btn-accent" id="splash-install" type="button">Install now</button>
+        <button class="btn" id="splash-later" type="button" data-i18n="splash.later">Not now</button>
+        <button class="btn btn-accent" id="splash-install" type="button" data-i18n="splash.install">Install now</button>
       </div>
     </div>
   </div>
@@ -728,20 +749,20 @@
   <!-- R1: the one prompt before a Watcher build is added and installed. -->
   <div class="splash-back" id="add-box" hidden>
     <div class="splash add" role="dialog" aria-modal="true" aria-labelledby="add-title">
-      <button class="splash-close" id="add-close" type="button" aria-label="Cancel">
+      <button class="splash-close" id="add-close" type="button" aria-label="Cancel" data-i18n-label="common.cancel">
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
       </button>
-      <h2 class="splash-title" id="add-title">Install this build?</h2>
+      <h2 class="splash-title" id="add-title" data-i18n="add.title">Install this build?</h2>
       <p class="add-text" id="add-text"></p>
       <div class="field add-field">
-        <label class="field-label" for="add-file">File</label>
+        <label class="field-label" for="add-file" data-i18n="add.file">File</label>
         <select class="select" id="add-file"></select>
         <p class="field-hint" id="add-file-hint"></p>
       </div>
-      <p class="add-warn">Kira has not checked this build. It is someone else's program: before it is installed, Kira checks GitHub's checksum and has Windows Defender scan it, nothing more. Install only builds you trust.</p>
+      <p class="add-warn" data-i18n="add.warn">Kira has not checked this build. It is someone else's program: before it is installed, Kira checks GitHub's checksum and has Windows Defender scan it, nothing more. Install only builds you trust.</p>
       <div class="splash-actions">
-        <button class="btn" id="add-cancel" type="button">Cancel</button>
-        <button class="btn btn-accent" id="add-ok" type="button">Install</button>
+        <button class="btn" id="add-cancel" type="button" data-i18n="common.cancel">Cancel</button>
+        <button class="btn btn-accent" id="add-ok" type="button" data-i18n="common.install">Install</button>
       </div>
     </div>
   </div>
@@ -749,6 +770,7 @@
   <script src="img/walls.js"></script>
   <script src="demo-data.js"></script>
   <script src="demo.js"></script>
-  <script src="app.js?v=53"></script>
+  <script src="i18n.js?v=2"></script>
+  <script src="app.js?v=59"></script>
 </body>
 </html>

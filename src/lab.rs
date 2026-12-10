@@ -17,11 +17,12 @@ pub const SOURCE: &str = "https://portwatch-vi.xyz/data/community.json";
 /// what it is to Kira, and the runtime whose program icon its tile shows. BuildWatch
 /// (buildwatch.rs) uses the same list, by name where its link is no GitHub repo ("cnf").
 /// Any other build with a GitHub repo can be added from its card (R1, `added.rs`).
-const KIRA_BUILDS: [(&str, &str, &str); 6] = [
+const KIRA_BUILDS: [(&str, &str, &str); 7] = [
     // A build with LarpCity's repo is LarpCity, whatever its name; "cnf" without a repo is the author's
     // own CNF (Fluxer posts only), which Kira builds from its source.
     ("larpcity/larp", "LarpCity, a fork of CNF, on Runtimes", "larp"),
     ("gamingwithhomie/larp", "LarpCity, a fork of CNF, on Runtimes", "larp"),
+    ("git.larpcity.xyz/larpcity/larp", "LarpCity, a fork of CNF, on Runtimes", "larp"),
     ("cnf", "CNF Original, built by Kira", "cnf"),
     ("iceboerg00/larp-amd", "CNF AMD optimized, on Runtimes", "cnf-amd"),
     ("darner", "Darner, on Runtimes", "darner"),
@@ -30,7 +31,7 @@ const KIRA_BUILDS: [(&str, &str, &str); 6] = [
 
 /// Own websites of Kira's runtimes (by runtime id), shown as a button beside the code link on both
 /// Watcher sources.
-const SITES: [(&str, &str); 1] = [("darner", "https://darner.app")];
+const SITES: [(&str, &str); 2] = [("darner", "https://darner.app"), ("larp", "https://larpcity.xyz")];
 
 /// The website button of a Kira runtime, when it has one.
 pub fn site(runtime: &str) -> Option<crate::buildwatch::Link> {
@@ -187,6 +188,17 @@ pub fn kira_build(id: &str, repo: Option<&str>) -> Option<(String, Option<String
     Some(((*said).to_owned(), Some((*runtime).to_owned()).filter(|r| !r.is_empty())))
 }
 
+/// The web link of a repo that is not on GitHub, written as `host/owner/name` (LarpCity's
+/// `git.larpcity.xyz/larpcity/larp` since 2026-12-10); `owner/name` stays a GitHub repo.
+fn off_github(repo: &str) -> Option<String> {
+    let parts: Vec<&str> = repo.split('/').collect();
+    let fits = parts.len() == 3 && parts[0].contains('.') && parts.iter().all(|p| !p.is_empty());
+    if !fits {
+        return None;
+    }
+    web_link(&format!("https://{repo}"))
+}
+
 fn build(id: &str, b: &Value, gone: &[String]) -> Option<Build> {
     if !b.is_object() || text(b, "status").as_str() != "testing" && b.get("status").is_some() {
         return None; // a build on hold or retired has left the race
@@ -198,8 +210,11 @@ fn build(id: &str, b: &Value, gone: &[String]) -> Option<Build> {
         "on" => "on",
         _ => "off",
     };
-    let repo = Some(text(b, "repo")).filter(|r| r.split('/').count() == 2 && !r.contains(char::is_whitespace));
-    let (kira, runtime) = kira_build(id, repo.as_deref()).unzip();
+    let raw = text(b, "repo");
+    let repo = Some(raw.clone()).filter(|r| r.split('/').count() == 2 && !r.contains(char::is_whitespace));
+    let elsewhere = off_github(&raw);
+    let key = if elsewhere.is_some() { Some(raw.as_str()) } else { repo.as_deref() };
+    let (kira, runtime) = kira_build(id, key).unzip();
     let name = Some(text(b, "name")).filter(|n| !n.is_empty()).unwrap_or_else(|| id.to_owned());
     let (off, on) = (mode_of(b, best, "off"), mode_of(b, best, "on"));
     if off.is_none() && on.is_none() {
@@ -208,7 +223,7 @@ fn build(id: &str, b: &Value, gone: &[String]) -> Option<Build> {
     Some(Build {
         id: id.to_owned(),
         name,
-        url: repo.as_ref().and_then(|r| web_link(&format!("https://github.com/{r}"))),
+        url: repo.as_deref().and_then(crate::portwatch::repo_link).or(elsewhere),
         repo,
         kira,
         site: runtime.clone().flatten().as_deref().and_then(site),
@@ -311,12 +326,27 @@ mod tests {
         assert_eq!(by_id(&lab, "darner").kira.as_deref(), Some("Darner, on Runtimes"));
         assert_eq!(by_id(&lab, "darner").runtime.as_deref(), Some("darner"));
         assert_eq!(by_id(&lab, "cnf").runtime.as_deref(), Some("larp"));
-        assert_eq!(by_id(&lab, "cnf").url.as_deref(), Some("https://github.com/gamingwithhomie/larp"));
+        // LarpCity left GitHub (2026-12-10): its code link and website are its own site's.
+        assert_eq!(by_id(&lab, "cnf").url.as_deref(), Some("https://git.larpcity.xyz/larpcity/larp"));
         assert!(by_id(&lab, "darner").url.is_none() && by_id(&lab, "rtonly").kira.is_none());
         assert_eq!(by_id(&lab, "darner").site.as_ref().map(|s| s.label.as_str()), Some("Website"));
-        assert!(by_id(&lab, "cnf").site.is_none());
+        assert_eq!(by_id(&lab, "cnf").site.as_ref().map(|s| s.url.as_str()), Some("https://larpcity.xyz"));
         let amd = kira_build("larp-amd", Some("iceboerg00/larp-amd")).unwrap();
         assert_eq!(amd.1.as_deref(), Some("cnf-amd"), "larp-amd is CNF AMD optimized, so its card gets Install / Play");
+    }
+
+    #[test]
+    fn a_repo_off_github_is_read_with_its_host() {
+        // community.json on 2026-12-10: the Lab's "cnf" entry is LarpCity on its own site.
+        let b = serde_json::json!({"name": "LarpCity", "repo": "git.larpcity.xyz/larpcity/larp", "status": "testing",
+            "lab": {"score": 90.7, "reached": "playable", "playable": true}, "testers": 636});
+        let lab = build("cnf", &b, &[]).unwrap();
+        assert_eq!(lab.runtime.as_deref(), Some("larp"), "LarpCity, not the author's CNF Original");
+        assert_eq!(lab.url.as_deref(), Some("https://git.larpcity.xyz/larpcity/larp"));
+        assert!(lab.repo.is_none(), "no GitHub repo to add as a build");
+        assert_eq!(off_github("larpcity/larp"), None);
+        assert_eq!(off_github("a/b/c"), None, "the first part must be a host");
+        assert_eq!(off_github("git.x.y//c"), None);
     }
 
     #[test]

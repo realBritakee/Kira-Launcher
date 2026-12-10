@@ -32,7 +32,7 @@ function gameChoice(entry) {
   button.setAttribute('role', 'radio');
   button.setAttribute('aria-checked', String(chosen));
   button.append(el('span', 'su-path', entry.exe));
-  button.append(el('span', 'su-meta', entry.version ? `Version ${entry.version}` : 'Version not known'));
+  button.append(el('span', 'su-meta', entry.version ? t('setup.game.version', { version: entry.version }) : t('setup.game.version.none')));
   if (entry.note) button.append(el('span', 'su-meta su-note', entry.note));
   button.addEventListener('click', () => { if (!chosen) chooseGame(entry.exe); });
   return button;
@@ -40,11 +40,11 @@ function gameChoice(entry) {
 
 function gameState(done) {
   const count = game.found.length;
-  if (game.busy) return count ? 'Checking the game...' : 'Searching your drives for the game...';
-  if (done && count > 1) return 'Kira starts the marked copy: click another to change it.';
-  if (done) return 'Kira starts this game.';
-  if (count) return 'Click the copy Kira should start.';
-  return 'No game found in the usual places. Choose its folder, or its program if it has another name.';
+  if (game.busy) return count ? t('setup.game.checking') : t('setup.game.searching');
+  if (done && count > 1) return t('setup.game.done.many');
+  if (done) return t('setup.game.done.one');
+  if (count) return t('setup.game.pick');
+  return t('setup.game.none');
 }
 
 function drawGames() {
@@ -104,7 +104,7 @@ async function loadGames() {
   if (saved) remember(saved);
   game.busy = false;
   drawGames();
-  if (problem) showGameError(`The saved game file did not pass the check. ${problem}`);
+  if (problem) showGameError(t('setup.game.saved.bad', { problem }));
   if (!info.game_found && game.found.length) await chooseGame(game.found[0].exe);
 }
 
@@ -115,16 +115,23 @@ function showError(id, text) {
 
 // ---- 2 Your PC: graphics card, its memory and driver from the PC check, and the suggested runtime.
 
-const PC_FACTS = [['gpu.name', 'Graphics card'], ['gpu.vram', 'Video memory'], ['gpu.driver', 'Driver']];
+const PC_FACTS = [['gpu.name', 'setup.pc.card'], ['gpu.vram', 'setup.pc.vram'], ['gpu.driver', 'setup.pc.driver']];
+// report: the PC check once read; failed: it did not finish.
+const pc = { report: null, failed: false };
 
-function drawPc(report) {
-  const facts = PC_FACTS.map(([id, label]) => [label, (report.details.find((d) => d.id === id) || {}).detail]);
+function drawPc() {
+  const report = pc.report;
+  if (!report) {
+    $('su-pc-state').textContent = pc.failed ? t('setup.pc.failed') : t('setup.pc.reading');
+    return;
+  }
+  const facts = PC_FACTS.map(([id, key]) => [t(key), (report.details.find((d) => d.id === id) || {}).detail]);
   $('su-pc-facts').replaceChildren(...facts.filter(([, v]) => v).flatMap(([label, v]) => [el('dt', '', label), el('dd', '', v)]));
   $('su-pc-facts').hidden = false;
   const driver = report.checks.find((c) => c.id === 'driver' && c.verdict !== 'ok');
   $('su-pc-warn').textContent = driver ? `${driver.title}: ${driver.detail}` : '';
   $('su-pc-warn').hidden = !driver;
-  $('su-pc-state').textContent = 'Checked. The full check is on the Stats page.';
+  $('su-pc-state').textContent = t('setup.pc.checked');
   $('su-pc').classList.add('is-done');
 }
 
@@ -132,17 +139,18 @@ function drawSuggestion() {
   const name = runtimeName(rt.suggested);
   if (!name) return;
   const line = $('su-pc-suggest');
-  line.replaceChildren('Kira suggests ', el('strong', '', name), ' for this card.');
+  line.replaceChildren(...I18n.parts('setup.pc.suggest', { name: el('strong', '', name) }));
   line.hidden = false;
 }
 
 async function loadPc() {
   try {
-    drawPc(await invoke('pc_check'));
+    pc.report = await invoke('pc_check');
   } catch (e) {
-    $('su-pc-state').textContent = 'The PC check did not finish.';
+    pc.failed = true;
     showError('su-pc-error', e);
   }
+  drawPc();
 }
 
 // ---- 3 Runtime: the chosen runtime with Install and its progress; "Choose another" lists the mains.
@@ -154,21 +162,21 @@ const rt = { list: [], chosen: '', suggested: '', open: false, timer: 0 };
 
 const runtimeOf = (id) => rt.list.find((r) => r.id === id);
 const runtimeName = (id) => (runtimeOf(id) || {}).name || '';
-const mb = (bytes) => `${Math.round(bytes / 1048576)} MB`;
+const mb = (bytes) => t('unit.mb', { count: Math.round(bytes / 1048576) });
 const busy = () => rt.list.some((r) => ['downloading', 'installing'].includes(r.phase));
 
 /** The chosen runtime's line under its name. */
 function runtimeText(r) {
   if (r.phase === 'downloading') {
     const pct = r.total ? Math.floor((r.done * 100) / r.total) : 0;
-    return `Downloading: ${pct} % (${mb(r.done)} of ${mb(r.total)})`;
+    return t('setup.rt.downloading', { pct, done: mb(r.done), total: mb(r.total) });
   }
-  if (r.phase === 'installing') return 'Installing...';
-  if (r.installed) return r.update ? `Installed: ${r.installed}. A newer version is on the Runtimes page.` : `Installed: ${r.installed}`;
-  if (r.phase === 'checking') return 'Not installed. Looking for the newest version...';
-  if (!r.feed) return 'Not installed. Kira builds it from the author\'s src.zip: choose that file.';
-  if (r.release) return `Not installed. Newest version ${r.release.tag}, ${mb(r.release.size)}.`;
-  return 'Not installed.';
+  if (r.phase === 'installing') return t('setup.rt.installing');
+  if (r.installed) return t(r.update ? 'setup.rt.installed.old' : 'setup.rt.installed', { version: r.installed });
+  if (r.phase === 'checking') return t('setup.rt.missing.checking');
+  if (!r.feed) return t('setup.rt.missing.file');
+  if (r.release) return t('setup.rt.missing.newest', { tag: r.release.tag, size: mb(r.release.size) });
+  return t('setup.rt.missing');
 }
 
 function drawProgress(r) {
@@ -181,12 +189,12 @@ function drawProgress(r) {
 function drawChosen() {
   const r = runtimeOf(rt.chosen);
   $('su-rt-name').textContent = r ? r.name : rt.chosen;
-  $('su-rt-text').textContent = r ? runtimeText(r) : 'Looking for the newest versions...';
+  $('su-rt-text').textContent = r ? runtimeText(r) : t('setup.rt.looking');
   if (r) drawProgress(r);
   const failed = r && r.phase === 'failed' && !r.installed;
   showError('su-rt-error', failed || (r && r.only_test) ? r.note : '');
   const install = $('su-install');
-  install.textContent = r && !r.feed && !r.added ? 'Install from file' : 'Install';
+  install.textContent = r && !r.feed && !r.added ? t('setup.rt.install.file') : t('setup.rt.install');
   install.hidden = !!(r && r.installed);
   install.disabled = !r || busy() || r.phase === 'checking' || (r.feed && !r.release);
   $('su-runtime').classList.toggle('is-done', !!(r && r.installed));
@@ -200,8 +208,8 @@ function runtimeChoice(id) {
   button.setAttribute('role', 'radio');
   button.setAttribute('aria-checked', String(id === rt.chosen));
   button.append(el('span', 'su-now-name', r.name));
-  button.append(el('span', 'su-meta', r.installed ? `Installed: ${r.installed}` : 'Not installed'));
-  if (id === rt.suggested) button.append(el('span', 'tag tag-kira', 'Best for your card'));
+  button.append(el('span', 'su-meta', r.installed ? t('setup.rt.installed', { version: r.installed }) : t('setup.rt.missing.short')));
+  if (id === rt.suggested) button.append(el('span', 'tag tag-kira', t('setup.rt.best')));
   button.addEventListener('click', () => { if (id !== rt.chosen) chooseRuntime(id); });
   return button;
 }
@@ -212,7 +220,7 @@ function drawRuntimes() {
   $('su-runtimes').replaceChildren(...ids.map(runtimeChoice));
   $('su-runtimes').hidden = !rt.open;
   $('su-rt-other').setAttribute('aria-expanded', String(rt.open));
-  $('su-rt-other').textContent = rt.open ? 'Hide the list' : 'Choose another';
+  $('su-rt-other').textContent = rt.open ? t('setup.rt.other.hide') : t('setup.rt.other');
 }
 
 /** Reads every runtime's status; keeps reading every 0.7 s while a check or install runs. */
@@ -289,8 +297,8 @@ async function loadMods() {
   $('su-mods').hidden = !on;
   if (on) $('su-mods').setAttribute('aria-checked', String(!!on.enabled));
   $('su-mods-text').textContent = on
-    ? `Mods through VISE for ${runtimeName(id) || id}.`
-    : 'Mods run through VISE, which the Mods page adds once the runtime is installed.';
+    ? t('setup.opt.mods.on', { name: runtimeName(id) || id })
+    : t('setup.opt.mods.none');
 }
 
 async function loadOptions(info) {
@@ -343,6 +351,8 @@ function showStep(i) {
   $('su-back').hidden = i === 0;
   $('su-next').hidden = last;
   $('su-done').hidden = !last;
+  // The language choice belongs to the first screen only.
+  $('su-lang-field').hidden = i !== 0;
   // Options has defaults: seeing its screen is enough.
   if (STEPS[i] === 'su-options') $('su-options').classList.add('is-done');
   drawNav();
@@ -364,7 +374,34 @@ async function loadRest() {
   ]);
 }
 
-function start() {
+/** Every text this script wrote, again in the language just chosen (here or in another window). */
+function redraw() {
+  I18n.fillSelect($('su-lang'));
+  drawGames();
+  drawPc();
+  drawSuggestion();
+  drawRuntimes();
+  drawNav();
+  loadMods();
+}
+
+async function chooseLanguage() {
+  try {
+    await invoke('set_language', { code: $('su-lang').value });
+  } catch (e) {
+    showGameError(String(e));
+    I18n.fillSelect($('su-lang'));
+  }
+}
+
+async function start() {
+  const info = await invoke('info');
+  await I18n.use(info.language).catch((e) => console.error(e));
+  document.addEventListener('kira-language', redraw);
+  I18n.fillSelect($('su-lang'));
+  $('su-lang').addEventListener('change', chooseLanguage);
+  drawPc();
+  drawRuntimes();
   // No Windows frame: Kira's own buttons; the bar drags the window (data-tauri-drag-region).
   const win = window.__TAURI__.window.getCurrentWindow();
   $('win-min').addEventListener('click', () => win.minimize());
@@ -391,4 +428,4 @@ function start() {
   loadRest();
 }
 
-start();
+start().catch((e) => showGameError(String(e)));

@@ -4,17 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>What's new in Kira</title>
-  <link rel="stylesheet" href="style.css?v=41">
+  <link rel="stylesheet" href="style.css?v=47">
 </head>
 <body class="cl-body has-bar">
   <div class="win-bar" data-tauri-drag-region>
     <img class="win-bar-logo" src="img/logo.png" alt="" width="20" height="20" data-tauri-drag-region>
     <span class="win-bar-title" data-tauri-drag-region>Kira</span>
-    <div class="win" aria-label="Window">
-      <button class="win-btn" id="win-min" type="button" aria-label="Minimise" title="Minimise">
+    <div class="win" aria-label="Window" data-i18n-label="win.window">
+      <button class="win-btn" id="win-min" type="button" aria-label="Minimise" title="Minimise" data-i18n-label="win.minimise" data-i18n-title="win.minimise">
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>
       </button>
-      <button class="win-btn win-close" id="win-close" type="button" aria-label="Close" title="Close">
+      <button class="win-btn win-close" id="win-close" type="button" aria-label="Close" title="Close" data-i18n-label="win.close" data-i18n-title="win.close">
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
       </button>
     </div>
@@ -22,14 +22,14 @@
   <main class="cl">
     <header class="cl-head">
       <div>
-        <h1 class="cl-title">What's new</h1>
-        <p class="cl-lead" id="cl-lead">Reading the release notes...</p>
+        <h1 class="cl-title" data-i18n="cl.title">What's new</h1>
+        <p class="cl-lead" id="cl-lead" data-i18n="cl.reading">Reading the release notes...</p>
       </div>
-      <button class="btn" id="cl-refresh" type="button">Refresh</button>
+      <button class="btn" id="cl-refresh" type="button" data-i18n="cl.refresh">Refresh</button>
     </header>
-    <nav class="tabs cl-tabs" role="tablist" aria-label="What's new">
-      <button class="tab is-active" type="button" role="tab" data-cl-tab="notes" aria-selected="true">Release notes</button>
-      <button class="tab" type="button" role="tab" data-cl-tab="roadmap" aria-selected="false">Roadmap</button>
+    <nav class="tabs cl-tabs" role="tablist" aria-label="What's new" data-i18n-label="cl.title">
+      <button class="tab is-active" type="button" role="tab" data-cl-tab="notes" aria-selected="true" data-i18n="cl.tab.notes">Release notes</button>
+      <button class="tab" type="button" role="tab" data-cl-tab="roadmap" aria-selected="false" data-i18n="cl.tab.roadmap">Roadmap</button>
     </nav>
     <div id="cl-notes-tab">
       <p class="set-note cl-note" id="cl-note" hidden></p>
@@ -39,13 +39,14 @@
     <div id="cl-roadmap-tab" hidden>
       <article class="cl-entry cl-roadmap">
         <div class="cl-entry-head">
-          <div class="cl-entry-name"><h2 class="cl-version">What comes next</h2></div>
-          <button class="btn cl-open" id="cl-roadmap-open" type="button">Open on GitHub</button>
+          <div class="cl-entry-name"><h2 class="cl-version" data-i18n="cl.roadmap.title">What comes next</h2></div>
+          <button class="btn cl-open" id="cl-roadmap-open" type="button" data-i18n="cl.open">Open on GitHub</button>
         </div>
         <div id="cl-roadmap"></div>
       </article>
     </div>
   </main>
+  <script src="i18n.js"></script>
   <script src="changelog.js"></script>
 </body>
 </html>

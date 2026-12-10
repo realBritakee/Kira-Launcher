@@ -3,10 +3,11 @@
 'use strict';
 window.KIRA_DEMO_SAMPLES = {
  "info": {
-  "version": "1.3.1",
+  "version": "1.3.2",
   "game": "C:\\Games\\Grand Theft Auto VI\\game\\game_scarlett_master.exe",
   "game_found": true,
   "suggested_runtime": "cnf-amd",
+  "language": "en",
   "presets": [
    {
     "id": "amd-quality",
@@ -8006,6 +8007,52 @@ window.KIRA_DEMO_SAMPLES = {
     "build": "auto",
     "auto": null,
     "picked": null,
+    "test_releases": false,
+    "only_test": false,
+    "added": false,
+    "repo": null,
+    "start": null,
+    "guess": null,
+    "limited_until": null
+   },
+   {
+    "id": "larp-neo",
+    "name": "LarpCity Neo",
+    "page": "git.larpcity.xyz/larpcity/larpcity-neo/releases",
+    "folder": null,
+    "phase": "checked",
+    "installed": null,
+    "release": {
+     "tag": "neo-t5",
+     "published": "2026-12-09T21:09:43Z",
+     "url": "https://git.larpcity.xyz/larpcity/larpcity-neo/releases/download/neo-t5/larpcity-neo-t5-windows-amd-FULL.zip",
+     "size": 135609027,
+     "digest": "sha256:5fd86bc89bfa03c4151efff859132ab16c86389a36959fbbb793615f363cf90c",
+     "name": "larpcity-neo-t5-windows-amd-FULL.zip"
+    },
+    "update": false,
+    "done": 0,
+    "total": 0,
+    "note": null,
+    "links": [
+     {
+      "label": "LarpCity",
+      "url": "https://larpcity.xyz"
+     },
+     {
+      "label": "Releases",
+      "url": "https://git.larpcity.xyz/larpcity/larpcity-neo/releases"
+     },
+     {
+      "label": "Wiki",
+      "url": "https://larpcity.xyz/wiki/"
+     }
+    ],
+    "feed": true,
+    "builds": true,
+    "build": "auto",
+    "auto": "amd",
+    "picked": "amd",
     "test_releases": false,
     "only_test": false,
     "added": false,

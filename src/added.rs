@@ -325,8 +325,7 @@ fn release_of(answer: &Answer, name: &str) -> Option<Release> {
         size: a.size,
         digest: a.digest.clone().filter(|d| !d.is_empty()),
         name: a.name.clone(),
-        sums: None,
-        mirror: None,
+        sums: Vec::new(),
     })
 }
 

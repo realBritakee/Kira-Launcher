@@ -38,8 +38,8 @@ function showError(text) {
 }
 
 function showRun(view) {
-  const name = view.run_name || 'The game';
-  $('co-run').textContent = view.running ? `${name} is running` : `${name} has ended`;
+  const name = view.run_name || t('co.game');
+  $('co-run').textContent = t(view.running ? 'co.running' : 'co.ended', { name });
   $('co-run').title = view.log || '';
   $('co-dot').classList.toggle('is-on', view.running);
 }
@@ -66,8 +66,8 @@ function copyLines() {
   box.select();
   const copied = document.execCommand('copy');
   box.remove();
-  $('co-copy').textContent = copied ? 'Copied' : 'Copy failed';
-  setTimeout(() => { $('co-copy').textContent = 'Copy'; }, 2000);
+  $('co-copy').textContent = copied ? t('co.copied') : t('co.copy.failed');
+  setTimeout(() => { $('co-copy').textContent = t('co.copy'); }, 2000);
 }
 
 $('co-copy').addEventListener('click', copyLines);
@@ -78,4 +78,11 @@ $('co-show').addEventListener('click', () => invoke('show_kira').catch((e) => sh
 $('co-follow').addEventListener('change', () => {
   if ($('co-follow').checked) $('co-lines').scrollTop = $('co-lines').scrollHeight;
 });
-tick();
+
+async function start() {
+  const info = await invoke('info');
+  await I18n.use(info.language).catch((e) => console.error(e));
+  tick();
+}
+
+start().catch((e) => showError(String(e)));
