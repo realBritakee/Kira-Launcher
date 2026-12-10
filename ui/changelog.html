@@ -4,9 +4,21 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>What's new in Kira</title>
-  <link rel="stylesheet" href="style.css?v=39">
+  <link rel="stylesheet" href="style.css?v=41">
 </head>
-<body class="cl-body">
+<body class="cl-body has-bar">
+  <div class="win-bar" data-tauri-drag-region>
+    <img class="win-bar-logo" src="img/logo.png" alt="" width="20" height="20" data-tauri-drag-region>
+    <span class="win-bar-title" data-tauri-drag-region>Kira</span>
+    <div class="win" aria-label="Window">
+      <button class="win-btn" id="win-min" type="button" aria-label="Minimise" title="Minimise">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>
+      </button>
+      <button class="win-btn win-close" id="win-close" type="button" aria-label="Close" title="Close">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </div>
+  </div>
   <main class="cl">
     <header class="cl-head">
       <div>

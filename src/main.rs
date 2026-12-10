@@ -385,6 +385,9 @@ async fn open_changelog(app: tauri::AppHandle) -> Result<(), String> {
         .title("What's new in Kira")
         .inner_size(720.0, 800.0)
         .min_inner_size(440.0, 420.0)
+        // No Windows frame: Kira's own title bar (changelog.html), as the main and setup windows.
+        .decorations(false)
+        .shadow(true)
         .theme(Some(tauri::Theme::Dark))
         .background_color(tauri::window::Color(0x16, 0x17, 0x1A, 0xFF))
         .build()

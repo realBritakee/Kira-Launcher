@@ -153,6 +153,9 @@ for (const tab of document.querySelectorAll('[data-cl-tab]')) {
 $('cl-roadmap-open').title = ROADMAP_PAGE;
 $('cl-roadmap-open').addEventListener('click', () => invoke('open_release', { url: ROADMAP_PAGE }).catch((err) => showError(String(err))));
 $('cl-refresh').addEventListener('click', () => load(true));
+// No Windows frame: Kira's own buttons; the bar drags the window (data-tauri-drag-region).
+$('win-min').addEventListener('click', () => window.__TAURI__.window.getCurrentWindow().minimize());
+$('win-close').addEventListener('click', () => window.__TAURI__.window.getCurrentWindow().close());
 document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape') window.__TAURI__.window.getCurrentWindow().close();
 });

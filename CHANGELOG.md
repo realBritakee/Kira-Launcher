@@ -2,6 +2,11 @@
 
 All notable changes to the Kira Launcher. Newest first.
 
+## 1.3.1 - Every window looks like Kira
+
+- The "What's new" window and the small console while playing have Kira's own title bar (drag, minimise,
+  close) instead of the Windows frame, like the main and setup windows.
+
 ## 1.3.0 - A setup window for new players, and the roadmap
 
 - Setup window on the first start (and whenever the game file is missing), one step per screen with Back and

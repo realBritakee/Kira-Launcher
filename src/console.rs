@@ -50,6 +50,9 @@ pub fn open(app: &AppHandle, running: fn(&AppHandle) -> bool) -> Result<(), Stri
             .title("Kira console")
             .inner_size(560.0, 320.0)
             .min_inner_size(380.0, 200.0)
+            // No Windows frame: Kira's own buttons in the top row (console.html), as the other windows.
+            .decorations(false)
+            .shadow(true)
             .theme(Some(tauri::Theme::Dark))
             .background_color(tauri::window::Color(0x0E, 0x0F, 0x11, 0xFF))
             .build()

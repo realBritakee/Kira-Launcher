@@ -71,6 +71,9 @@ function copyLines() {
 }
 
 $('co-copy').addEventListener('click', copyLines);
+// No Windows frame: Kira's own buttons; the top row drags the window (data-tauri-drag-region).
+$('win-min').addEventListener('click', () => window.__TAURI__.window.getCurrentWindow().minimize());
+$('win-close').addEventListener('click', () => window.__TAURI__.window.getCurrentWindow().close());
 $('co-show').addEventListener('click', () => invoke('show_kira').catch((e) => showError(String(e))));
 $('co-follow').addEventListener('change', () => {
   if ($('co-follow').checked) $('co-lines').scrollTop = $('co-lines').scrollHeight;
