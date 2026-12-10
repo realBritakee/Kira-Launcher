@@ -188,6 +188,13 @@ details p { color: var(--text-2); padding: 0 0 18px; }
 .notes-list .body ul { padding-left: 20px; }
 .notes-list .body p { margin: 8px 0; }
 .status { color: var(--text-3); }
+.roadmap { max-width: 900px; color: var(--text-2); }
+.roadmap h2 { color: var(--text); font-size: 28px; margin: 48px 0 16px; }
+.roadmap h2:first-child { margin-top: 0; }
+.roadmap p { margin: 0 0 12px; }
+.roadmap ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 12px; }
+.roadmap li { padding: 16px 20px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.roadmap strong { color: var(--text); }
 
 /* Footer */
 footer { padding: 48px 0; color: var(--text-3); font-size: 14px; background: var(--black); }

@@ -529,6 +529,29 @@
     runtime_icon() {
       throw 'No program icons in the demo.';
     },
+    find_games() {
+      return [{ exe: 'C:\\Games\\Grand Theft Auto VI\\game\\game_scarlett_master.exe', version: '1.0.2.1', note: null }];
+    },
+    check_game({ path }) {
+      return { exe: path, version: '1.0.2.1', note: null };
+    },
+    set_game({ path }) {
+      return { exe: path, version: '1.0.2.1', note: null };
+    },
+    choose_game() {
+      tell('Kira would ask for the game\'s folder or program.');
+      return null;
+    },
+    open_setup() {
+      tell('Kira would open its setup window: game, PC, runtime and options.');
+      return null;
+    },
+    setup_done() {
+      return null;
+    },
+    runtime_states() {
+      return copy(state.runtimes);
+    },
     pick_game() {
       tell('Kira would ask for the game\'s program (game_scarlett_master.exe).');
       return null;
@@ -575,7 +598,7 @@
     },
     changelog() {
       // The real window reads GitHub's release list; the demo has no such window (see open_changelog).
-      return { entries: [], note: null, limited_until: null };
+      return { entries: [], note: null, limited_until: null, roadmap: '' };
     },
     open_changelog() {
       // The real launcher opens its "What's new" window; here the same notes open on GitHub.
@@ -723,7 +746,9 @@
   }
 
   const win = { minimize: () => tellFrame('close'), toggleMaximize: () => tellFrame('large'), close: () => tellFrame('close') };
-  window.__TAURI__ = { core: { invoke }, window: { getCurrentWindow: () => win } };
+  // No second windows in the demo, so no window ever sends an event.
+  const event = { listen: async () => () => {} };
+  window.__TAURI__ = { core: { invoke }, window: { getCurrentWindow: () => win }, event };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', addTag);
   else addTag();
 })();

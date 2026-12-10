@@ -12,6 +12,10 @@ const SHOWN: usize = 10;
 const PAGES: &str = "https://github.com/realBritakee/Kira-Launcher/releases/";
 /// The notes of this version, shipped in the exe. First line `# <version>`, then the notes.
 const SHIPPED: &str = include_str!("../whats-new.md");
+/// The public roadmap, shipped in the exe (the window's Roadmap tab). First line `# Roadmap`.
+const ROADMAP: &str = include_str!("../ROADMAP.md");
+/// ROADMAP.md on GitHub: the Roadmap tab's link.
+pub const ROADMAP_PAGE: &str = "https://github.com/realBritakee/Kira-Launcher/blob/main/ROADMAP.md";
 
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Entry {
@@ -33,6 +37,13 @@ pub struct View {
     pub note: Option<String>,
     /// GitHub's limit is used up until then (unix seconds); the list is the last kept copy.
     pub limited_until: Option<u64>,
+    /// The roadmap's Markdown without its title line.
+    pub roadmap: String,
+}
+
+/// The shipped roadmap without its `# Roadmap` title line.
+pub fn roadmap() -> String {
+    ROADMAP.split_once('\n').map_or("", |(_, rest)| rest).replace("\r\n", "\n").trim().to_owned()
 }
 
 #[derive(Deserialize)]
@@ -94,13 +105,14 @@ pub fn view(ask: bool) -> View {
         entries: vec![shipped(running)],
         note: Some(format!("{why} Showing the notes of this version only.")),
         limited_until: None,
+        roadmap: roadmap(),
     };
     let json = match fetched.json {
         Ok(json) => json,
         Err(e) => return offline(e),
     };
     match parse(&json, running) {
-        Ok(entries) if !entries.is_empty() => View { entries, note: None, limited_until: fetched.limited_until },
+        Ok(entries) if !entries.is_empty() => View { entries, note: None, limited_until: fetched.limited_until, roadmap: roadmap() },
         Ok(_) => offline("No release has been published yet.".into()),
         Err(e) => offline(e),
     }
@@ -169,6 +181,15 @@ mod tests {
         let e = shipped(env!("CARGO_PKG_VERSION"));
         assert!(e.current && e.notes.starts_with("## ") && !e.notes.contains("# 1."), "{}", e.notes);
         assert!(e.url.starts_with(PAGES));
+    }
+
+    #[test]
+    fn the_roadmap_is_built_in() {
+        assert_eq!(ROADMAP.lines().next(), Some("# Roadmap"), "ROADMAP.md must start with its title");
+        let text = roadmap();
+        assert!(text.contains("## Next") && text.contains("\n- **"), "the roadmap lists what comes next: {text}");
+        assert!(!text.contains("# Roadmap"));
+        assert!(ROADMAP_PAGE.starts_with("https://github.com/realBritakee/Kira-Launcher/"));
     }
 
     #[test]

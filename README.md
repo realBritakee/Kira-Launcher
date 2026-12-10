@@ -3,7 +3,7 @@
 A Windows launcher for the community PC runtimes of Grand Theft Auto VI. Kira installs other people's runtime
 builds, keeps them up to date, starts the game with the one you choose and checks whether your PC is ready.
 
-Website and download: https://realbritakee.github.io/Kira-Launcher/
+Website and download: https://realbritakee.github.io/Kira-Launcher/ · What comes next: [ROADMAP.md](ROADMAP.md)
 
 Kira holds no game code and no game files. You need your own copy of the game. The runtimes it installs are made
 by their own authors (see [CREDITS.md](CREDITS.md)); Kira downloads them from their authors' release pages.
@@ -16,6 +16,8 @@ Kira's own copies again.
 
 ## What it does
 
+- **Setup**: on the first start a short setup finds the game on your drives, checks your PC, suggests and
+  installs a runtime, and sets the main options. Settings > Launcher > "Run setup again" opens it later.
 - **Play**: start the game with the runtime you picked, with your save profile.
 - **Runtimes**: install, update and remove runtimes. CNF, Darner and ReVIctory are the main ones; other builds
   with releases can be added. Each runtime's settings can be changed in the launcher, with an analysis that
@@ -36,7 +38,7 @@ Kira's own copies again.
 1. Download `kira-<version>.zip` from the [releases](https://github.com/realBritakee/Kira-Launcher/releases)
    (backup copy: [GTAHub](https://git.gtahub.st/realBritakee/Kira-Launcher/releases)).
 2. Unpack it anywhere and start `kira-launcher.exe`.
-3. Choose your game file under Settings > Game.
+3. The setup window opens: choose your game copy, install the suggested runtime, and click Done.
 
 Kira needs Windows 10 or 11 (64-bit) and Microsoft Edge WebView2 (part of Windows 11). It keeps its own data in
 `%LOCALAPPDATA%\kira`. The launcher updates itself from the GitHub releases (Settings > Updates) and checks each
@@ -51,6 +53,12 @@ here.
 
 **Why does my build from source look plain?** The release download carries the logo and wallpapers; the source
 does not. A build from source shows a dark background and a simple window icon. Everything else is the same.
+
+## Roadmap
+
+What is planned next, later and as ideas is in [ROADMAP.md](ROADMAP.md), also on the
+[website](https://realbritakee.github.io/Kira-Launcher/roadmap.html) and in the launcher under Settings > Updates >
+"What's new" > Roadmap. Finished features move to the [changelog](CHANGELOG.md).
 
 ## Build from source
 

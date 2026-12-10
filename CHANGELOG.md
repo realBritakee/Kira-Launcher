@@ -2,6 +2,19 @@
 
 All notable changes to the Kira Launcher. Newest first.
 
+## 1.3.0 - A setup window for new players, and the roadmap
+
+- Setup window on the first start (and whenever the game file is missing), one step per screen with Back and
+  Next: Game (Kira searches your drives and lists every copy with its version; or choose its folder or exe),
+  Your PC (graphics card, memory, driver and the suggested runtime), Runtime (install it with a progress bar,
+  or choose another), Options (hide Kira while playing, small console, playtime, mods). Settings > Launcher >
+  "Run setup again" opens it any time.
+- Roadmap: a "Roadmap" tab in the "What's new" window, a page on the website and ROADMAP.md.
+- Watcher: one Search field filters the Lab list, Projects and BuildWatch.
+- A build added from the Watcher takes Kira's guessed start command when none is saved.
+- Card buttons wrap on narrow windows.
+- The published source builds again (1.2.0's lacked whats-new.md).
+
 ## 1.2.0 - Mods, playtime, a crash page and a quieter launcher while you play
 
 - VISE mod loader on the CNF Original and CNF AMD cards: install, update and remove it from its own GitHub

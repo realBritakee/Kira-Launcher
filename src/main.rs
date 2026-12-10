@@ -13,6 +13,7 @@ mod cnf_build;
 mod config;
 mod console;
 mod crash;
+mod game;
 mod github;
 mod gpu;
 mod icons;
@@ -27,6 +28,7 @@ mod portwatch;
 mod profiles;
 mod runtimes;
 mod settings;
+mod setup;
 mod sound;
 mod tools;
 mod tray;
@@ -64,6 +66,8 @@ struct Info {
     console: &'static str,
     /// The graphics card's maker ("amd", "nvidia", "intel"), when Windows names it.
     gpu: Option<gpu::Maker>,
+    /// The runtime Kira suggests for this card (the setup window's PC and Runtime cards).
+    suggested_runtime: &'static str,
     presets_file: Option<String>,
     presets_problem: Option<String>,
     saves: Option<String>,
@@ -110,6 +114,7 @@ fn info(state: tauri::State<'_, State>) -> Info {
         runtime: choices.runtime().to_owned(),
         console: choices.console(),
         gpu: gpu::maker(),
+        suggested_runtime: config::default_runtime(gpu::maker()),
         presets: presets.list.clone(),
         presets_file: shown(presets.file.clone()),
         presets_problem: presets.problem.clone(),
@@ -168,23 +173,88 @@ fn set_console(state: tauri::State<'_, State>, id: String) -> Result<(), String>
     config::save_choices(&choices)
 }
 
+/// The games found in the usual places of every drive (SG setup, step 1).
+#[tauri::command]
+async fn find_games() -> Result<Vec<game::Game>, String> {
+    tauri::async_runtime::spawn_blocking(|| game::search(&game::drives()))
+        .await
+        .map_err(|e| format!("The game search failed: {e}"))
+}
+
+/// Checks a game file the player chose (SG setup, step 1); only reads.
+#[tauri::command]
+fn check_game(path: String) -> Result<game::Game, String> {
+    game::check(Path::new(&path))
+}
+
+/// Saves a game file after its check passed (SG setup, step 1); the check's answer for the window.
+#[tauri::command]
+fn set_game(state: tauri::State<'_, State>, path: String) -> Result<game::Game, String> {
+    let found = game::check(Path::new(&path))?;
+    let mut choices = lock(&state.choices);
+    choices.game = Some(found.exe.clone());
+    config::save_choices(&choices)?;
+    Ok(found)
+}
+
+/// The Windows dialog for the game: its program, or (`folder`) the folder that holds it; `None` when
+/// cancelled. `start` is the saved game file, whose folder the dialog opens in.
+async fn ask_game(window: tauri::Window, start: PathBuf, folder: bool) -> Result<Option<PathBuf>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut dialog = rfd::FileDialog::new().set_parent(&window);
+        if let Some(dir) = start.parent().filter(|d| d.is_dir()) {
+            dialog = dialog.set_directory(dir);
+        }
+        if folder {
+            return dialog.set_title("Choose the game's folder").pick_folder();
+        }
+        dialog.set_title("Choose the game's program").add_filter("Game program", &["exe"]).pick_file()
+    })
+    .await
+    .map_err(|e| format!("The file dialog failed: {e}"))
+}
+
+/// The setup window's "Choose folder" and "Choose the exe": the chosen game file, not saved yet
+/// (`set_game` checks and saves it); `None` when cancelled.
+#[tauri::command]
+async fn choose_game(window: tauri::Window, state: tauri::State<'_, State>, folder: bool) -> Result<Option<String>, String> {
+    let start = lock(&state.choices).game();
+    let Some(path) = ask_game(window, start, folder).await? else { return Ok(None) };
+    let exe = if folder { path.join(package::GAME_FILE) } else { path };
+    Ok(Some(exe.display().to_string()))
+}
+
+/// Opens the setup window (Settings > Launcher > "Run setup again").
+#[tauri::command]
+async fn open_setup(app: tauri::AppHandle) -> Result<(), String> {
+    setup::open(&app)
+}
+
+/// The setup window's "Done".
+#[tauri::command]
+async fn setup_done(app: tauri::AppHandle) -> Result<(), String> {
+    setup::close(&app)
+}
+
+/// The setup window closed ("Done" or its X): it opens by itself again only while the game is missing,
+/// and the main window reads the game and runtime again.
+fn setup_closed(app: &tauri::AppHandle) {
+    use tauri::{Emitter, Manager};
+    let state = app.state::<State>();
+    let mut choices = lock(&state.choices);
+    choices.setup_seen = Some(true);
+    if let Err(e) = config::save_choices(&choices) {
+        log_line(&format!("Could not note the setup as seen: {e}"));
+    }
+    drop(choices);
+    let _ = app.emit_to("main", setup::CLOSED, ());
+}
+
 /// Asks for the game's program with the Windows file dialog; `None` when cancelled.
 #[tauri::command]
 async fn pick_game(window: tauri::Window, state: tauri::State<'_, State>) -> Result<Option<String>, String> {
     let start = lock(&state.choices).game();
-    let picked = tauri::async_runtime::spawn_blocking(move || {
-        let mut dialog = rfd::FileDialog::new()
-            .set_title("Choose the game's program")
-            .add_filter("Game program", &["exe"])
-            .set_parent(&window);
-        if let Some(dir) = start.parent().filter(|d| d.is_dir()) {
-            dialog = dialog.set_directory(dir);
-        }
-        dialog.pick_file()
-    })
-    .await
-    .map_err(|e| format!("The file dialog failed: {e}"))?;
-    let Some(path) = picked else { return Ok(None) };
+    let Some(path) = ask_game(window, start, false).await? else { return Ok(None) };
     if !path.is_file() {
         return Err(format!("{} is not a file.", path.display()));
     }
@@ -322,10 +392,10 @@ async fn open_changelog(app: tauri::AppHandle) -> Result<(), String> {
         .map_err(|e| format!("Could not open the window: {e}"))
 }
 
-/// Opens a release page of the public repository in the browser (the changelog window's link).
+/// Opens a release page of the public repository or its ROADMAP.md in the browser (the changelog window's links).
 #[tauri::command]
 fn open_release(url: String) -> Result<(), String> {
-    if !changelog::is_release_page(&url) {
+    if !changelog::is_release_page(&url) && url != changelog::ROADMAP_PAGE {
         return Err("That link is not a Kira release page.".into());
     }
     portwatch::shell_open(&url)
@@ -372,6 +442,13 @@ fn check_runtimes(state: tauri::State<'_, State>, ask: Option<bool>) -> Result<(
     }
     runtimes::check(&state.runtimes, &state.choices, ask.unwrap_or(false));
     Ok(())
+}
+
+/// Every runtime's status as the Runtimes page shows it, for the setup window's Runtime card (SGc):
+/// what is installed, the newest release and an install's progress.
+#[tauri::command]
+fn runtime_states(state: tauri::State<'_, State>) -> Vec<runtimes::Status> {
+    lock(&state.runtimes).clone()
 }
 
 /// A runtime card's "Build" choice ("auto", "nvidia", "amd"); its release check runs again (U1).
@@ -1701,11 +1778,29 @@ fn main() {
     restore_vise(&state); // Kira was closed during a run without mods
     let app = tauri::Builder::default()
         .manage(state)
-        .on_window_event(|window, event| {
-            // The changelog and console windows never outlive the launcher's own window.
+        .setup(|app| {
             use tauri::Manager;
-            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+            if lock(&app.state::<State>().choices).needs_setup() {
+                let app = app.handle().clone();
+                // Not on the main thread: building a window there blocks on Windows.
+                std::thread::spawn(move || {
+                    if let Err(e) = setup::open(&app) {
+                        log_line(&e);
+                    }
+                });
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // The changelog, console and setup windows never outlive the launcher's own window.
+            use tauri::Manager;
+            if !matches!(event, tauri::WindowEvent::Destroyed) {
+                return;
+            }
+            if window.label() == "main" {
                 window.app_handle().exit(0);
+            } else if window.label() == setup::LABEL {
+                setup_closed(window.app_handle());
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -1743,6 +1838,13 @@ fn main() {
             load_save_zip,
             save_to_library,
             runtime_icon,
+            find_games,
+            check_game,
+            set_game,
+            choose_game,
+            open_setup,
+            setup_done,
+            runtime_states,
             pick_game,
             pick_sound,
             own_sound_name,
@@ -1837,10 +1939,10 @@ mod tests {
             .collect()
     }
 
-    /// The command names app.js, changelog.js and console.js pass as text to `invoke`, `act` or `profAct`.
+    /// The command names app.js, changelog.js, console.js and setup.js pass as text to `invoke`, `act` or `profAct`.
     fn page_calls() -> Vec<String> {
         let mut found = Vec::new();
-        for script in ["app.js", "changelog.js", "console.js"] {
+        for script in ["app.js", "changelog.js", "console.js", "setup.js"] {
             let text = read(&Path::new(env!("CARGO_MANIFEST_DIR")).join("ui").join(script));
             for call in ["invoke('", "act('", "profAct('"] {
                 for (at, _) in text.match_indices(call) {

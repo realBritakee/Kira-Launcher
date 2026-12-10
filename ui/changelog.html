@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>What's new in Kira</title>
-  <link rel="stylesheet" href="style.css?v=35">
+  <link rel="stylesheet" href="style.css?v=39">
 </head>
 <body class="cl-body">
   <main class="cl">
@@ -15,9 +15,24 @@
       </div>
       <button class="btn" id="cl-refresh" type="button">Refresh</button>
     </header>
-    <p class="set-note cl-note" id="cl-note" hidden></p>
-    <p class="error" id="cl-error" hidden></p>
-    <div class="cl-list" id="cl-list"></div>
+    <nav class="tabs cl-tabs" role="tablist" aria-label="What's new">
+      <button class="tab is-active" type="button" role="tab" data-cl-tab="notes" aria-selected="true">Release notes</button>
+      <button class="tab" type="button" role="tab" data-cl-tab="roadmap" aria-selected="false">Roadmap</button>
+    </nav>
+    <div id="cl-notes-tab">
+      <p class="set-note cl-note" id="cl-note" hidden></p>
+      <p class="error" id="cl-error" hidden></p>
+      <div class="cl-list" id="cl-list"></div>
+    </div>
+    <div id="cl-roadmap-tab" hidden>
+      <article class="cl-entry cl-roadmap">
+        <div class="cl-entry-head">
+          <div class="cl-entry-name"><h2 class="cl-version">What comes next</h2></div>
+          <button class="btn cl-open" id="cl-roadmap-open" type="button">Open on GitHub</button>
+        </div>
+        <div id="cl-roadmap"></div>
+      </article>
+    </div>
   </main>
   <script src="changelog.js"></script>
 </body>

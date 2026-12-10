@@ -439,7 +439,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .meter-head span:first-child { font-weight: 700; }
 .meter-head span:last-child { color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .meter-box .meter { height: 5px; }
-.lab-actions { display: flex; justify-content: flex-end; gap: 10px; }
+.lab-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; } /* wraps on narrow windows instead of running out of the card */
 
 /* Runtimes page: the CNF section (a console choice, one card per build, the one for this card first),
    then the other runtimes as rows. */
@@ -667,6 +667,9 @@ body.cl-body { display: block; overflow: auto; user-select: text; }
 .cl-lead { margin-top: 4px; font-size: 13px; color: var(--text-2); }
 .cl-note { margin-top: 16px; }
 .cl .error { margin-top: 16px; }
+.cl-tabs { margin-top: 20px; }
+.cl-head .btn[hidden] { display: none; }
+.cl-roadmap { margin-top: 24px; }
 .cl-list { display: flex; flex-direction: column; gap: 16px; margin-top: 24px; }
 .cl-entry { padding: 20px 24px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); }
 .cl-entry.is-current { border-color: rgba(255, 164, 0, 0.45); }
@@ -694,3 +697,63 @@ body.co-body { display: flex; flex-direction: column; background: var(--code-bg)
 .co-btn { height: 28px; padding: 0 12px; font-size: 11px; }
 .co-lines { padding: 8px 14px 12px; }
 .co-error { flex: none; margin: 8px; }
+
+/* setup window (setup.html, SG) */
+body.su-body { display: flex; flex-direction: column; height: 100vh; overflow: hidden; user-select: none; }
+.su-bar { position: relative; flex: none; height: 40px; display: flex; align-items: center; gap: 8px; padding-left: 14px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.su-bar-logo { width: 20px; height: 20px; border-radius: var(--r-xs); }
+.su-bar-title { font-family: var(--f-brand); font-weight: 700; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-2); }
+.su { flex: 1; min-height: 0; overflow: auto; padding: 24px 28px 20px; }
+.su-steps { list-style: none; margin: 20px 0 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.su-card { padding: 16px 18px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); }
+.su-head { display: flex; align-items: flex-start; gap: 14px; }
+.su-mark { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid var(--line-strong); border-radius: 50%; color: var(--text-2); font-size: 13px; font-weight: 700; }
+.su-tick { display: none; width: 16px; height: 16px; stroke-width: 3; }
+.su-card.is-done .su-mark { border-color: var(--accent); background: var(--accent); color: #111214; }
+.su-card.is-done .su-num { display: none; }
+.su-card.is-done .su-tick { display: block; }
+.su-name { min-width: 0; }
+.su-title { font-size: 16px; font-weight: 700; line-height: 28px; }
+.su-state { font-size: 13px; color: var(--text-2); }
+.su-list { margin: 14px 0 0 42px; display: flex; flex-direction: column; gap: 8px; }
+.su-list[hidden] { display: none; }
+.su-choice { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 10px 12px; text-align: left; background: transparent; border: 1px solid var(--line); border-radius: var(--r-sm); color: var(--text); cursor: pointer; }
+.su-choice:hover:not(:disabled) { border-color: var(--text-2); }
+.su-choice[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.su-choice:disabled { cursor: default; opacity: 0.6; }
+.su-path { font-family: var(--f-mono); font-size: 12px; overflow-wrap: anywhere; user-select: text; }
+.su-meta { font-size: 12px; color: var(--text-2); }
+.su-note { color: var(--warn); }
+.su-error { margin: 12px 0 0 42px; overflow-wrap: anywhere; }
+.su-actions { margin: 14px 0 0 42px; display: flex; flex-wrap: wrap; gap: 10px; }
+.su-card[hidden] { display: none; }
+.su-nav { margin-top: 18px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.su-nav-step > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.su-nav-step { min-width: 0; display: flex; align-items: center; gap: 6px; padding: 4px 0; background: transparent; border: 0; border-bottom: 2px solid var(--line); color: var(--text-2); font-size: 13px; cursor: pointer; }
+.su-nav-step:hover { color: var(--text); }
+.su-nav-step.is-current { border-bottom-color: var(--accent); color: var(--text); font-weight: 700; }
+.su-nav-num { display: grid; place-items: center; width: 22px; height: 22px; border: 1px solid var(--line-strong); border-radius: 50%; font-size: 12px; font-weight: 700; }
+.su-nav-num .i { width: 13px; height: 13px; stroke-width: 3; }
+.su-nav-step.is-done .su-nav-num { border-color: var(--accent); background: var(--accent); color: #111214; }
+.su-indent { margin-left: 42px; }
+.su-facts { margin: 14px 0 0 42px; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; font-size: 13px; }
+.su-facts[hidden] { display: none; }
+.su-facts dt { color: var(--text-2); }
+.su-facts dd { margin: 0; overflow-wrap: anywhere; }
+.su-note.su-indent, .su-suggest { margin-top: 10px; }
+.su-suggest { font-size: 13px; }
+.su-suggest[hidden], .su-note[hidden] { display: none; }
+.su-suggest strong { color: var(--accent); }
+.su-now { margin-top: 14px; display: flex; flex-direction: column; gap: 2px; }
+.su-now-name { font-size: 14px; font-weight: 700; }
+.su-now .progress { width: 100%; }
+.su-choice .tag { align-self: flex-start; margin-top: 4px; }
+.su-opts { margin-top: 14px; display: flex; flex-direction: column; gap: 12px; }
+.su-opt { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.su-opt-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.su-opt-name { font-size: 13px; font-weight: 700; }
+.su-opt .switch[hidden] { display: none; }
+.su-foot { flex: none; display: flex; justify-content: flex-end; padding: 14px 28px; border-top: 1px solid var(--line); background: var(--bg); }
+.su-foot { gap: 10px; }
+.su-foot .btn { min-width: 120px; }
+.su-foot #su-next, .su-foot #su-done { margin-left: auto; }

@@ -446,6 +446,8 @@ const clock = (secs) => new Date(secs * 1000).toLocaleTimeString([], { hour: '2-
 
 // G1: GitHub answers 60 requests an hour per PC; a used-up limit keeps the last known release.
 function runtimeText(r) {
+  // An added build's note after a check or install: Kira saved its guessed start command.
+  if (r.added && r.phase === 'checked' && r.note && !r.only_test && !r.limited_until) return `${releaseText(r)} ${r.note}`;
   if (!r.limited_until) return releaseText(r);
   const until = `GitHub's limit for this PC is used up until ${clock(r.limited_until)}`;
   if (r.phase === 'failed') return `${until}. Check again after that.`;
@@ -1093,7 +1095,22 @@ function portRow(p, rank) {
 
 let portFilter = '';
 
+// The Watcher page's search: every word must appear somewhere in the entry (name, author, repository, notes).
+let watchQuery = [];
+const watchHit = (entry) => {
+  if (!watchQuery.length) return true;
+  const text = JSON.stringify(entry).toLowerCase();
+  return watchQuery.every((word) => text.includes(word));
+};
+
+function setWatchSearch(value) {
+  watchQuery = value.toLowerCase().split(/\s+/).filter(Boolean);
+  if (board) { showLab(); showRace(); }
+  if (buildWatch) showBuildWatchList();
+}
+
 function portWanted(p) {
+  if (!watchHit(p)) return false;
   if (portFilter === 'gone') return Boolean(p.gone);
   if (portFilter === 'online') return !p.gone;
   return true;
@@ -1294,7 +1311,7 @@ function showLab() {
     $('lab-waiting').hidden = true;
     return;
   }
-  const rows = labRows(labFilter, $('lab-sort').value);
+  const rows = labRows(labFilter, $('lab-sort').value).filter((r) => watchHit(r.b));
   const top = rows.filter(ranked);
   const waiting = rows.filter((r) => !ranked(r));
   const cards = top.map((r, i) => labCard(r, i + 1));
@@ -1499,7 +1516,7 @@ function bwCard(b, rank) {
   return card;
 }
 
-const bwWanted = (b) => (!bwFilter.maker || b.makers.includes(bwFilter.maker)) && (!bwFilter.system || b.system === bwFilter.system);
+const bwWanted = (b) => watchHit(b) && (!bwFilter.maker || b.makers.includes(bwFilter.maker)) && (!bwFilter.system || b.system === bwFilter.system);
 
 // Ranks stay those of the full list, so a filter never renumbers a build.
 function showBuildWatchList() {
@@ -3293,6 +3310,13 @@ function wire() {
     select.addEventListener('change', () => chooseConsole(select.value));
   }
   $('pick-game').addEventListener('click', pickGame);
+  $('open-setup').addEventListener('click', () => invoke('open_setup').catch((e) => showError(String(e))));
+  // The setup window closed: show HOME with the game and runtime it chose (and its option switches).
+  window.__TAURI__.event.listen('setup-closed', async () => {
+    showInfo(await invoke('info'));
+    loadPlaytime();
+    showPage('play');
+  }).catch((e) => showError(String(e)));
   $('open-settings').addEventListener('click', () => openSettings(chosen));
   $('set-back').addEventListener('click', leaveSettings);
   $('set-save').addEventListener('click', saveSettings);
@@ -3332,6 +3356,7 @@ function wire() {
   for (const chip of document.querySelectorAll('#bw-filters [data-filter]')) {
     chip.addEventListener('click', () => { if (buildWatch) setBwFilter(chip); });
   }
+  $('watch-search').addEventListener('input', () => setWatchSearch($('watch-search').value));
   $('check-update').addEventListener('click', () => act('check_update'));
   $('open-changelog').addEventListener('click', () => invoke('open_changelog').catch((e) => showError(String(e))));
   $('install-update').addEventListener('click', () => {

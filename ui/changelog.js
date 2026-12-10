@@ -12,12 +12,14 @@ function el(tag, cls, text) {
   return node;
 }
 
-/** `code` and **bold** inside one line, as text nodes and elements. */
+/** `code`, **bold** and [links] (shown as their text only) inside one line, as text nodes and elements. */
 function inline(parent, text) {
-  const parts = text.split(/(`[^`]+`|\*\*[^*]+\*\*)/);
+  const parts = text.split(/(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\([^)\s]+\))/);
   for (const part of parts) {
     if (!part) continue;
-    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) parent.append(el('code', 'cl-code', part.slice(1, -1)));
+    const link = /^\[([^\]]+)\]\([^)\s]+\)$/.exec(part);
+    if (link) parent.append(link[1]);
+    else if (part.startsWith('`') && part.endsWith('`') && part.length > 2) parent.append(el('code', 'cl-code', part.slice(1, -1)));
     else if (part.startsWith('**') && part.endsWith('**') && part.length > 4) parent.append(el('strong', '', part.slice(2, -2)));
     else parent.append(part);
   }
@@ -40,6 +42,11 @@ function notesBox(markdown) {
     const line = raw.trimEnd();
     const bullet = /^\s*[-*]\s+(.*)$/.exec(line);
     const heading = /^#{1,6}\s+(.*)$/.exec(line);
+    // An indented line under a bullet continues that bullet (wrapped Markdown, as in ROADMAP.md).
+    if (!bullet && list && list.lastElementChild && /^\s+\S/.test(line)) {
+      inline(list.lastElementChild, ` ${line.trim()}`);
+      continue;
+    }
     if (bullet) {
       endParagraph();
       if (!list) {
@@ -118,6 +125,7 @@ async function load(ask) {
     const note = view.note || (view.limited_until ? limitText(view.limited_until) : '');
     $('cl-note').textContent = note;
     $('cl-note').hidden = !note;
+    $('cl-roadmap').replaceChildren(view.roadmap ? notesBox(view.roadmap) : el('p', 'cl-empty', 'This version has no roadmap.'));
   } catch (e) {
     $('cl-lead').textContent = 'The release notes could not be read.';
     showError(String(e));
@@ -125,6 +133,25 @@ async function load(ask) {
   refresh.disabled = false;
 }
 
+const ROADMAP_PAGE = 'https://github.com/realBritakee/Kira-Launcher/blob/main/ROADMAP.md';
+
+/** Shows the "notes" or "roadmap" tab; Refresh belongs to the release notes only. */
+function showTab(name) {
+  for (const tab of document.querySelectorAll('[data-cl-tab]')) {
+    const on = tab.dataset.clTab === name;
+    tab.classList.toggle('is-active', on);
+    tab.setAttribute('aria-selected', String(on));
+  }
+  $('cl-notes-tab').hidden = name !== 'notes';
+  $('cl-roadmap-tab').hidden = name !== 'roadmap';
+  $('cl-refresh').hidden = name !== 'notes';
+}
+
+for (const tab of document.querySelectorAll('[data-cl-tab]')) {
+  tab.addEventListener('click', () => showTab(tab.dataset.clTab));
+}
+$('cl-roadmap-open').title = ROADMAP_PAGE;
+$('cl-roadmap-open').addEventListener('click', () => invoke('open_release', { url: ROADMAP_PAGE }).catch((err) => showError(String(err))));
 $('cl-refresh').addEventListener('click', () => load(true));
 document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape') window.__TAURI__.window.getCurrentWindow().close();

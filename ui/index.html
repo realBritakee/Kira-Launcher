@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Kira Launcher</title>
-  <link rel="stylesheet" href="style.css?v=35">
+  <link rel="stylesheet" href="style.css?v=39">
 </head>
 <body>
   <aside class="side" id="side">
@@ -216,6 +216,10 @@
           <button class="source-tab is-active" type="button" role="tab" data-source="pw" aria-selected="true">PortWatch</button>
           <button class="source-tab" type="button" role="tab" data-source="bw" aria-selected="false">BuildWatch</button>
         </nav>
+        <div class="field watch-search">
+          <label class="field-label" for="watch-search">Search</label>
+          <input class="set-input" id="watch-search" type="search" spellcheck="false" autocomplete="off" placeholder="Build, author or repository">
+        </div>
 
         <div class="watch-source" id="watch-pw" role="tabpanel">
         <p class="page-lead" id="pw-lead">Loading PortWatch VI's board...</p>
@@ -590,6 +594,13 @@
 
         <section class="rows">
           <h2 class="rows-title rows-title-solo">Launcher</h2>
+          <div class="row">
+            <div class="row-text">
+              <span class="row-name">Setup</span>
+              <span class="row-desc">The first-start steps again: game, PC, runtime and options.</span>
+            </div>
+            <button class="btn" id="open-setup" type="button">Run setup again</button>
+          </div>
           <div class="row">
             <div class="row-text">
               <span class="row-name">Animations</span>

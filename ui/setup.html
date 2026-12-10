@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Set up Kira</title>
+  <link rel="stylesheet" href="style.css?v=39">
+</head>
+<body class="cl-body su-body">
+  <div class="su-bar" data-tauri-drag-region>
+    <img class="su-bar-logo" src="img/logo.png" alt="" width="20" height="20" data-tauri-drag-region>
+    <span class="su-bar-title" data-tauri-drag-region>Kira</span>
+    <div class="win su-win" aria-label="Window">
+      <button class="win-btn" id="win-min" type="button" aria-label="Minimise" title="Minimise">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>
+      </button>
+      <button class="win-btn win-close" id="win-close" type="button" aria-label="Close" title="Close">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </div>
+  </div>
+  <main class="su">
+    <header>
+      <h1 class="cl-title">Set up Kira</h1>
+      <p class="cl-lead">Four short steps. Leave any of them as it is: everything can be changed later in Settings.</p>
+      <nav class="su-nav" id="su-nav" aria-label="Setup steps"></nav>
+    </header>
+    <ol class="su-steps">
+      <li class="su-card" id="su-game">
+        <div class="su-head">
+          <span class="su-mark" aria-hidden="true"><span class="su-num">1</span><svg class="i su-tick" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>
+          <div class="su-name">
+            <h2 class="su-title">Game</h2>
+            <p class="su-state" id="su-game-state">Searching your drives for the game...</p>
+          </div>
+        </div>
+        <div class="su-list" id="su-games" role="radiogroup" aria-label="Games found"></div>
+        <p class="error su-error" id="su-game-error" hidden></p>
+        <div class="su-actions">
+          <button class="btn" id="su-folder" type="button">Choose folder</button>
+          <button class="btn" id="su-exe" type="button">Choose the exe</button>
+        </div>
+      </li>
+      <li class="su-card" id="su-pc">
+        <div class="su-head">
+          <span class="su-mark" aria-hidden="true"><span class="su-num">2</span><svg class="i su-tick" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>
+          <div class="su-name">
+            <h2 class="su-title">Your PC</h2>
+            <p class="su-state" id="su-pc-state">Reading your graphics card...</p>
+          </div>
+        </div>
+        <dl class="su-facts" id="su-pc-facts" hidden></dl>
+        <p class="su-meta su-note su-indent" id="su-pc-warn" hidden></p>
+        <p class="su-suggest su-indent" id="su-pc-suggest" hidden></p>
+        <p class="error su-error" id="su-pc-error" hidden></p>
+      </li>
+      <li class="su-card" id="su-runtime">
+        <div class="su-head">
+          <span class="su-mark" aria-hidden="true"><span class="su-num">3</span><svg class="i su-tick" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>
+          <div class="su-name">
+            <h2 class="su-title">Runtime</h2>
+            <p class="su-state">The program that runs the game. Install the suggested one, or choose another.</p>
+          </div>
+        </div>
+        <div class="su-now su-indent" id="su-rt-now">
+          <span class="su-now-name" id="su-rt-name"></span>
+          <span class="su-meta" id="su-rt-text">Looking for the newest versions...</span>
+          <div class="progress" id="su-rt-progress" hidden><span class="progress-fill" id="su-rt-fill"></span></div>
+        </div>
+        <div class="su-list" id="su-runtimes" role="radiogroup" aria-label="Runtimes" hidden></div>
+        <p class="error su-error" id="su-rt-error" hidden></p>
+        <div class="su-actions">
+          <button class="btn btn-accent" id="su-install" type="button" disabled>Install</button>
+          <button class="btn" id="su-rt-other" type="button" aria-expanded="false" aria-controls="su-runtimes">Choose another</button>
+        </div>
+      </li>
+      <li class="su-card" id="su-options">
+        <div class="su-head">
+          <span class="su-mark" aria-hidden="true"><span class="su-num">4</span><svg class="i su-tick" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>
+          <div class="su-name">
+            <h2 class="su-title">Options</h2>
+            <p class="su-state">The same switches as in Settings. Each one is saved at once.</p>
+          </div>
+        </div>
+        <div class="su-opts su-indent">
+          <div class="su-opt">
+            <div class="su-opt-text">
+              <span class="su-opt-name">Hide Kira while the game runs</span>
+              <span class="su-meta">Kira goes to the tray icon and comes back when the game ends.</span>
+            </div>
+            <button class="switch" id="su-hide" type="button" role="switch" aria-checked="false" aria-label="Hide Kira while the game runs" disabled><span class="switch-knob"></span></button>
+          </div>
+          <div class="su-opt">
+            <div class="su-opt-text">
+              <span class="su-opt-name">Show a small console while playing</span>
+              <span class="su-meta">A small window shows Kira's lines and the game log while the game runs.</span>
+            </div>
+            <button class="switch" id="su-console" type="button" role="switch" aria-checked="false" aria-label="Show a small console while playing" disabled><span class="switch-knob"></span></button>
+          </div>
+          <div class="su-opt">
+            <div class="su-opt-text">
+              <span class="su-opt-name">Count playtime</span>
+              <span class="su-meta">Kira notes how long you play with each runtime and save profile.</span>
+            </div>
+            <button class="switch" id="su-playtime" type="button" role="switch" aria-checked="true" aria-label="Count playtime" disabled><span class="switch-knob"></span></button>
+          </div>
+          <div class="su-opt">
+            <div class="su-opt-text">
+              <span class="su-opt-name">Mods</span>
+              <span class="su-meta" id="su-mods-text">Mods run through VISE, which the Mods page adds once the runtime is installed.</span>
+            </div>
+            <button class="switch" id="su-mods" type="button" role="switch" aria-checked="false" aria-label="Mods on" hidden><span class="switch-knob"></span></button>
+          </div>
+        </div>
+        <p class="error su-error" id="su-opt-error" hidden></p>
+      </li>
+    </ol>
+  </main>
+  <footer class="su-foot">
+    <button class="btn" id="su-back" type="button" hidden>Back</button>
+    <button class="btn btn-accent" id="su-next" type="button">Next</button>
+    <button class="btn btn-accent" id="su-done" type="button" hidden>Done</button>
+  </footer>
+  <script src="setup.js"></script>
+</body>
+</html>

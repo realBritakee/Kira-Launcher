@@ -391,6 +391,7 @@ pub fn check_one(shared: &Shared, id: &str, fresh: bool) {
     let (shared, id) = (shared.clone(), id.to_owned());
     std::thread::spawn(move || {
         let installed = installed_tag(&id);
+        let adopted = adopt_guess(&shared, &id); // a build installed before Kira saved guesses
         let fetched = ask(&a.repo, fresh);
         let limited = fetched.limited_until;
         let checked = fetched.json.map(|json| check_from(&json, &a, crate::gpu::maker()));
@@ -404,6 +405,7 @@ pub fn check_one(shared: &Shared, id: &str, fresh: bool) {
                     s.update = installed.as_deref().is_some_and(|t| t != r.tag);
                     s.release = Some(r);
                     s.phase = Phase::Checked;
+                    s.note = adopted;
                 }
                 Ok(Checked { release: Err(e), only_test: true }) => {
                     s.only_test = true;
@@ -470,13 +472,14 @@ pub fn install(shared: &Shared, id: &str) -> Result<(), String> {
     let (shared, id) = (shared.clone(), id.to_owned());
     std::thread::spawn(move || {
         let result = install_now(&shared, &id, &release);
+        let adopted = if result.is_ok() { adopt_guess(&shared, &id) } else { None };
         let entry = find(&id);
         set(&shared, &id, |s| match result {
             Ok(()) => {
                 s.phase = Phase::Checked;
                 s.installed = Some(release.tag.clone());
                 s.update = false;
-                s.note = None;
+                s.note = adopted;
                 if let Some(a) = entry {
                     s.start = a.start.clone();
                     s.guess = guess(&id, &a.program);
@@ -808,6 +811,24 @@ pub fn command(folder: &Path, line: &str, game: &Path, console: &str) -> Result<
     Ok((crate::package::powershell(), ps))
 }
 
+/// The guess an installed added build takes as its start command: only while none is saved.
+fn to_adopt(saved: Option<&str>, installed: bool, guess: Option<String>) -> Option<String> {
+    if saved.is_some() || !installed {
+        return None;
+    }
+    guess.filter(|g| !g.trim().is_empty())
+}
+
+/// Saves Kira's guess as added build `id`'s start command when none is saved yet and its program is
+/// there, so PLAY works right after the install; the player can change it on the Runtimes page.
+/// Returns the card's note when it did.
+fn adopt_guess(shared: &Shared, id: &str) -> Option<String> {
+    let entry = find(id)?;
+    let line = to_adopt(entry.start.as_deref(), installed_tag(id).is_some(), guess(id, &entry.program))?;
+    save_start(shared, id, &line).ok()?;
+    Some(format!("Start command set to Kira's guess {line}: change it on the Runtimes page if the build does not start."))
+}
+
 /// Saves added build `id`'s start command after checking that its program is there.
 pub fn save_start(shared: &Shared, id: &str, line: &str) -> Result<(), String> {
     let entry = find(id).ok_or_else(|| format!("There is no added build \"{id}\"."))?;
@@ -822,6 +843,16 @@ pub fn save_start(shared: &Shared, id: &str, line: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_guess_is_adopted_only_while_no_start_command_is_saved() {
+        let g = || Some(r#""vodka.exe" "{game}""#.to_owned());
+        assert_eq!(to_adopt(None, true, g()), g(), "installed, nothing saved: the guess is taken");
+        assert_eq!(to_adopt(Some("\"own.exe\""), true, g()), None, "the player's own command stays");
+        assert_eq!(to_adopt(None, false, g()), None, "not installed yet");
+        assert_eq!(to_adopt(None, true, Some("  ".into())), None);
+        assert_eq!(to_adopt(None, true, None), None);
+    }
 
     fn asset(name: &str) -> Asset {
         Asset { name: name.into(), size: 1, browser_download_url: format!("https://x/{name}"), digest: Some("sha256:ab".into()) }

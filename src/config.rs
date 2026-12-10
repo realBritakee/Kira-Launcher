@@ -107,6 +107,9 @@ pub struct Choices {
     /// The "Show a small console while playing" switch (Z1b); missing means off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub console_window: Option<bool>,
+    /// The first-start setup window was closed once (SG); missing means it opens at the next start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setup_seen: Option<bool>,
 }
 
 /// The recommended CNF: AMD optimized on an AMD card, the original otherwise.
@@ -139,6 +142,12 @@ impl Choices {
     /// Whether a small console window shows the log while the game runs (Z1b).
     pub fn console_window(&self) -> bool {
         self.console_window == Some(true)
+    }
+
+    /// Whether the setup window opens at Kira's start (SG): the first start, and every start while the
+    /// saved game file does not exist.
+    pub fn needs_setup(&self) -> bool {
+        self.setup_seen != Some(true) || !self.game().is_file()
     }
 
     /// The chosen console; an unknown one counts as Series X.
@@ -259,6 +268,7 @@ mod tests {
             playtime: Some(false),
             hide_while_playing: Some(true),
             console_window: Some(true),
+            setup_seen: Some(true),
         };
         write_choices(&file, &choices).unwrap();
         assert!(read_choices(&file).unwrap().hide_while_playing() && !Choices::default().hide_while_playing(), "hiding is off unless switched on");
@@ -290,6 +300,24 @@ mod tests {
         assert_eq!(default_runtime(Some(crate::gpu::Maker::Amd)), "cnf-amd");
         assert_eq!(default_runtime(Some(crate::gpu::Maker::Nvidia)), "larp");
         assert_eq!(default_runtime(None), "larp");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_setup_opens_on_the_first_start_and_while_the_game_is_missing() {
+        let dir = std::env::temp_dir().join(format!("kira-launcher-setup-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("game_scarlett_master.exe");
+        std::fs::write(&exe, b"").unwrap();
+        let game = Some(exe.display().to_string());
+        assert!(Choices::default().needs_setup(), "first start");
+        assert!(Choices { game: game.clone(), ..Default::default() }.needs_setup(), "a game but never closed");
+        assert!(!Choices { game: game.clone(), setup_seen: Some(true), ..Default::default() }.needs_setup());
+        let gone = Some(dir.join("gone.exe").display().to_string());
+        assert!(Choices { game: gone, setup_seen: Some(true), ..Default::default() }.needs_setup(), "the game file is gone");
+        let old: Choices = serde_json::from_str(r#"{"game":"D:\\game.exe"}"#).expect("a file from before SG still loads");
+        assert_eq!(old.setup_seen, None);
+        assert!(!serde_json::to_string(&Choices::default()).unwrap().contains("setup_seen"), "nothing written until closed");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

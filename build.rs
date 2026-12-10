@@ -25,6 +25,8 @@ const PAGE: &[&str] = &[
     "changelog.js",
     "console.html",
     "console.js",
+    "setup.html",
+    "setup.js",
     "style.css",
     "img/logo.png",
     "img/walls.js",
