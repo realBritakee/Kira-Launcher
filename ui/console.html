@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kira console</title>
+  <link rel="stylesheet" href="style.css?v=35">
+</head>
+<body class="co-body">
+  <header class="co-head">
+    <div class="co-name">
+      <span class="co-dot" id="co-dot" aria-hidden="true"></span>
+      <span class="co-run" id="co-run">Waiting for the game...</span>
+    </div>
+    <label class="follow"><input type="checkbox" id="co-follow" checked> Follow</label>
+    <button class="btn co-btn" id="co-copy" type="button">Copy</button>
+    <button class="btn co-btn" id="co-show" type="button">Show Kira</button>
+  </header>
+  <pre class="console co-lines" id="co-lines" aria-live="off"></pre>
+  <p class="error co-error" id="co-error" hidden></p>
+  <script src="console.js"></script>
+</body>
+</html>

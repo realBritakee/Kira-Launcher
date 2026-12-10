@@ -101,6 +101,12 @@ pub struct Choices {
     /// The "Count playtime" switch (T1); missing means on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub playtime: Option<bool>,
+    /// The "Hide Kira while the game runs" switch (Z1); missing means off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hide_while_playing: Option<bool>,
+    /// The "Show a small console while playing" switch (Z1b); missing means off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub console_window: Option<bool>,
 }
 
 /// The recommended CNF: AMD optimized on an AMD card, the original otherwise.
@@ -123,6 +129,16 @@ impl Choices {
     /// Whether Kira records and shows playtime (T1).
     pub fn count_playtime(&self) -> bool {
         self.playtime != Some(false)
+    }
+
+    /// Whether Kira goes to the tray while the game runs (Z1).
+    pub fn hide_while_playing(&self) -> bool {
+        self.hide_while_playing == Some(true)
+    }
+
+    /// Whether a small console window shows the log while the game runs (Z1b).
+    pub fn console_window(&self) -> bool {
+        self.console_window == Some(true)
     }
 
     /// The chosen console; an unknown one counts as Series X.
@@ -241,8 +257,14 @@ mod tests {
             builds: BTreeMap::from([("larp".into(), "nvidia".into())]),
             test_releases: BTreeMap::from([("larp".into(), true), ("darner".into(), false)]),
             playtime: Some(false),
+            hide_while_playing: Some(true),
+            console_window: Some(true),
         };
         write_choices(&file, &choices).unwrap();
+        assert!(read_choices(&file).unwrap().hide_while_playing() && !Choices::default().hide_while_playing(), "hiding is off unless switched on");
+        assert!(read_choices(&file).unwrap().console_window() && !Choices::default().console_window(), "the console is off unless switched on");
+        let old: Choices = serde_json::from_str(r#"{"game":"D:\\game.exe","playtime":false}"#).expect("a file from before Z1 still loads");
+        assert!(!old.hide_while_playing() && !old.console_window());
         assert_eq!(read_choices(&file), Some(choices));
         assert_eq!(read_choices(&file).unwrap().runtime(), "cnf-amd");
         assert_eq!(read_choices(&file).unwrap().console(), "series-s");

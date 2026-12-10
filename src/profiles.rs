@@ -218,7 +218,11 @@ fn civil(days: i64) -> (i64, u32, u32) {
 
 /// `YYYYMMDD-HHMMSS` in UTC, for backup names (and the launcher's own log, `main.rs`).
 pub fn stamp() -> String {
-    let now = secs(Some(SystemTime::now())).unwrap_or(0);
+    stamp_of(secs(Some(SystemTime::now())).unwrap_or(0))
+}
+
+/// [`stamp`] for `now` seconds since 1970.
+pub fn stamp_of(now: u64) -> String {
     let (y, m, d) = civil((now / 86_400) as i64);
     let t = now % 86_400;
     format!("{y:04}{m:02}{d:02}-{:02}{:02}{:02}", t / 3600, t % 3600 / 60, t % 60)

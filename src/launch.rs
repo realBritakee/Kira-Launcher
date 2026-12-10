@@ -36,7 +36,12 @@ impl Lines {
     /// Lines from index `since` on, and the index after the last one.
     pub fn since(&self, since: usize) -> (Vec<String>, usize) {
         let from = since.saturating_sub(self.first).min(self.list.len());
-        (self.list[from..].to_vec(), self.first + self.list.len())
+        (self.list[from..].to_vec(), self.next())
+    }
+
+    /// The index the next line will get.
+    pub fn next(&self) -> usize {
+        self.first + self.list.len()
     }
 }
 
@@ -46,6 +51,8 @@ pub struct Run {
     pub log: Arc<Mutex<Option<PathBuf>>>,
     /// The player pressed Stop: the exit code taskkill leaves is no error.
     pub stopped: bool,
+    /// The crash page has been told how this run ended (once per run).
+    pub noted: bool,
 }
 
 /// Which file in `dir` is this run's log.
@@ -104,7 +111,7 @@ pub fn start(
     if let Some(watch) = watch {
         follow_log(pid, watch, lines.clone(), log.clone());
     }
-    Ok(Run { child, pid, log, stopped: false })
+    Ok(Run { child, pid, log, stopped: false, noted: false })
 }
 
 impl Run {
@@ -273,6 +280,7 @@ mod tests {
         let (got, next) = lines.since(KEEP + 8);
         assert_eq!(got, vec![(KEEP + 8).to_string(), (KEEP + 9).to_string()]);
         assert_eq!(next, KEEP + 10);
+        assert_eq!(lines.next(), next, "a run's first line is the index before its start");
         let (from_start, _) = lines.since(0);
         assert_eq!(from_start.first().map(String::as_str), Some("10"));
     }

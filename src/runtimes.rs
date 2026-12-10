@@ -39,11 +39,21 @@ pub struct Source {
     /// The runtime publishes one build per card maker: the NVIDIA build's asset (also for Intel and
     /// other cards). The card then has the "Build" choice ([`Build`], U1).
     pub nvidia_asset: Option<&'static str>,
+    /// A second release list with the same releases, asked when the first has none of the chosen
+    /// build or does not answer ([`with_mirror`], G2).
+    pub mirror: Option<Mirror>,
     /// The `.zip` asset is a whole package, unpacked and swapped in at once (`package.rs`);
     /// `exe` is then its path inside the package.
     pub package: bool,
     /// The project's own pages (label, address), shown on the CNF page; `open_link` opens these.
     pub links: &'static [(&'static str, &'static str)],
+}
+
+/// A runtime's mirror ([`Source::mirror`]): its release list, release page and the name the card shows.
+pub struct Mirror {
+    pub api: &'static str,
+    pub page: &'static str,
+    pub name: &'static str,
 }
 
 /// One of [`Source::links`], for the page.
@@ -68,6 +78,7 @@ pub const SOURCES: [Source; 5] = [
         page: "git.gtahub.st/TrustNo1/Darner/releases",
         layer_files: false,
         nvidia_asset: None,
+        mirror: None,
         package: false,
         links: &[],
     },
@@ -80,13 +91,14 @@ pub const SOURCES: [Source; 5] = [
         page: "github.com/ReTerryDavis/ReVIctory/releases",
         layer_files: false,
         nvidia_asset: None,
+        mirror: None,
         package: false,
         links: &[],
     },
     // LarpCity, a fork of CNF: larpcity/larp (gamingwithhomie/larp until 2026-12-07; GitHub still
     // forwards the old name). Kira called it "Original CNF" until its own posts said it is a fork
-    // (2026-12-07); id and folder stay "larp". From its GitHub releases only (its
-    // git.gtahub.st/gamingwithhomie69/larp and Radicle mirrors carry the source, no releases).
+    // (2026-12-07); id and folder stay "larp". From its GitHub releases, else its
+    // git.gtahub.st/gamingwithhomie69/larp mirror (`mirror` below; the Radicle mirror has the source only).
     Source {
         id: "larp",
         name: "LarpCity",
@@ -104,6 +116,13 @@ pub const SOURCES: [Source; 5] = [
         // Its NVIDIA build is the stable release's `larp-v<version>-windows-UPDATE.zip` (named
         // `...-windows-nvidia-UPDATE.zip` until v1.1.12; v1.2.0 dropped "nvidia").
         nvidia_asset: Some("*-windows-UPDATE.zip"),
+        // On 2026-12-10 its GitHub release list was empty; the GTAHub mirror has the releases (all test
+        // releases, same zip names, a SHA256SUMS.txt each). Asked only when GitHub has none (G2).
+        mirror: Some(Mirror {
+            api: "https://git.gtahub.st/api/v1/repos/gamingwithhomie69/larp/releases?limit=10",
+            page: "git.gtahub.st/gamingwithhomie69/larp/releases",
+            name: "GTAHub mirror",
+        }),
         package: false,
         links: &[
             ("GitHub", "https://github.com/larpcity/larp"),
@@ -124,6 +143,7 @@ pub const SOURCES: [Source; 5] = [
         page: "github.com/iceboerg00/larp-amd/releases",
         layer_files: false,
         nvidia_asset: None,
+        mirror: None,
         package: true,
         links: &[("GitHub", "https://github.com/iceboerg00/larp-amd")],
     },
@@ -140,6 +160,7 @@ pub const SOURCES: [Source; 5] = [
         page: "",
         layer_files: false,
         nvidia_asset: None,
+        mirror: None,
         package: true,
         links: &[],
     },
@@ -270,6 +291,11 @@ pub struct Release {
     pub digest: Option<String>,
     /// The release file's name.
     pub name: String,
+    /// The same release's `SHA256SUMS.txt`, read when the list gives no digest ([`fill_digest`]).
+    #[serde(skip)]
+    pub sums: Option<String>,
+    /// The mirror's name when the release came from [`Source::mirror`] (shown on the card).
+    pub mirror: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -294,6 +320,75 @@ struct AssetAnswer {
     digest: Option<String>,
 }
 
+/// The checksum file some releases carry beside their files (LarpCity's mirror: lines `HEX  name`).
+const SUMS_FILE: &str = "SHA256SUMS.txt";
+
+/// The SHA-256 a `SHA256SUMS.txt` text gives for file `name`, as `sha256:<lower-case hex>`.
+fn sum_for(text: &str, name: &str) -> Option<String> {
+    text.lines().find_map(|line| {
+        let mut parts = line.split_whitespace();
+        let hex = parts.next()?;
+        let file = parts.next()?.trim_start_matches('*'); // `*` marks binary mode in sha256sum's output
+        let fits = file == name && hex.len() == 64 && hex.chars().all(|c| c.is_ascii_hexdigit());
+        fits.then(|| format!("sha256:{}", hex.to_ascii_lowercase()))
+    })
+}
+
+/// A release without a digest takes it from its `SHA256SUMS.txt`; a sums file that does not list the
+/// release's file stops it. Without either it stays as before (Darner's releases give neither).
+fn fill_digest(release: &mut Release) -> Result<(), String> {
+    if release.digest.is_some() {
+        return Ok(());
+    }
+    let Some(url) = release.sums.clone() else { return Ok(()) };
+    let out = curl().args(["--max-time", "30"]).arg(&url).output().map_err(|e| format!("Could not run curl: {e}"))?;
+    if !out.status.success() {
+        let said = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+        return Err(format!("The release's {SUMS_FILE} could not be read ({said})."));
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let sum = sum_for(&text, &release.name);
+    release.digest = Some(sum.ok_or_else(|| format!("The release's {SUMS_FILE} does not list {}, so Kira does not install it.", release.name))?);
+    Ok(())
+}
+
+/// Whether the mirror is asked: the first list did not answer, or has no release of this build at all
+/// (neither stable nor test).
+fn ask_mirror(first: &Result<String, String>, asset: &str) -> bool {
+    match first {
+        Ok(json) => parse_newest(json, asset, true).is_err(),
+        Err(_) => true,
+    }
+}
+
+/// The release list to pick from: the runtime's own, or its mirror's when [`ask_mirror`] says so and the
+/// mirror answered (then also the mirror's name).
+fn with_mirror(src: &Source, asset: &str, ask: bool) -> (crate::github::Fetched, Option<&'static str>) {
+    let fetched = crate::github::releases(src.api, src.page, ask);
+    let Some(mirror) = &src.mirror else { return (fetched, None) };
+    if !ask_mirror(&fetched.json, asset) {
+        return (fetched, None);
+    }
+    let from = crate::github::releases(mirror.api, mirror.page, ask);
+    if from.json.is_err() {
+        return (fetched, None);
+    }
+    (from, Some(mirror.name))
+}
+
+/// A release from a mirror is named so and is installed only with a checksum (its own or from its
+/// `SHA256SUMS.txt`); every release without a digest takes one from its sums file when it has one.
+fn checked(mut release: Release, mirror: Option<&str>) -> Result<Release, String> {
+    if let Some(name) = mirror {
+        if release.digest.is_none() && release.sums.is_none() {
+            return Err(format!("Release {} on the {name} has no {SUMS_FILE}, so Kira does not install it.", release.tag));
+        }
+        release.mirror = Some(name.to_owned());
+    }
+    fill_digest(&mut release)?;
+    Ok(release)
+}
+
 /// An asset's name fits `asset` (see [`Source::asset`]); one `*` stands for the varying part.
 fn asset_fits(name: &str, asset: &str) -> bool {
     match asset.split_once('*') {
@@ -309,6 +404,7 @@ pub fn parse_newest(json: &str, asset: &str, prereleases: bool) -> Result<Releas
     let list: Vec<Answer> = serde_json::from_str(json).map_err(|e| format!("The release page's answer was not understood: {e}"))?;
     let usable = list.into_iter().filter(|r| !r.draft && (prereleases || !r.prerelease));
     let found = usable.filter_map(|r| {
+        let sums = r.assets.iter().find(|a| a.name.eq_ignore_ascii_case(SUMS_FILE)).map(|a| a.browser_download_url.clone());
         let asset = r.assets.into_iter().find(|a| asset_fits(&a.name, asset))?;
         Some(Release {
             tag: r.tag_name,
@@ -317,6 +413,8 @@ pub fn parse_newest(json: &str, asset: &str, prereleases: bool) -> Result<Releas
             size: asset.size,
             digest: asset.digest.filter(|d| !d.is_empty()),
             name: asset.name,
+            sums,
+            mirror: None,
         })
     });
     let mut found: Vec<Release> = found.collect();
@@ -498,9 +596,13 @@ fn check_one(shared: &Shared, i: usize, choices: &Arc<Mutex<Choices>>, ask: bool
     let (shared, choices) = (shared.clone(), choices.clone());
     std::thread::spawn(move || {
         let installed = installed_tag(src);
-        let fetched = crate::github::releases(src.api, src.page, ask);
+        let (fetched, mirror) = with_mirror(src, asset, ask);
         let limited = fetched.limited_until;
-        let answer = fetched.json.map(|json| decide(&json, asset, stored, installed.as_deref()));
+        let answer = fetched.json.map(|json| {
+            let mut found = decide(&json, asset, stored, installed.as_deref());
+            found.release = found.release.and_then(|r| checked(r, mirror));
+            found
+        });
         let kept = match &answer {
             Ok(found) if found.learned => remember_test_releases(&choices, src.id).err(),
             _ => None,
@@ -1419,7 +1521,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("kira-launcher-runtime-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("darner.exe");
-        let release = |size| Release { tag: "v1".into(), published: String::new(), url: String::new(), size, digest: None, name: String::new() };
+        let release = |size| Release { tag: "v1".into(), published: String::new(), url: String::new(), size, digest: None, name: String::new(), sums: None, mirror: None };
         std::fs::write(&file, b"MZ\x90\x00").unwrap();
         assert!(check_download(&file, &release(4)).is_ok() && is_program(&file).is_ok());
         assert!(check_download(&file, &release(5)).unwrap_err().contains("bytes"));
@@ -1446,5 +1548,61 @@ mod tests {
         assert!(!root.join("release.unzipped").exists(), "the unpack folder is cleaned up");
         assert!(unzip_program(&zip, "victory.exe", &root.join("v.exe")).unwrap_err().contains("no victory.exe"));
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    // LarpCity's GTAHub mirror on 2026-12-10 (shortened; Forgejo gives no digest, each release has a SHA256SUMS.txt).
+    const LARP_MIRROR: &str = r#"[
+        {"tag_name":"v1.3.1-arc-rc.3","draft":false,"prerelease":true,"published_at":"2026-12-09T19:49:19Z",
+         "assets":[{"name":"larp-v1.3.1-arc-rc.3-windows-arc-UPDATE.zip","size":19820303,"browser_download_url":"https://m/arc.zip"},
+           {"name":"SHA256SUMS.txt","size":315,"browser_download_url":"https://m/arc-sums"}]},
+        {"tag_name":"v1.3.1-amd-rc.3","draft":false,"prerelease":true,"published_at":"2026-12-09T19:49:17Z",
+         "assets":[{"name":"larp-v1.3.1-amd-rc.3-windows-amd-FULL.zip","size":133589770,"browser_download_url":"https://m/amd-full.zip"},
+           {"name":"larp-v1.3.1-amd-rc.3-windows-amd-UPDATE.zip","size":18389440,"browser_download_url":"https://m/amd.zip"},
+           {"name":"SHA256SUMS.txt","size":315,"browser_download_url":"https://m/amd-sums"}]},
+        {"tag_name":"v1.3.1-rc.3","draft":false,"prerelease":true,"published_at":"2026-12-09T19:49:01Z",
+         "assets":[{"name":"larp-v1.3.1-rc.3-windows-UPDATE.zip","size":17889272,"browser_download_url":"https://m/nv.zip"},
+           {"name":"SHA256SUMS.txt","size":299,"browser_download_url":"https://m/nv-sums"}]}]"#;
+
+    #[test]
+    fn the_mirror_is_asked_only_when_github_has_no_release_of_the_build() {
+        let larp = &SOURCES[index("larp").unwrap()];
+        assert!(larp.mirror.is_some(), "LarpCity names its GTAHub mirror");
+        assert!(ask_mirror(&Ok("[]".into()), larp.asset), "GitHub's list is empty (2026-12-10)");
+        assert!(ask_mirror(&Err("no answer".into()), larp.asset), "GitHub did not answer");
+        assert!(!ask_mirror(&Ok(LARP_MIRROR.into()), larp.asset), "a test release of the build is enough to stay");
+        let amd = parse_newest(LARP_MIRROR, larp.asset, true).unwrap();
+        assert_eq!((amd.tag.as_str(), amd.size), ("v1.3.1-amd-rc.3", 18389440), "the AMD UPDATE zip, not FULL or Arc");
+        assert_eq!(amd.sums.as_deref(), Some("https://m/amd-sums"), "the sums file of the same release");
+        let nvidia = parse_newest(LARP_MIRROR, larp.nvidia_asset.unwrap(), true).unwrap();
+        assert_eq!(nvidia.tag, "v1.3.1-rc.3", "-windows-arc-UPDATE.zip is not the NVIDIA build");
+        assert!(parse_newest(LARP_MIRROR, larp.asset, false).is_err(), "the mirror's builds are test releases only");
+        assert!(SOURCES.iter().filter(|s| s.mirror.is_some()).count() == 1, "only LarpCity has a mirror");
+    }
+
+    #[test]
+    fn a_sums_file_gives_the_checksum_of_exactly_that_file() {
+        // As the mirror sends it: upper-case hex, two spaces, CRLF.
+        let text = "EB418AAACE1BD9C9B9ED25CD9A9465422B657FFC5D06D4134A32D69D6D3804A8  larp-v1.3.1-amd-rc.3-windows-amd-FULL.zip\r\n\
+                    719B798AB20010E1EBFDEBB7470962D215EE1D2BF15016A155F549CA9CC6519E  larp-v1.3.1-amd-rc.3-windows-amd-UPDATE.zip\r\n";
+        assert_eq!(
+            sum_for(text, "larp-v1.3.1-amd-rc.3-windows-amd-UPDATE.zip").as_deref(),
+            Some("sha256:719b798ab20010e1ebfdebb7470962d215ee1d2bf15016a155f549ca9cc6519e")
+        );
+        assert_eq!(sum_for(text, "larp-v1.3.1-amd-rc.3-windows-amd-FULL.zip").unwrap()[7..11], *"eb41");
+        assert_eq!(sum_for("abc  x.zip\n", "x.zip"), None, "a short or broken line is no checksum");
+        assert_eq!(sum_for(&format!("{}  *x.zip\n", "a".repeat(64)), "x.zip").unwrap(), format!("sha256:{}", "a".repeat(64)));
+        assert_eq!(sum_for(text, "larp-v1.3.1-amd-rc.3-windows-amd.zip"), None);
+    }
+
+    #[test]
+    fn a_mirror_release_needs_a_checksum_and_is_named() {
+        let mut r = parse_newest(LARP_MIRROR, "*-windows-amd-UPDATE.zip", true).unwrap();
+        r.sums = None;
+        assert!(checked(r.clone(), Some("GTAHub mirror")).unwrap_err().contains("no SHA256SUMS.txt"));
+        r.digest = Some("sha256:ab".into()); // a digest of its own is enough, no sums file is read
+        let r = checked(r, Some("GTAHub mirror")).unwrap();
+        assert_eq!(r.mirror.as_deref(), Some("GTAHub mirror"));
+        let plain = parse_newest(DARNER, "darner.exe", false).unwrap();
+        assert_eq!(checked(plain.clone(), None).unwrap(), plain, "Darner's releases stay as before");
     }
 }

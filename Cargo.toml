@@ -4,7 +4,7 @@
 
 [package]
 name = "kira-launcher"
-version = "1.1.0"
+version = "1.2.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 publish = false
@@ -17,7 +17,7 @@ path = "src/main.rs"
 tauri-build = { version = "2.6", features = [] }
 
 [dependencies]
-tauri = { version = "2.11", features = [] }
+tauri = { version = "2.11", features = ["tray-icon"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # The Windows file dialog for the game file (no Linux backends: Kira is Windows-only).

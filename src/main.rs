@@ -8,15 +8,16 @@ mod added;
 mod analyze;
 mod build_tools;
 mod buildwatch;
+mod changelog;
 mod cnf_build;
 mod config;
+mod console;
+mod crash;
 mod github;
 mod gpu;
 mod icons;
 mod lab;
 mod launch;
-// The Mods page's engine (M2a); the commands come with M2b.
-#[allow(dead_code)]
 mod mods;
 mod package;
 mod pc;
@@ -28,6 +29,7 @@ mod runtimes;
 mod settings;
 mod sound;
 mod tools;
+mod tray;
 mod update;
 
 use std::path::{Path, PathBuf};
@@ -41,6 +43,8 @@ struct State {
     run: Mutex<Option<launch::Run>>,
     /// The runtime of the last run ("CNF", "CNF AMD", "Darner (official)", "ReVIctory").
     run_name: Mutex<String>,
+    /// The index in `lines` of the last run's first line (where the console window starts).
+    run_first: Mutex<usize>,
     /// Shared with the runtimes' release checks, which store a learned Test releases switch (U1).
     choices: Arc<Mutex<config::Choices>>,
     presets: config::Presets,
@@ -64,6 +68,10 @@ struct Info {
     presets_problem: Option<String>,
     saves: Option<String>,
     logs: Option<String>,
+    /// "Hide Kira while the game runs" (Z1).
+    hide_while_playing: bool,
+    /// "Show a small console while playing" (Z1b).
+    console_window: bool,
 }
 
 #[derive(Serialize)]
@@ -107,7 +115,25 @@ fn info(state: tauri::State<'_, State>) -> Info {
         presets_problem: presets.problem.clone(),
         saves: shown(config::saves_dir()),
         logs: shown(launch::logs_dir()),
+        hide_while_playing: choices.hide_while_playing(),
+        console_window: choices.console_window(),
     }
+}
+
+/// The "Hide Kira while the game runs" switch; it counts from the next start on.
+#[tauri::command]
+fn set_hide_while_playing(state: tauri::State<'_, State>, on: bool) -> Result<(), String> {
+    let mut choices = lock(&state.choices);
+    choices.hide_while_playing = Some(on);
+    config::save_choices(&choices)
+}
+
+/// The "Show a small console while playing" switch; it counts from the next start on.
+#[tauri::command]
+fn set_console_window(state: tauri::State<'_, State>, on: bool) -> Result<(), String> {
+    let mut choices = lock(&state.choices);
+    choices.console_window = Some(on);
+    config::save_choices(&choices)
 }
 
 #[tauri::command]
@@ -268,6 +294,41 @@ async fn buildwatch() -> Result<buildwatch::Watch, String> {
 #[tauri::command]
 fn open_link(url: String) -> Result<(), String> {
     portwatch::open_link(&url)
+}
+
+/// The changelog window's list: the last releases of the public repository (`ask`: fetch again).
+#[tauri::command]
+async fn changelog(ask: Option<bool>) -> Result<changelog::View, String> {
+    let ask = ask.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || changelog::view(ask)).await.map_err(|e| format!("The changelog failed: {e}"))
+}
+
+/// Opens the "What's new" window (a second window; an open one comes to the front).
+#[tauri::command]
+async fn open_changelog(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri::Manager;
+    if let Some(window) = app.get_webview_window("changelog") {
+        let _ = window.unminimize();
+        return window.set_focus().map_err(|e| format!("Could not show the window: {e}"));
+    }
+    tauri::WebviewWindowBuilder::new(&app, "changelog", tauri::WebviewUrl::App("changelog.html".into()))
+        .title("What's new in Kira")
+        .inner_size(720.0, 800.0)
+        .min_inner_size(440.0, 420.0)
+        .theme(Some(tauri::Theme::Dark))
+        .background_color(tauri::window::Color(0x16, 0x17, 0x1A, 0xFF))
+        .build()
+        .map(|_| ())
+        .map_err(|e| format!("Could not open the window: {e}"))
+}
+
+/// Opens a release page of the public repository in the browser (the changelog window's link).
+#[tauri::command]
+fn open_release(url: String) -> Result<(), String> {
+    if !changelog::is_release_page(&url) {
+        return Err("That link is not a Kira release page.".into());
+    }
+    portwatch::shell_open(&url)
 }
 
 fn updating(state: &State) -> bool {
@@ -973,9 +1034,15 @@ fn added_start(id: &str, game: &Path, series_s: bool) -> Result<Start, String> {
 
 /// The running game is a session (T1): its mark is written now and finished when the game ends. An added
 /// build counts under its repository's name; ReVIctory's launcher counts from its play log on.
+/// A run's name as the player reads it (status line, playtime, crash log): an added build by its repository, so
+/// two added builds are told apart; every other runtime by its start's name.
+fn run_label(added: Option<added::Added>, name: &str) -> String {
+    added.map_or_else(|| name.to_owned(), |entry| entry.repo)
+}
+
 fn count_session(state: &State, pid: u32, runtime: &str, name: &str, profile: Option<String>) {
     let Some(home) = playtime::dir() else { return };
-    let label = added::find(runtime).map_or_else(|| name.to_owned(), |entry| entry.repo);
+    let label = run_label(added::find(runtime), name);
     let open = playtime::Open {
         pid,
         start: playtime::now(),
@@ -1021,14 +1088,98 @@ fn set_playtime(state: tauri::State<'_, State>, on: bool) -> Result<(), String> 
 }
 
 #[tauri::command]
-fn play(state: tauri::State<'_, State>) -> Result<u32, String> {
-    play_now(&state, false)
+fn play(app: tauri::AppHandle, state: tauri::State<'_, State>) -> Result<u32, String> {
+    let pid = play_now(&state, false)?;
+    after_start(&app, &state);
+    Ok(pid)
 }
 
 /// "Start once without mods": VISE is switched off for this start and on again when the game ends.
 #[tauri::command]
-fn play_without_mods(state: tauri::State<'_, State>) -> Result<u32, String> {
-    play_now(&state, true)
+fn play_without_mods(app: tauri::AppHandle, state: tauri::State<'_, State>) -> Result<u32, String> {
+    let pid = play_now(&state, true)?;
+    after_start(&app, &state);
+    Ok(pid)
+}
+
+/// After a successful start (Z1): the console window and the tray, when the player chose them. A failure only
+/// costs that window or the hiding, never the start. Runs on the main thread (a sync command), which the tray needs.
+fn after_start(app: &tauri::AppHandle, state: &State) {
+    let (console, hide) = {
+        let choices = lock(&state.choices);
+        (choices.console_window(), choices.hide_while_playing())
+    };
+    if console {
+        open_console(app);
+    }
+    if !hide {
+        return;
+    }
+    let label = lock(&state.run_name).clone();
+    let hooks = tray::Hooks { running: tray_running, stop: tray_stop, console: open_console };
+    if let Err(e) = tray::hide_for_run(app, &label, hooks) {
+        lock(&state.lines).push(format!("{e} Kira stays open."));
+    }
+}
+
+/// Opens the console window off the main thread (a window built there blocks); a failure is a log line.
+fn open_console(app: &tauri::AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        if let Err(e) = console::open(&app, tray_running) {
+            lock(&app.state::<State>().lines).push(e);
+        }
+    });
+}
+
+/// What the console window shows: the run's lines from `since` (from the run's first line when missing).
+#[derive(Serialize)]
+struct ConsoleView {
+    lines: Vec<String>,
+    next: usize,
+    running: bool,
+    run_name: String,
+    log: Option<String>,
+}
+
+#[tauri::command]
+fn console_lines(state: tauri::State<'_, State>, since: Option<usize>) -> ConsoleView {
+    let since = since.unwrap_or_else(|| *lock(&state.run_first));
+    let (lines, next) = lock(&state.lines).since(since);
+    let run_name = lock(&state.run_name).clone();
+    let mut run = lock(&state.run);
+    let running = game_running(&mut run);
+    let log = run.as_ref().and_then(|r| shown(lock(&r.log).clone()));
+    ConsoleView { lines, next, running, run_name, log }
+}
+
+/// "Show Kira" in the console window: the main window in front, as the tray's "Show Kira".
+#[tauri::command]
+fn show_kira(app: tauri::AppHandle) {
+    tray::show_window(&app);
+}
+
+fn tray_running(app: &tauri::AppHandle) -> bool {
+    use tauri::Manager;
+    game_running(&mut lock(&app.state::<State>().run))
+}
+
+/// "Stop the game" in the tray menu: as the Stop button; a failure goes to the log lines.
+fn tray_stop(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    let state = app.state::<State>();
+    let mut run = lock(&state.run);
+    let result = match run.as_mut() {
+        Some(r) => {
+            if r.ended().is_some() { Ok(()) } else { r.stop() }
+        }
+        None => Ok(()),
+    };
+    drop(run);
+    if let Err(e) = result {
+        lock(&state.lines).push(e);
+    }
 }
 
 /// VISE in a runtime's program folder: its version and whether it is on (V1b; the install comes in V1c).
@@ -1060,7 +1211,7 @@ struct ViseBusy;
 impl ViseBusy {
     fn take() -> Result<ViseBusy, String> {
         use std::sync::atomic::Ordering::SeqCst;
-        VISE_BUSY.compare_exchange(false, true, SeqCst, SeqCst).map(|_| ViseBusy).map_err(|_| "VISE is being changed: wait a moment.".to_owned())
+        VISE_BUSY.compare_exchange(false, true, SeqCst, SeqCst).map(|_| ViseBusy).map_err(|_| "VISE or a mod is being changed: wait a moment.".to_owned())
     }
 }
 
@@ -1154,6 +1305,139 @@ fn open_vise_folder(runtime: String, which: String) -> Result<(), String> {
     launch::open_in_explorer(&dir)
 }
 
+/// One mod of Kira's list for a runtime, with what is installed.
+#[derive(Serialize)]
+struct ModView {
+    #[serde(flatten)]
+    entry: mods::Entry,
+    can_switch: bool,
+    state: mods::State,
+}
+
+/// The Mods page for one runtime: VISE, Kira's list with each mod's state, and the files nobody journaled.
+#[derive(Serialize, Default)]
+struct ModsView {
+    folder: Option<String>,
+    vise: Option<vise::Installed>,
+    mods: Vec<ModView>,
+    untracked: Vec<String>,
+    error: Option<String>,
+}
+
+fn mods_ctx(id: &str) -> Result<(mods::Ctx, PathBuf), String> {
+    let target = vise_target(id)?;
+    let home = config::kira_home().ok_or("LOCALAPPDATA is not set.")?;
+    Ok((mods::Ctx::new(&home, &target, id)?, target))
+}
+
+fn mods_view(id: &str) -> Result<ModsView, String> {
+    let (ctx, target) = mods_ctx(id)?;
+    let mut view = ModsView { folder: Some(target.display().to_string()), vise: vise::installed(&target), ..ModsView::default() };
+    for entry in mods::list().into_iter().filter(|e| e.runtimes.iter().any(|r| r == id)) {
+        let state = mods::state(&ctx, &entry.id)?;
+        view.mods.push(ModView { can_switch: entry.can_switch(), entry, state });
+    }
+    view.untracked = mods::untracked(&ctx)?;
+    Ok(view)
+}
+
+/// What is installed for runtime `runtime`: nothing is downloaded.
+#[tauri::command]
+async fn mods_list(runtime: String) -> ModsView {
+    let read = tauri::async_runtime::spawn_blocking(move || mods_view(&runtime));
+    match read.await {
+        Ok(Ok(view)) => view,
+        Ok(Err(error)) => ModsView { error: Some(error), ..ModsView::default() },
+        Err(e) => ModsView { error: Some(format!("Reading the mods failed: {e}")), ..ModsView::default() },
+    }
+}
+
+/// The newest release of one mod (kept 15 minutes by `github.rs`).
+#[derive(Serialize, Default)]
+struct ModNewest {
+    id: String,
+    tag: Option<String>,
+    size: u64,
+    update: bool,
+    error: Option<String>,
+}
+
+#[derive(Serialize, Default)]
+struct ModsNewest {
+    found: Vec<ModNewest>,
+    limited_until: Option<u64>,
+}
+
+fn mods_newest_of(id: &str, ask: bool) -> Result<ModsNewest, String> {
+    let (ctx, _) = mods_ctx(id)?;
+    let mut out = ModsNewest::default();
+    for entry in mods::list().into_iter().filter(|e| e.runtimes.iter().any(|r| r == id)) {
+        let (release, limited_until) = mods::newest(&entry, ask);
+        out.limited_until = out.limited_until.max(limited_until);
+        out.found.push(match release {
+            Ok(r) => ModNewest { update: mods::update_available(&mods::state(&ctx, &entry.id)?, &r), id: entry.id, tag: Some(r.tag), size: r.size, error: None },
+            Err(error) => ModNewest { id: entry.id, error: Some(error), ..ModNewest::default() },
+        });
+    }
+    Ok(out)
+}
+
+/// What the Install and Update buttons offer: each mod's newest release, and whether it is newer than the installed one.
+#[tauri::command]
+async fn mods_newest(runtime: String, ask: bool) -> Result<ModsNewest, String> {
+    tauri::async_runtime::spawn_blocking(move || mods_newest_of(&runtime, ask)).await.map_err(|e| format!("The check failed: {e}"))?
+}
+
+fn mod_entry(id: &str) -> Result<mods::Entry, String> {
+    mods::list().into_iter().find(|e| e.id == id).ok_or_else(|| format!("\"{id}\" is not in Kira's list."))
+}
+
+/// The result of an install or update: what the page shows now, and the files of the player's own that stayed.
+#[derive(Serialize)]
+struct ModDone {
+    state: mods::State,
+    kept: Vec<String>,
+}
+
+/// Installs or updates a mod from its newest release. The page asked the player first.
+#[tauri::command]
+async fn install_mod(state: tauri::State<'_, State>, runtime: String, id: String) -> Result<ModDone, String> {
+    let (_, busy) = vise_change(&state, &runtime)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _busy = busy;
+        let (ctx, _) = mods_ctx(&runtime)?;
+        let entry = mod_entry(&id)?;
+        let release = mods::newest(&entry, false).0?;
+        mods::install_release(&ctx, &entry, &release).map(|(state, kept)| ModDone { state, kept })
+    })
+    .await
+    .map_err(|e| format!("Installing the mod failed: {e}"))?
+}
+
+/// Switches a mod off or on: its files move to VISE's off folders and back.
+#[tauri::command]
+async fn set_mod(state: tauri::State<'_, State>, runtime: String, id: String, on: bool) -> Result<(), String> {
+    let (_, busy) = vise_change(&state, &runtime)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _busy = busy;
+        mods::set_enabled(&mods_ctx(&runtime)?.0, &id, on)
+    })
+    .await
+    .map_err(|e| format!("Switching the mod failed: {e}"))?
+}
+
+/// Removes a mod; the files the player changed stay and come back by name.
+#[tauri::command]
+async fn remove_mod(state: tauri::State<'_, State>, runtime: String, id: String) -> Result<Vec<String>, String> {
+    let (_, busy) = vise_change(&state, &runtime)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _busy = busy;
+        mods::remove(&mods_ctx(&runtime)?.0, &id)
+    })
+    .await
+    .map_err(|e| format!("Removing the mod failed: {e}"))?
+}
+
 /// Switches VISE on again after a run without mods (the game ended, or Kira was closed meanwhile).
 fn restore_vise(state: &State) {
     static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -1200,6 +1484,7 @@ fn play_now(state: &State, plain: bool) -> Result<u32, String> {
         // The profile's settings go in before the start is made: the original CNF's variables depend on them.
         let (saves, playing) = profile_in(&choices, choices.runtime())?;
         let start = start_for(choices.runtime(), &game, preset, choices.console() == "series-s")?;
+        let first = lock(&state.lines).next();
         lock(&state.lines).push(start.said);
         for line in saves {
             lock(&state.lines).push(line);
@@ -1220,7 +1505,8 @@ fn play_now(state: &State, plain: bool) -> Result<u32, String> {
             count_session(state, pid, choices.runtime(), start.name, profile);
         }
         *run = Some(started);
-        *lock(&state.run_name) = start.name.to_owned();
+        *lock(&state.run_name) = run_label(added::find(choices.runtime()), start.name);
+        *lock(&state.run_first) = first;
         Ok(pid)
     })();
     if paused && result.is_err() {
@@ -1252,6 +1538,14 @@ fn poll(state: tauri::State<'_, State>, since: usize) -> Poll {
     };
     let exit = r.ended();
     let log_path = lock(&r.log).clone();
+    if let Some(code) = exit
+        && code != 0
+        && !r.stopped
+        && !r.noted
+    {
+        r.noted = true;
+        note_crash(&run_name, code, log_path.as_deref());
+    }
     if exit.is_none()
         && let Some(home) = playtime::dir()
     {
@@ -1260,6 +1554,98 @@ fn poll(state: tauri::State<'_, State>, since: usize) -> Poll {
     let log = shown(log_path);
     let stopped = r.stopped;
     Poll { lines, next, running: exit.is_none(), pid: Some(r.pid), exit, stopped, log, run_name, update, runtimes }
+}
+
+/// A run ended with an error: one line in `crashes.log` for the Crash page (`-1` stays a code too).
+fn note_crash(run_name: &str, code: i32, log: Option<&Path>) {
+    let Some(dir) = launch::logs_dir() else { return };
+    let log = log.and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    if let Err(e) = crash::record(&dir, playtime::now(), run_name, code as u32, &log) {
+        log_line(&e);
+    }
+}
+
+/// The Crash page: the newest crashes (the first is the last one) and the common problems.
+#[derive(Serialize)]
+struct CrashPage {
+    last: Option<crash::Crash>,
+    recent: Vec<crash::Crash>,
+    problems: &'static [crash::Problem],
+}
+
+#[tauri::command]
+fn crash_info() -> CrashPage {
+    let recent = launch::logs_dir().map(|dir| crash::recent(&dir, 10)).unwrap_or_default();
+    CrashPage { last: recent.first().cloned(), recent, problems: crash::PROBLEMS }
+}
+
+/// What an exit code the player typed means.
+#[tauri::command]
+fn crash_lookup(code: String) -> Result<crash::Meaning, String> {
+    crash::parse_code(&code).map(crash::meaning)
+}
+
+/// VISE and Kira's mods of runtime `id` as two report lines' content.
+fn report_mods(id: &str) -> (String, Vec<String>) {
+    let Ok(target) = vise_target(id) else { return ("VISE: the chosen build is not installed".into(), Vec::new()) };
+    let vise = match vise::installed(&target) {
+        Some(v) => format!("VISE {}, {}", v.version.as_deref().unwrap_or("version not known"), if v.enabled { "on" } else { "off" }),
+        None => "VISE not installed".to_owned(),
+    };
+    let mods = mods_view(id)
+        .map(|view| {
+            view.mods
+                .into_iter()
+                .filter(|m| m.state.installed)
+                .map(|m| {
+                    let version = m.state.version.as_deref().unwrap_or("?");
+                    format!("{} {version}{}", m.entry.id, if m.state.enabled { "" } else { " (off)" })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    (vise, mods)
+}
+
+/// "Copy error report": the text for a bug report, without the Windows user name.
+#[tauri::command]
+async fn crash_report(state: tauri::State<'_, State>) -> Result<String, String> {
+    let (game, runtime) = {
+        let choices = lock(&state.choices);
+        (choices.game(), choices.runtime().to_owned())
+    };
+    let run_name = lock(&state.run_name).clone();
+    let log = lock(&state.lines).since(0).0;
+    tauri::async_runtime::spawn_blocking(move || {
+        let last = launch::logs_dir().and_then(|dir| crash::recent(&dir, 1).into_iter().next());
+        let pc = tools::pc_check(&game).map(|r| report_pc(&r)).unwrap_or_else(|e| vec![e]);
+        let (vise, mods) = report_mods(&runtime);
+        let build = last.as_ref().map(|c| c.run.clone()).filter(|r| !r.is_empty()).unwrap_or(run_name);
+        let build = if build.is_empty() { runtime } else { build };
+        crash::report(&crash::ReportInput {
+            version: env!("CARGO_PKG_VERSION"),
+            build: &build,
+            last: last.as_ref(),
+            pc: &pc,
+            vise: &vise,
+            mods: &mods,
+            log: &log,
+            user: &std::env::var("USERNAME").unwrap_or_default(),
+        })
+    })
+    .await
+    .map_err(|e| format!("The report failed: {e}"))
+}
+
+/// The PC lines of the error report: CPU, card, memory, Windows and pagefile details, and what the PC check warns about.
+fn report_pc(report: &tools::Report) -> Vec<String> {
+    let groups = ["cpu.", "gpu.", "ram.", "win.", "page."];
+    let details = report.details.iter().filter(|d| groups.iter().any(|g| d.id.starts_with(g)));
+    let mut lines: Vec<String> = details.map(|d| format!("{}: {}", d.title, d.detail)).collect();
+    for check in report.checks.iter().filter(|c| c.verdict == "warn" || c.verdict == "bad") {
+        lines.push(format!("PC check ({}): {}. {}", check.verdict, check.title, check.detail));
+    }
+    lines
 }
 
 /// The launcher's own log `%LOCALAPPDATA%\kira\logs\launcher.log`: start, normal end and any panic
@@ -1305,6 +1691,7 @@ fn main() {
         lines: Arc::default(),
         run: Mutex::default(),
         run_name: Mutex::default(),
+        run_first: Mutex::default(),
         runtimes: runtimes::shared(&choices),
         choices: Arc::new(Mutex::new(choices)),
         presets: config::load_presets(config::presets_file()),
@@ -1314,8 +1701,19 @@ fn main() {
     restore_vise(&state); // Kira was closed during a run without mods
     let app = tauri::Builder::default()
         .manage(state)
+        .on_window_event(|window, event| {
+            // The changelog and console windows never outlive the launcher's own window.
+            use tauri::Manager;
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                window.app_handle().exit(0);
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             info,
+            set_hide_while_playing,
+            set_console_window,
+            console_lines,
+            show_kira,
             set_preset,
             set_runtime,
             set_console,
@@ -1358,10 +1756,16 @@ fn main() {
             portwatch,
             buildwatch,
             open_link,
+            changelog,
+            open_changelog,
+            open_release,
             check_update,
             install_update,
             playtime_summary,
             set_playtime,
+            crash_info,
+            crash_lookup,
+            crash_report,
             vise_info,
             set_vise,
             vise_newest,
@@ -1369,6 +1773,11 @@ fn main() {
             remove_vise,
             vise_log,
             open_vise_folder,
+            mods_list,
+            mods_newest,
+            install_mod,
+            set_mod,
+            remove_mod,
             play_without_mods,
             play,
             stop,
@@ -1428,21 +1837,30 @@ mod tests {
             .collect()
     }
 
-    /// The command names app.js passes as text to `invoke`, `act` or `profAct`.
+    /// The command names app.js, changelog.js and console.js pass as text to `invoke`, `act` or `profAct`.
     fn page_calls() -> Vec<String> {
-        let text = read(&Path::new(env!("CARGO_MANIFEST_DIR")).join("ui").join("app.js"));
         let mut found = Vec::new();
-        for call in ["invoke('", "act('", "profAct('"] {
-            for (at, _) in text.match_indices(call) {
-                let rest = &text[at + call.len()..];
-                if let Some(end) = rest.find('\'') {
-                    found.push(rest[..end].to_owned());
+        for script in ["app.js", "changelog.js", "console.js"] {
+            let text = read(&Path::new(env!("CARGO_MANIFEST_DIR")).join("ui").join(script));
+            for call in ["invoke('", "act('", "profAct('"] {
+                for (at, _) in text.match_indices(call) {
+                    let rest = &text[at + call.len()..];
+                    if let Some(end) = rest.find('\'') {
+                        found.push(rest[..end].to_owned());
+                    }
                 }
             }
         }
         found.sort();
         found.dedup();
         found
+    }
+
+    #[test]
+    fn added_build_runs_are_named_by_their_repository() {
+        let entry = super::added::Added { repo: "kira-test/crash".into(), ..Default::default() };
+        assert_eq!(super::run_label(Some(entry), "Added build"), "kira-test/crash");
+        assert_eq!(super::run_label(None, "CNF AMD optimized"), "CNF AMD optimized");
     }
 
     #[test]

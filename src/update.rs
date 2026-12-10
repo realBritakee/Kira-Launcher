@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 
 /// The public repository on GitHub.
 pub const REPO: &str = "github.com/realBritakee/Kira-Launcher";
-const API: &str = "https://api.github.com/repos/realBritakee/Kira-Launcher/releases?per_page=20";
+pub const API: &str = "https://api.github.com/repos/realBritakee/Kira-Launcher/releases?per_page=20";
 /// Release downloads must come from the repository itself.
 const DOWNLOADS: &str = "https://github.com/realBritakee/Kira-Launcher/releases/download/";
 /// The files of one release, in the zip and in the install folder (kira.exe left with P0/P1).

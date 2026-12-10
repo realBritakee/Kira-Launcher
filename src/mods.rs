@@ -978,7 +978,7 @@ mod tests {
 
     #[test]
     fn only_releases_with_a_digest_are_installed() {
-        let mut r = Release { tag: "v1".into(), published: String::new(), url: "https://x/y".into(), size: 1, digest: None, name: "y.zip".into() };
+        let mut r = Release { tag: "v1".into(), published: String::new(), url: "https://x/y".into(), size: 1, digest: None, name: "y.zip".into(), sums: None, mirror: None };
         assert!(check_release(&r).is_err());
         r.digest = Some("md5:abc".into());
         assert!(check_release(&r).is_err());
@@ -1015,5 +1015,50 @@ mod tests {
         assert_eq!(read(&bin, "plugins/single.asi"), "MZ-single");
         write(&root, "second.asi", "MZ-two");
         assert!(install_files(&ctx, &root, &single, "v1.3").unwrap_err().contains("one file"));
+    }
+
+    /// Our own test mod (realBritakee/kira-test-mod): one script that writes a line to VISE's log. It was the
+    /// built-in list's first entry until 1.2.0 and is now kept for this test only.
+    const TEST_MOD: &str = r#"{"mods":[{"id":"kira-test-mod","name":"Kira test mod","author":"Britakee Studios",
+        "summary":"Test mod: one script that writes a line to VISE's log. It changes nothing in the game.",
+        "repo":"realBritakee/kira-test-mod","asset":"kira-test-mod-*.zip","kind":"script","runtimes":["cnf","cnf-amd"],
+        "install":[{"from":"kira_test_mod.luau","to":"scripts/kira_test_mod.luau"}],"needs_vise":"0.3.0"}]}"#;
+
+    #[test]
+    fn the_test_mod_entry_is_valid() {
+        let entry = parse(TEST_MOD).unwrap().remove(0);
+        assert!(entry.check().is_ok());
+    }
+
+    /// Downloads the real test mod (a few hundred bytes) from its public release into a test folder. Run by hand:
+    /// `$env:LOCALAPPDATA='...\launcher\target\m2c'; cargo test --release -- --ignored --nocapture real_test_mod`
+    #[test]
+    #[ignore]
+    fn real_test_mod_installs_updates_switches_and_goes() {
+        let home = crate::config::kira_home().unwrap();
+        let real = PathBuf::from(std::env::var("USERPROFILE").unwrap()).join(r"AppData\Local\kira");
+        assert!(!home.to_string_lossy().eq_ignore_ascii_case(&real.to_string_lossy()), "LOCALAPPDATA must be a test folder");
+        let entry = parse(TEST_MOD).unwrap().remove(0);
+        let (release, limited) = newest(&entry, true);
+        let release = release.unwrap_or_else(|e| panic!("{e} (limited until {limited:?})"));
+        println!("release {} {} bytes {}", release.tag, release.size, release.name);
+        let tmp = Tmp::new("real");
+        let bin = tmp.dir("bin");
+        write(&bin, "vise_core.dll", "core");
+        write(&bin, "vise-bundle.json", r#"{"version":"0.3.2"}"#);
+        let ctx = Ctx::new(&home, &bin, "cnf-amd").unwrap();
+        let (got, notes) = install_release(&ctx, &entry, &release).unwrap();
+        println!("installed {got:?} {notes:?}");
+        assert_eq!((got.version.as_deref(), got.enabled, got.complete), (Some(release.tag.as_str()), true, true));
+        let script = read(&bin, "scripts/kira_test_mod.luau");
+        assert!(script.contains("is running"), "{script}");
+        set_enabled(&ctx, &entry.id, false).unwrap();
+        assert!(!bin.join("scripts/kira_test_mod.luau").exists() && bin.join("scripts/.disabled/kira_test_mod.luau").is_file());
+        set_enabled(&ctx, &entry.id, true).unwrap();
+        assert!(bin.join("scripts/kira_test_mod.luau").is_file());
+        let kept = remove(&ctx, &entry.id).unwrap();
+        println!("kept after remove: {kept:?}");
+        assert!(!state(&ctx, &entry.id).unwrap().installed && !bin.join("scripts/kira_test_mod.luau").exists());
+        assert!(!home.join(".download-mod").exists(), "the work folder is gone");
     }
 }

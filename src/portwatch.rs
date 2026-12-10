@@ -435,6 +435,11 @@ pub fn open_link(url: &str) -> Result<(), String> {
     if web_link(url).is_none() || !(on_pw || crate::buildwatch::shown(url) || crate::runtimes::project_link(url)) {
         return Err("That link is not on the Watcher or CNF page.".into());
     }
+    shell_open(url)
+}
+
+/// Opens `url` in the default browser. The caller has already checked that the link may open.
+pub fn shell_open(url: &str) -> Result<(), String> {
     let wide = |s: &str| std::ffi::OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect::<Vec<u16>>();
     let (verb, target) = (wide("open"), wide(url));
     // SAFETY: NUL-terminated strings that live through the call; no window, folder or parameters.

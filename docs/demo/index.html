@@ -5,7 +5,7 @@
   <meta name="robots" content="noindex">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Kira Launcher</title>
-  <link rel="stylesheet" href="style.css?v=34">
+  <link rel="stylesheet" href="style.css?v=35">
 </head>
 <body>
   <aside class="side" id="side">
@@ -42,8 +42,10 @@
       <nav class="top-nav" aria-label="Pages">
         <a class="top-item is-active" href="#play" data-page="play">Play</a>
         <a class="top-item" href="#runtimes" data-page="runtimes">Runtimes</a>
+        <a class="top-item" href="#mods" data-page="mods">Mods</a>
         <a class="top-item" href="#watcher" data-page="watcher">Watcher</a>
         <a class="top-item" href="#stats" data-page="stats">Stats</a>
+        <a class="top-item" href="#crash" data-page="crash">Crash</a>
         <a class="top-item" href="#settings" data-page="settings">Settings</a>
       </nav>
     </header>
@@ -472,6 +474,106 @@
       </div>
     </div>
 
+    <div class="page page-rows" id="page-mods" hidden>
+      <div class="column column-wide">
+        <h2 class="page-title">Mods</h2>
+        <p class="page-lead">Mods are files that VISE loads into the game. Kira keeps its own list, writes down every file it puts there and undoes an install exactly: nothing else is touched.</p>
+        <div class="field mods-build">
+          <label class="field-label" for="mods-runtime">Build</label>
+          <select class="select" id="mods-runtime"></select>
+        </div>
+        <p class="set-note" id="mods-note" hidden></p>
+
+        <section class="rows rows-after">
+          <div class="rows-head">
+            <div class="row-text">
+              <h3 class="rows-title">VISE mod loader</h3>
+              <span class="row-desc" id="mods-vise">-</span>
+            </div>
+            <div class="row-actions" id="mods-vise-actions"></div>
+          </div>
+        </section>
+
+        <section class="rows rows-after">
+          <div class="rows-head">
+            <div class="row-text">
+              <h3 class="rows-title">Kira's list</h3>
+              <span class="row-desc" id="mods-list-note">-</span>
+            </div>
+          </div>
+          <div id="mods-rows"></div>
+        </section>
+
+        <section class="rows rows-after" id="mods-found" hidden>
+          <div class="rows-head">
+            <div class="row-text">
+              <h3 class="rows-title">Found in the folders, not installed by Kira</h3>
+              <span class="row-desc">Plugins and scripts nobody wrote down. Kira only lists them: it never changes them.</span>
+            </div>
+            <div class="row-actions">
+              <button class="btn" id="mods-open-plugins" type="button">Plugins folder</button>
+              <button class="btn" id="mods-open-scripts" type="button">Scripts folder</button>
+            </div>
+          </div>
+          <div id="mods-found-rows"></div>
+        </section>
+      </div>
+    </div>
+
+    <div class="page page-rows" id="page-crash" hidden>
+      <div class="column column-wide">
+        <h2 class="page-title">Crash</h2>
+        <p class="page-lead">When the game ends with an error, Kira writes the code down. Look a code up here, read the common fixes, and copy a report for a bug report.</p>
+
+        <section class="rows rows-after">
+          <div class="rows-head">
+            <div class="row-text">
+              <h3 class="rows-title">Last crash</h3>
+              <span class="row-desc" id="crash-last-note">-</span>
+            </div>
+            <div class="row-actions">
+              <button class="btn btn-accent" id="crash-copy" type="button">Copy error report</button>
+            </div>
+          </div>
+          <div id="crash-last"></div>
+        </section>
+
+        <section class="rows rows-after">
+          <div class="rows-head">
+            <div class="row-text">
+              <h3 class="rows-title">Look up an exit code</h3>
+              <span class="row-desc">Write the code as 3221225477 or 0xC0000005. Kira only lists codes with a checked source (Microsoft's NTSTATUS and DXGI lists).</span>
+            </div>
+          </div>
+          <div class="row crash-lookup">
+            <input class="set-input" id="crash-code" type="text" placeholder="0xC0000005" spellcheck="false" autocomplete="off">
+            <button class="btn" id="crash-lookup" type="button">Look up</button>
+          </div>
+          <div id="crash-answer"></div>
+        </section>
+
+        <section class="rows rows-after">
+          <div class="rows-head">
+            <div class="row-text">
+              <h3 class="rows-title">Common problems</h3>
+              <span class="row-desc">What players meet most, and the page that fixes it.</span>
+            </div>
+          </div>
+          <div id="crash-problems"></div>
+        </section>
+
+        <section class="rows rows-after" id="crash-earlier" hidden>
+          <div class="rows-head">
+            <div class="row-text">
+              <h3 class="rows-title">Earlier crashes</h3>
+              <span class="row-desc">The last ten, newest first.</span>
+            </div>
+          </div>
+          <div id="crash-earlier-rows"></div>
+        </section>
+      </div>
+    </div>
+
     <div class="page page-rows" id="page-settings" hidden>
       <div class="column split-2">
         <div>
@@ -502,6 +604,20 @@
               <span class="row-desc" id="playtime-desc">Kira notes how long the game runs with each build and save profile, and shows it on PLAY, Save profiles and Stats. Off: nothing is recorded or shown; times already saved are kept.</span>
             </div>
             <button class="switch" id="playtime-switch" type="button" role="switch" aria-checked="true" aria-label="Count playtime"><span class="switch-knob"></span></button>
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <span class="row-name">Hide Kira while the game runs</span>
+              <span class="row-desc">After a start Kira's window goes to an icon in the taskbar's notification area. Click it to bring Kira back, or right-click it to stop the game. Kira comes back by itself when the game ends.</span>
+            </div>
+            <button class="switch" id="hide-switch" type="button" role="switch" aria-checked="false" aria-label="Hide Kira while the game runs"><span class="switch-knob"></span></button>
+          </div>
+          <div class="row">
+            <div class="row-text">
+              <span class="row-name">Show a small console while playing</span>
+              <span class="row-desc">After a start a small window shows Kira's lines and the game log as they come in. It closes when the game ends. With Kira hidden, the tray icon's menu opens it again.</span>
+            </div>
+            <button class="switch" id="console-window-switch" type="button" role="switch" aria-checked="false" aria-label="Show a small console while playing"><span class="switch-knob"></span></button>
           </div>
           <div class="row">
             <div class="row-text">
@@ -538,6 +654,7 @@
               <div class="progress" id="update-bar" hidden><span class="progress-fill" id="update-fill"></span></div>
             </div>
             <div class="row-actions">
+              <button class="btn" id="open-changelog" type="button">What's new</button>
               <button class="btn" id="check-update" type="button">Check now</button>
               <button class="btn btn-accent" id="install-update" type="button" hidden><span id="install-text">Update</span></button>
             </div>
@@ -621,6 +738,6 @@
   <script src="img/walls.js"></script>
   <script src="demo-data.js"></script>
   <script src="demo.js"></script>
-  <script src="app.js?v=52"></script>
+  <script src="app.js?v=53"></script>
 </body>
 </html>

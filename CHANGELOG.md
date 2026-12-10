@@ -2,6 +2,29 @@
 
 All notable changes to the Kira Launcher. Newest first.
 
+## 1.2.0 - Mods, playtime, a crash page and a quieter launcher while you play
+
+- VISE mod loader on the CNF Original and CNF AMD cards: install, update and remove it from its own GitHub
+  release (checked against its checksums), turn mods off and on, open its Plugins, Scripts and Mods folders. An
+  update of CNF or VISE keeps your plugins, scripts, mods and VISE settings. PLAY shows VISE's state, and
+  "Without mods" starts the game once without it.
+- Mods page: Kira's own list of mods per build, with install, update, turn off/on and remove (Kira asks first;
+  it removes only files it wrote and puts replaced files back). Files in the mod folders that Kira did not
+  install are listed too. The list is empty for now.
+- Playtime per build and per save profile on PLAY, the save profiles and Stats (sessions under a minute are
+  skipped); Settings > Launcher > "Count playtime" turns it off.
+- Crash page: a run that ends with an error code is written down; the page explains known codes, lists common
+  problems with a button to the page that fixes them, and copies an error report without your user name.
+- Settings > Updates > "What's new" opens a window with the notes of the last 10 releases.
+- Settings > Launcher > "Hide Kira while the game runs" (off by default): Kira goes to a tray icon after a start
+  and comes back when the game ends; the tray menu has Show Kira, Show console, Stop the game and Quit Kira.
+- Settings > Launcher > "Show a small console while playing" (off by default): a small window with the run's
+  lines that closes a few seconds after the game ends.
+- LarpCity: when its GitHub release list has no release of your build (empty at the moment), Kira takes it from
+  LarpCity's GTAHub mirror and checks it against the release's SHA256SUMS.txt (test releases: turn on Test
+  releases on its card).
+- An added build's run is named by its repository in the status line, the crash list and the error report.
+
 ## 1.1.0 - CNF Original built by Kira
 
 - CNF Original has no release page, only a source zip (`src.zip`) in its author's post. Save it, choose it on the

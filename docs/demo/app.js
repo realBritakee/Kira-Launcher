@@ -33,7 +33,7 @@ const OWN_SETTINGS = ['revictory', 'cnf', 'larp', 'cnf-amd'];
 const CNF_IDS = ['cnf', 'larp', 'cnf-amd'];
 // Runtimes without a release page: installed from a file (CNF Original: the author's src.zip, built by Kira).
 const FROM_FILE = ['cnf'];
-const PAGES = ['play', 'runtimes', 'watcher', 'stats', 'settings', 'cnfset', 'profiles'];
+const PAGES = ['play', 'runtimes', 'watcher', 'stats', 'settings', 'cnfset', 'profiles', 'mods', 'crash'];
 let pageNow = 'play';
 
 function el(tag, cls, text) {
@@ -79,6 +79,8 @@ function showPage(name) {
   if (['stats', 'runtimes'].includes(name) && !pcChecked) runPcCheck();
   if (name === 'stats') startLive(); else stopLive();
   if (name === 'settings') loadBuildTools().catch((e) => showError(String(e)));
+  if (name === 'mods') openMods();
+  if (name === 'crash') loadCrash();
   if (['runtimes', 'watcher'].includes(name) && !runtimesChecked) {
     runtimesChecked = true;
     act('check_runtimes');
@@ -469,6 +471,10 @@ function releaseText(r) {
   }
   if (!rel && r.only_test) return r.installed ? `Installed: ${r.installed}. ${r.note}` : r.note;
   if (!rel) return r.installed ? `Installed: ${r.installed}.` : 'Not installed.';
+  return newestText(r, rel) + (rel.mirror ? ` From the ${rel.mirror}: GitHub has no releases.` : '');
+}
+
+function newestText(r, rel) {
   if (!r.installed) return `Not installed. Newest release: ${rel.tag} (${shortDate(rel.published)}, ${megabytes(rel.size)} MB).`;
   if (r.update) return `Installed: ${r.installed}. Newer release: ${rel.tag} (${shortDate(rel.published)}).`;
   return `Installed: ${r.installed}, the newest release.`;
@@ -674,6 +680,8 @@ function progressShare(r) {
 // CNF page: one card per build, the one for this PC's graphics card first (Windows' adapter list).
 let gpuMaker = null;
 let consoleChoice = 'series-x';
+let hideWhilePlaying = false; // Settings > Launcher, Z1
+let consoleWindow = false; // Settings > Launcher, Z1b: the small console window while playing
 const cnfCards = {};
 const CNF_TEXT = {
   cnf: {
@@ -2190,6 +2198,10 @@ async function viseDo(id, command, args = {}) {
   if (command === 'remove_vise' && Array.isArray(result)) vise.kept[id] = result;
   await loadViseOf(id);
   if (command === 'install_vise') checkVise(false);
+  if (pageNow === 'mods') {
+    loadMods(); // VISE came or went: the list's "needs VISE" follows
+    checkMods(false);
+  }
 }
 
 function viseButton(label, onClick, cls = 'btn') {
@@ -2290,6 +2302,321 @@ function showVisePlay() {
 function showVise() {
   for (const id of VISE_IDS) showViseCard(id);
   showVisePlay();
+  if (pageNow === 'mods') drawMods();
+}
+
+// ---- Mods (M2): Kira's own list of mods for the CNF builds; every file an install writes is journaled ----
+const mods = { runtime: 'cnf-amd', view: null, newest: {}, working: null, ask: '', armed: '', kept: {}, limited: null };
+const MODS_WORKING = { install_mod: 'Installing', set_mod: 'Switching', remove_mod: 'Removing' };
+
+async function loadMods() {
+  const runtime = mods.runtime;
+  let view;
+  try {
+    view = await invoke('mods_list', { runtime });
+  } catch (e) {
+    console.warn('mods', e);
+    return;
+  }
+  if (runtime !== mods.runtime) return;
+  mods.view = view;
+  drawMods();
+}
+
+// Each mod's newest release (kept 15 minutes); `ask` asks GitHub even when the answer was kept.
+async function checkMods(ask) {
+  const runtime = mods.runtime;
+  let answer = null;
+  try {
+    answer = await invoke('mods_newest', { runtime, ask });
+  } catch (e) {
+    console.warn('mods newest', e);
+  }
+  if (runtime !== mods.runtime) return;
+  mods.newest = answer ? Object.fromEntries(answer.found.map((f) => [f.id, f])) : {};
+  mods.limited = answer ? answer.limited_until : null;
+  drawMods();
+}
+
+function modsRuntimes() {
+  const select = $('mods-runtime');
+  const options = VISE_IDS.map((id) => {
+    const r = runtimeList.find((x) => x.id === id);
+    return new Option(r && r.installed ? VERSIONS[id][1] : `${VERSIONS[id][1]} (not installed)`, id);
+  });
+  select.replaceChildren(...options);
+  select.value = mods.runtime;
+}
+
+function openMods() {
+  if (VISE_IDS.includes(chosen)) mods.runtime = chosen;
+  mods.ask = '';
+  mods.armed = '';
+  modsRuntimes();
+  loadMods();
+  checkMods(false);
+}
+
+async function modDo(id, command, args = {}) {
+  mods.working = { id, command };
+  mods.ask = '';
+  mods.kept[id] = [];
+  drawMods();
+  const result = await act(command, { runtime: mods.runtime, id, ...args });
+  mods.working = null;
+  if (Array.isArray(result)) mods.kept[id] = result;
+  else if (result && result.kept) mods.kept[id] = result.kept;
+  await loadMods();
+  checkMods(false);
+}
+
+const modFiles = (m) => m.install.map((s) => s.to.replace(/\//g, '\\')).join(', ');
+
+function modFacts(m) {
+  const kind = { plugin: 'Plugin', script: 'Script', files: 'Files' }[m.kind] || m.kind;
+  return `${m.author ? `by ${m.author} · ` : ''}${m.repo} · ${kind}`;
+}
+
+// What the page says under a mod's name: what is installed, what is wrong, what an install would fetch.
+function modState(m, found) {
+  const w = mods.working;
+  if (w && w.id === m.id) return `${MODS_WORKING[w.command]}...`;
+  const s = m.state;
+  const kept = mods.kept[m.id] || [];
+  const keptText = kept.length ? ` Kept ${kept.length} file${kept.length === 1 ? '' : 's'} you changed: ${kept.join(', ')}.` : '';
+  if (!s.installed) {
+    if (!mods.view.vise) return `Needs VISE${m.needs_vise ? ` ${m.needs_vise} or newer` : ''}: install it above first.${keptText}`;
+    if (!found) return `The release page did not answer yet.${keptText}`;
+    return found.error ? `${found.error}${keptText}` : `Newest release: ${found.tag} (${sizeText(found.size)}).${keptText}`;
+  }
+  const bits = [`Installed ${s.version}`];
+  if (!s.enabled) bits.push('off, VISE does not load it');
+  if (found && found.update) bits.push(`${found.tag} is available`);
+  if (!s.complete) bits.push('the last install stopped halfway: Remove cleans up');
+  if (s.missing.length) bits.push(`missing: ${s.missing.join(', ')}`);
+  return bits.join(' · ') + keptText;
+}
+
+// The warning before every install or update: what it fetches, what it writes, that Kira has not checked it.
+function modWarning(m, found) {
+  return `Kira has not checked this mod, and it runs inside the game. This downloads ${m.repo} ${found.tag} (${sizeText(found.size)}), `
+    + `checks it against GitHub's checksum and writes: ${modFiles(m)}. Remove undoes exactly this.`;
+}
+
+function modActions(m, found, locked) {
+  const s = m.state;
+  const actions = [];
+  const offer = found && !found.error && found.tag;
+  if (mods.ask === m.id && offer) {
+    const go = plainButton(s.installed ? 'Update' : 'Install', () => modDo(m.id, 'install_mod'), locked);
+    go.classList.add('btn-accent');
+    return [go, plainButton('Cancel', () => { mods.ask = ''; drawMods(); }, false)];
+  }
+  if (!s.installed) {
+    const install = plainButton('Install', () => { mods.ask = m.id; mods.armed = ''; drawMods(); }, locked || !offer || !mods.view.vise);
+    install.classList.add('btn-accent');
+    return [install];
+  }
+  if (found && found.update && offer) {
+    const update = plainButton('Update', () => { mods.ask = m.id; mods.armed = ''; drawMods(); }, locked);
+    update.classList.add('btn-accent');
+    actions.push(update);
+  }
+  if (m.can_switch) actions.push(plainButton(s.enabled ? 'Turn off' : 'Turn on', () => modDo(m.id, 'set_mod', { on: !s.enabled }), locked));
+  const armed = mods.armed === m.id;
+  const remove = plainButton(armed ? 'Click again to remove' : 'Remove', () => {
+    if (!armed) {
+      mods.armed = m.id;
+      setTimeout(() => { if (mods.armed === m.id) { mods.armed = ''; drawMods(); } }, 4000);
+      drawMods();
+      return;
+    }
+    mods.armed = '';
+    modDo(m.id, 'remove_mod');
+  }, locked);
+  remove.classList.toggle('btn-armed', armed);
+  actions.push(remove);
+  return actions;
+}
+
+function modRow(m, locked) {
+  const found = mods.newest[m.id];
+  const row = el('div', 'row mod-row');
+  const text = el('div', 'row-text');
+  const name = el('span', 'row-name', m.name);
+  if (m.state.installed) name.append(el('span', `tag${m.state.enabled ? ' tag-kira' : ''}`, m.state.enabled ? 'Installed' : 'Off'));
+  text.append(name);
+  if (m.summary) text.append(el('span', 'row-desc', m.summary));
+  text.append(el('span', 'row-path', modFacts(m)), el('span', 'row-desc', modState(m, found)));
+  if (mods.ask === m.id && found && found.tag) text.append(el('p', 'set-note', modWarning(m, found)));
+  const actions = el('div', 'row-actions');
+  actions.append(...modActions(m, found, locked));
+  row.append(text, actions);
+  return row;
+}
+
+function drawModsVise(locked) {
+  const id = mods.runtime;
+  const info = { folder: mods.view.folder, installed: mods.view.vise };
+  $('mods-vise').textContent = mods.view.folder ? viseStateText(id, info) : 'This build is not installed: install it on the Runtimes page first.';
+  const newest = vise.newest && vise.newest.version;
+  const inst = info.installed;
+  const buttons = [];
+  if (mods.view.folder && (!inst || (newest && inst.version !== newest))) {
+    buttons.push(viseButton(inst ? 'Update VISE' : 'Install VISE', () => viseDo(id, 'install_vise'), 'btn btn-accent'));
+    buttons[0].disabled = locked || !newest;
+  }
+  $('mods-vise-actions').replaceChildren(...buttons);
+}
+
+function drawMods() {
+  if (!mods.view) return;
+  const view = mods.view;
+  const locked = last.running || busy || !!mods.working || !!vise.working[mods.runtime] || !view.folder;
+  const note = $('mods-note');
+  const warning = view.error || (last.running ? 'The game is running: stop it to install, switch or remove mods.' : '');
+  note.hidden = !warning;
+  note.textContent = warning;
+  $('mods-runtime').disabled = !!mods.working || !!vise.working[mods.runtime];
+  drawModsVise(locked);
+  $('mods-list-note').textContent = view.mods.length
+    ? 'The mods Kira can install for this build. Each install is written down and can be undone.'
+    : "Kira's list has no mods for this build yet.";
+  $('mods-rows').replaceChildren(...view.mods.map((m) => modRow(m, locked)));
+  $('mods-found').hidden = !view.untracked.length;
+  $('mods-found-rows').replaceChildren(...view.untracked.map((path) => {
+    const row = el('div', 'row');
+    const text = el('div', 'row-text');
+    text.append(el('span', 'row-name', path.replace(/\//g, '\\')));
+    row.append(text);
+    return row;
+  }));
+}
+
+function wireMods() {
+  $('mods-runtime').addEventListener('change', () => {
+    mods.runtime = $('mods-runtime').value;
+    mods.view = null;
+    mods.newest = {};
+    mods.ask = '';
+    mods.armed = '';
+    loadMods();
+    checkMods(false);
+  });
+  $('mods-open-plugins').addEventListener('click', () => act('open_vise_folder', { runtime: mods.runtime, which: 'plugins' }));
+  $('mods-open-scripts').addEventListener('click', () => act('open_vise_folder', { runtime: mods.runtime, which: 'scripts' }));
+}
+
+// ---- Crash page (Z3): the last crashes Kira saw, an exit-code lookup, common problems, the error report ----
+const crashUi = { page: null };
+
+// One code's meaning as rows: its name, what it means, what to try.
+function crashMeaningRow(m) {
+  const row = el('div', 'row');
+  const text = el('div', 'row-text');
+  text.append(el('span', 'row-name', m.name ? `${m.hex} · ${m.name}` : `${m.hex} · not in Kira's list`));
+  if (m.meaning) {
+    text.append(el('span', 'row-desc', m.meaning), el('span', 'row-desc', `Try: ${m.fix}`));
+  } else {
+    text.append(el('span', 'row-desc', 'Kira lists only codes with a checked source, so it says nothing about this one. Copy the error report and send it with the code.'));
+  }
+  row.append(text);
+  return row;
+}
+
+function crashWhen(c) {
+  return `${stamp(c.at * 1000)} · ${c.run}${c.log ? ` · ${c.log}` : ''}`;
+}
+
+function drawCrash() {
+  const page = crashUi.page;
+  if (!page) return;
+  const last = page.last;
+  $('crash-last-note').textContent = last
+    ? `${crashWhen(last)} · the game ended with code ${last.code}.`
+    : 'No crash recorded yet. A run that ends with an error code (not by Stop) is written down here.';
+  $('crash-last').replaceChildren(...(last ? [crashMeaningRow(last)] : []));
+  $('crash-problems').replaceChildren(...page.problems.map((p) => {
+    const row = el('div', 'row');
+    const text = el('div', 'row-text');
+    text.append(el('span', 'row-name', p.title), el('span', 'row-desc', p.signs), el('span', 'row-desc', `Fix: ${p.fix}`));
+    const actions = el('div', 'row-actions');
+    actions.append(plainButton(`Open ${p.page_name}`, () => openCrashFix(p.page), false));
+    row.append(text, actions);
+    return row;
+  }));
+  const earlier = page.recent.slice(1);
+  $('crash-earlier').hidden = !earlier.length;
+  $('crash-earlier-rows').replaceChildren(...earlier.map((c) => {
+    const row = el('div', 'row');
+    const text = el('div', 'row-text');
+    text.append(el('span', 'row-name', c.name ? `${c.hex} · ${c.name}` : c.hex), el('span', 'row-desc', crashWhen(c)));
+    row.append(text);
+    return row;
+  }));
+}
+
+async function loadCrash() {
+  try {
+    crashUi.page = await invoke('crash_info');
+  } catch (e) {
+    showError(String(e));
+    return;
+  }
+  drawCrash();
+}
+
+// The page that fixes a problem; the CNF settings open for the build chosen on PLAY (AMD optimized when it is not a CNF build).
+function openCrashFix(page) {
+  if (page === 'cnfset') {
+    openSettings(CNF_IDS.includes(chosen) ? chosen : 'cnf-amd');
+    return;
+  }
+  showPage(page);
+}
+
+async function crashLookup() {
+  const answer = $('crash-answer');
+  try {
+    answer.replaceChildren(crashMeaningRow(await invoke('crash_lookup', { code: $('crash-code').value })));
+  } catch (e) {
+    const row = el('div', 'row');
+    row.append(el('span', 'row-desc is-bad', String(e)));
+    answer.replaceChildren(row);
+  }
+}
+
+// Copied through a hidden text box (see copyPcText).
+function copyText(text) {
+  const box = el('textarea', 'copy-box');
+  box.value = text;
+  document.body.append(box);
+  box.select();
+  const copied = document.execCommand('copy');
+  box.remove();
+  return copied;
+}
+
+async function copyCrashReport() {
+  const button = $('crash-copy');
+  button.disabled = true;
+  button.textContent = 'Reading the PC...';
+  let label;
+  try {
+    label = copyText(await invoke('crash_report')) ? 'Copied' : 'Copy failed';
+  } catch (e) {
+    showError(String(e));
+    label = 'Copy error report';
+  }
+  button.textContent = label;
+  button.disabled = false;
+  setTimeout(() => { button.textContent = 'Copy error report'; }, 2000);
+}
+
+function wireCrash() {
+  $('crash-lookup').addEventListener('click', crashLookup);
+  $('crash-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') crashLookup(); });
+  $('crash-copy').addEventListener('click', copyCrashReport);
 }
 
 // While the game runs, VISE's log fills: PLAY's line follows it (at most every 5 s).
@@ -2656,6 +2983,10 @@ function showInfo(info) {
   if (groupOf(chosen)) groupPick[groupOf(chosen).id] = chosen;
   consoleChoice = info.console || 'series-x';
   gpuMaker = info.gpu || null;
+  hideWhilePlaying = !!info.hide_while_playing;
+  $('hide-switch').setAttribute('aria-checked', String(hideWhilePlaying));
+  consoleWindow = !!info.console_window;
+  $('console-window-switch').setAttribute('aria-checked', String(consoleWindow));
   showConsole();
   $('version').textContent = info.version;
   $('game-path').textContent = info.game_found ? info.game : `Not found: ${info.game}`;
@@ -2882,6 +3213,16 @@ function startMedia() {
     await act('set_playtime', { on: !playtime.enabled });
     await loadPlaytime();
   });
+  $('hide-switch').addEventListener('click', async () => {
+    if (await act('set_hide_while_playing', { on: !hideWhilePlaying }) === undefined) return;
+    hideWhilePlaying = !hideWhilePlaying;
+    $('hide-switch').setAttribute('aria-checked', String(hideWhilePlaying));
+  });
+  $('console-window-switch').addEventListener('click', async () => {
+    if (await act('set_console_window', { on: !consoleWindow }) === undefined) return;
+    consoleWindow = !consoleWindow;
+    $('console-window-switch').setAttribute('aria-checked', String(consoleWindow));
+  });
   $('volume').addEventListener('input', () => setMedia('volume', Number($('volume').value)));
   $('sound-pick').addEventListener('click', pickMusic);
   $('sound-remove').addEventListener('click', removeMusic);
@@ -2924,6 +3265,8 @@ function wire() {
   for (const button of document.querySelectorAll('[data-open]')) {
     button.addEventListener('click', () => act('open_folder', { which: button.dataset.open }));
   }
+  wireMods();
+  wireCrash();
   $('kira-version').addEventListener('change', () => chooseRuntime($('kira-version').value));
   $('preset').addEventListener('change', () => {
     showPresetHint();
@@ -2990,6 +3333,7 @@ function wire() {
     chip.addEventListener('click', () => { if (buildWatch) setBwFilter(chip); });
   }
   $('check-update').addEventListener('click', () => act('check_update'));
+  $('open-changelog').addEventListener('click', () => invoke('open_changelog').catch((e) => showError(String(e))));
   $('install-update').addEventListener('click', () => {
     setSplash(true);
     act('install_update');

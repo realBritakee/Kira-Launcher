@@ -29,6 +29,12 @@
   const DAY = 86400;
   // VISE (V1): the demo's CNF builds start with it installed; the buttons change this sample state only.
   const vise = { installed: true, on: true };
+  // Mods (M2): two sample entries, since Kira's own list starts short; the buttons change this sample state only.
+  const DEMO_MODS = [
+    { id: 'sample-wheel', name: 'Steering wheel support', author: 'sample', summary: 'Sample entry: a plugin that reads a racing wheel.', repo: 'sample/steering-wheel', kind: 'plugin', tag: 'v1.2.0', size: 184320, files: ['plugins/sample-wheel.asi'] },
+    { id: 'sample-hud', name: 'Speedometer script', author: 'sample', summary: 'Sample entry: a Luau script that shows the speed.', repo: 'sample/speedometer', kind: 'script', tag: 'v0.4.1', size: 8192, files: ['scripts/speedometer.luau'] },
+  ];
+  const mods = { 'sample-hud': { version: 'v0.3.0', enabled: true } };
   const playtime = {
     on: true,
     sessions: [
@@ -42,6 +48,26 @@
 
   const wait = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
   const runtime = (id) => state.runtimes.find((r) => r.id === id);
+  function modsView(id) {
+    const entries = DEMO_MODS.map((m) => {
+      const have = mods[m.id];
+      const state = have
+        ? { installed: true, version: have.version, enabled: have.enabled, complete: true, missing: [] }
+        : { installed: false, version: null, enabled: false, complete: false, missing: [] };
+      const to = m.files[0];
+      return {
+        id: m.id, name: m.name, author: m.author, summary: m.summary, repo: m.repo, asset: '*.zip', kind: m.kind, runtimes: ['cnf', 'cnf-amd'],
+        install: [{ from: to.split('/')[1], to }], settings: [], needs_vise: null, can_switch: true, state,
+      };
+    });
+    return {
+      folder: `C:\\Users\\you\\AppData\\Local\\kira\\runtimes\\${id}\\bin`,
+      vise: vise.installed ? { version: '0.3.2', enabled: vise.on } : null,
+      mods: entries,
+      untracked: ['plugins/my-own-tweak.asi'],
+      error: null,
+    };
+  }
   const savesNow = () => ({ ...copy(state.saves), did: [], running: state.run.running });
 
   // ---- demo-only bits on the page: the "Demo" tag and a note for what the real launcher would open ----
@@ -143,6 +169,10 @@
     addLines(startLines(r));
     if (!r.added) later(900, () => addLines(['shader cache: 155 replacements read, 0 refused', 'title mapped, save folder found']));
     later(1800, () => addLines(['Demo: the game would start now. This page runs on sample data, nothing starts on your PC.']));
+    const after = [];
+    if (state.info.console_window) after.push('open a small console window with these lines');
+    if (state.info.hide_while_playing) after.push('go to the tray and come back when the game ends');
+    if (after.length) tell(`the real launcher would ${after.join(' and ')} now.`);
     return null;
   }
 
@@ -152,6 +182,26 @@
     addLines(['> Stopped: the game ended (code 0).']);
     return null;
   }
+
+  // The Crash page's sample data: a few of the real table's codes (Microsoft's NTSTATUS and DXGI lists) and the problem list.
+  const CRASH_CODES = {
+    3221225477: ['STATUS_ACCESS_VIOLATION', 'The game used memory it must not touch. Most often the graphics driver or a shader is behind it.', 'Update the graphics driver (Stats > PC check). On a Radeon card keep "AMD crash fix" on default in the build\'s settings. Then try "Without mods" on PLAY.'],
+    3221225781: ['STATUS_DLL_NOT_FOUND', 'A file the game needs was not found next to it.', 'Remove the build on the Runtimes page and install it again. An antivirus can also take a file out: look at its history.'],
+    2289696773: ['DXGI_ERROR_DEVICE_REMOVED', 'Windows lost the graphics card while the game ran: the card was removed or its driver was reset or updated.', 'On a Radeon card keep "AMD crash fix" on default in the build\'s settings and update the graphics driver. Lower the graphics settings if it comes back.'],
+  };
+  const crashMeaning = (code) => {
+    const known = CRASH_CODES[code];
+    return { code, hex: `0x${code.toString(16).toUpperCase().padStart(8, '0')}`, name: known ? known[0] : null, meaning: known ? known[1] : null, fix: known ? known[2] : null };
+  };
+  const crashSample = (ago, run, code, log) => ({ at: Math.floor(Date.now() / 1000) - ago, run, ...crashMeaning(code), log });
+  const CRASH_PROBLEMS = [
+    { title: 'Crash on a Radeon card', signs: 'The game ends on entering the world, in a cutscene or in the gun shop; the code is often 0x887A0005 (device removed) or 0xC0000005.', fix: 'Keep "AMD crash fix (heap first lane)" on default in the build\'s settings; "Analyze" there names what to change.', page: 'cnfset', page_name: 'CNF settings' },
+    { title: 'CNF Original closes on a Radeon card', signs: 'It stops while the AMD driver prepares the shaders.', fix: 'CNF Original is for NVIDIA cards. On a Radeon card use CNF AMD optimized.', page: 'runtimes', page_name: 'Runtimes' },
+    { title: 'Crash after installing a mod', signs: 'The game ran before the mod and ends now, or does not reach the menu.', fix: 'Press "Without mods" on PLAY to check. If it runs, turn the newest mod off on the Mods page.', page: 'mods', page_name: 'Mods' },
+    { title: 'Out of memory in long sessions', signs: 'The game ends after a while, often with 0xC0000017.', fix: 'Give Windows a pagefile of 32 GB or more; the PC details show the one you have.', page: 'stats', page_name: 'Stats' },
+    { title: 'The game does not start or ends at once', signs: 'The log stays short or empty.', fix: 'Read the PC check: Resizable BAR, graphics driver, free space and the game on an SSD. Reinstall the build if a file is named missing.', page: 'stats', page_name: 'Stats' },
+  ];
+  const crashes = [crashSample(3 * 3600, 'CNF AMD optimized', 3221225477, 'play.log'), crashSample(30 * 3600, 'CNF AMD optimized', 2289696773, 'play.log')];
 
   // What the launcher's playtime_summary answers, worked out from the sample sessions.
   function playtimeNow() {
@@ -523,6 +573,17 @@
     open_link({ url }) {
       return openLink(url);
     },
+    changelog() {
+      // The real window reads GitHub's release list; the demo has no such window (see open_changelog).
+      return { entries: [], note: null, limited_until: null };
+    },
+    open_changelog() {
+      // The real launcher opens its "What's new" window; here the same notes open on GitHub.
+      return openLink('https://github.com/realBritakee/Kira-Launcher/releases');
+    },
+    open_release({ url }) {
+      return openLink(url);
+    },
     check_update() {
       return checkUpdate();
     },
@@ -536,6 +597,51 @@
     set_playtime({ on }) {
       playtime.on = !!on;
       return null;
+    },
+    set_hide_while_playing({ on }) {
+      state.info.hide_while_playing = !!on;
+      return null;
+    },
+    set_console_window({ on }) {
+      state.info.console_window = !!on;
+      return null;
+    },
+    console_lines({ since }) {
+      const from = Math.min(Math.max(0, Number(since) || 0), state.lines.length);
+      const r = state.run;
+      return { lines: state.lines.slice(from), next: state.lines.length, running: !!r.running, run_name: r.name || '', log: r.log || null };
+    },
+    show_kira() {
+      return null;
+    },
+    crash_info() {
+      return { last: crashes[0], recent: crashes, problems: CRASH_PROBLEMS };
+    },
+    crash_lookup({ code }) {
+      const text = String(code).trim();
+      if (!text) throw 'Type an exit code first.';
+      const hexForm = /^0x[0-9a-f]+$/i.test(text) ? parseInt(text.slice(2), 16) : null;
+      const value = hexForm !== null ? hexForm : /^\d+$/.test(text) ? Number(text) : /^-\d+$/.test(text) ? Number(text) + 2 ** 32 : null;
+      if (value === null || !Number.isInteger(value) || value < 0 || value > 0xFFFFFFFF) {
+        throw `"${text}" is not an exit code. Write it as 3221225477 or 0xC0000005.`;
+      }
+      return crashMeaning(value);
+    },
+    crash_report() {
+      const last = crashes[0];
+      return [
+        'Kira Launcher (demo)',
+        `Build: ${last.run}`,
+        `Last crash: ${last.run} ended with code ${last.code} (${last.hex}), ${last.name}`,
+        'VISE 0.3.2, on',
+        'Mods: none installed by Kira',
+        '',
+        'PC',
+        'Sample PC: this demo reads nothing from your computer.',
+        '',
+        'Last 3 log lines',
+        ...state.lines.slice(-3),
+      ].join('\n');
     },
     vise_info({ runtime }) {
       const installed = vise.installed ? { version: '0.3.2', enabled: vise.on } : null;
@@ -564,6 +670,30 @@
     open_vise_folder({ which }) {
       tell(`Kira would open VISE's ${which} folder in Explorer.`);
       return null;
+    },
+    mods_list({ runtime }) {
+      return modsView(runtime);
+    },
+    mods_newest() {
+      return {
+        found: DEMO_MODS.map((m) => ({ id: m.id, tag: m.tag, size: m.size, update: !!mods[m.id] && mods[m.id].version !== m.tag, error: null })),
+        limited_until: null,
+      };
+    },
+    async install_mod({ id }) {
+      await wait(900);
+      const m = DEMO_MODS.find((x) => x.id === id);
+      mods[id] = { version: m.tag, enabled: true };
+      tell('this copy has no PC to write to; the real launcher downloads the release, checks it and writes its files into VISE\'s folders.');
+      return { state: { installed: true, version: m.tag, enabled: true, complete: true, missing: [] }, kept: [] };
+    },
+    set_mod({ id, on }) {
+      mods[id].enabled = !!on;
+      return null;
+    },
+    remove_mod({ id }) {
+      delete mods[id];
+      return [];
     },
     play_without_mods() {
       return play();
