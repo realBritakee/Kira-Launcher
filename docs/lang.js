@@ -106,7 +106,7 @@ window.SiteLang = (() => {
       const description = document.querySelector('meta[name="description"]');
       if (description) description.content = t(`${page}.desc`);
     }
-    for (const select of root.querySelectorAll('[data-lang-select]')) select.value = code;
+    for (const menu of root.querySelectorAll('[data-lang-select]')) markChosen(menu);
   }
 
   /** Switches to `lang` (a code of LANGUAGES; anything else is English) and redraws the page. */
@@ -127,23 +127,118 @@ window.SiteLang = (() => {
     document.dispatchEvent(new CustomEvent('site-language', { detail: code }));
   }
 
-  function fillSelects() {
-    for (const select of document.querySelectorAll('[data-lang-select]')) {
-      select.replaceChildren(...LANGUAGES.map(([c, name]) => {
-        const option = document.createElement('option');
-        option.value = c;
-        option.textContent = name;
-        option.lang = c;
-        return option;
-      }));
-      select.addEventListener('change', () => {
-        remember(select.value);
-        use(select.value).catch((e) => console.error(e));
-      });
+  /** The short label of a language: EN, DE, PT-BR, ZH. */
+  const shortCode = (c) => (c === 'zh-Hans' ? 'ZH' : c.toUpperCase());
+
+  const GLOBE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" ' +
+    'stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/>' +
+    '<path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>';
+
+  /** Shows which language is chosen: the short code on the button, the highlighted row in the list. */
+  function markChosen(menu) {
+    const label = menu.querySelector('.lang-code');
+    if (label) label.textContent = shortCode(code);
+    for (const option of menu.querySelectorAll('[role="option"]')) {
+      option.setAttribute('aria-selected', String(option.dataset.code === code));
     }
   }
 
-  fillSelects();
+  /** Builds the language list in a [data-lang-select] element: a button with a globe and the short code that opens a list. */
+  function buildMenu(menu) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'lang-button';
+    button.setAttribute('aria-haspopup', 'listbox');
+    button.setAttribute('aria-expanded', 'false');
+    button.dataset.i18nLabel = 'lang.label';
+    button.innerHTML = `${GLOBE}<span class="lang-code"></span>`;
+
+    const list = document.createElement('ul');
+    list.className = 'lang-list';
+    list.setAttribute('role', 'listbox');
+    list.dataset.i18nLabel = 'lang.label';
+    list.hidden = true;
+    for (const [c, name] of LANGUAGES) {
+      const item = document.createElement('li');
+      item.setAttribute('role', 'option');
+      item.tabIndex = -1;
+      item.dataset.code = c;
+      item.lang = c;
+      item.innerHTML = '<span class="lang-short"></span><span class="lang-name"></span>';
+      item.firstChild.textContent = shortCode(c);
+      item.lastChild.textContent = name;
+      list.append(item);
+    }
+    menu.replaceChildren(button, list);
+
+    const options = () => Array.from(list.children);
+    const isOpen = () => !list.hidden;
+
+    function close(returnFocus) {
+      list.hidden = true;
+      button.setAttribute('aria-expanded', 'false');
+      if (returnFocus) button.focus();
+    }
+
+    function open() {
+      list.hidden = false;
+      list.style.left = '';
+      list.style.right = '0';
+      // Keep the whole list on the screen when the button sits near the left edge (narrow phones).
+      const box = list.getBoundingClientRect();
+      if (box.left < 8) {
+        list.style.right = 'auto';
+        list.style.left = `${8 - menu.getBoundingClientRect().left}px`;
+      }
+      button.setAttribute('aria-expanded', 'true');
+      const chosen = options().find((o) => o.dataset.code === code) || options()[0];
+      chosen.scrollIntoView({ block: 'nearest' });
+      chosen.focus();
+    }
+
+    function choose(item) {
+      close(true);
+      if (item.dataset.code === code) return;
+      remember(item.dataset.code);
+      use(item.dataset.code).catch((e) => console.error(e));
+    }
+
+    button.addEventListener('click', () => (isOpen() ? close(false) : open()));
+    button.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        open();
+      }
+    });
+    list.addEventListener('click', (e) => {
+      const item = e.target.closest('[role="option"]');
+      if (item) choose(item);
+    });
+    list.addEventListener('keydown', (e) => {
+      const all = options();
+      const at = all.indexOf(document.activeElement);
+      const move = (i) => {
+        e.preventDefault();
+        all[(i + all.length) % all.length].focus();
+      };
+      if (e.key === 'ArrowDown') move(at + 1);
+      else if (e.key === 'ArrowUp') move(at - 1);
+      else if (e.key === 'Home') move(0);
+      else if (e.key === 'End') move(all.length - 1);
+      else if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        if (at >= 0) choose(all[at]);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        close(true);
+      } else if (e.key === 'Tab') close(false);
+    });
+    document.addEventListener('click', (e) => {
+      if (isOpen() && !menu.contains(e.target)) close(false);
+    });
+  }
+
+  for (const menu of document.querySelectorAll('[data-lang-select]')) buildMenu(menu);
   const start = first();
   document.documentElement.lang = start;
   const ready = use(start).catch((e) => console.error(e));

@@ -51,6 +51,8 @@
   "demo.try": "Dene",
   "demo.note": "Örnek verilerle gerçek başlatıcı. Hiçbir şey kurulmaz veya başlatılmaz.",
   "demo.close": "Demoyu kapat",
+  "shot.open": "Resmi büyüt",
+  "shot.close": "Resmi kapat",
   "demo.frame": "Örnek verilerle Kira Launcher demosu",
 
   "what.1.h": "Tek tıkla kur",

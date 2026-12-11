@@ -51,6 +51,8 @@
   "demo.try": "Essayer",
   "demo.note": "Le vrai lanceur avec des données d'exemple. Rien n'est installé ni lancé.",
   "demo.close": "Fermer la démo",
+  "shot.open": "Agrandir l'image",
+  "shot.close": "Fermer l'image",
   "demo.frame": "Démo de Kira Launcher avec des données d'exemple",
 
   "what.1.h": "Installez en un clic",

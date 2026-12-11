@@ -51,6 +51,8 @@
   "demo.try": "试用",
   "demo.note": "这是带示例数据的真实启动器。不会安装或启动任何内容。",
   "demo.close": "关闭演示",
+  "shot.open": "放大图片",
+  "shot.close": "关闭图片",
   "demo.frame": "带示例数据的 Kira Launcher 演示",
 
   "what.1.h": "一键安装",

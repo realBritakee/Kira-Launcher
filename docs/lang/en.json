@@ -51,6 +51,8 @@
   "demo.try": "Try it",
   "demo.note": "The real launcher with sample data. Nothing is installed or started.",
   "demo.close": "Close the demo",
+  "shot.open": "Enlarge the picture",
+  "shot.close": "Close the picture",
   "demo.frame": "Kira Launcher demo with sample data",
 
   "what.1.h": "Install in one click",

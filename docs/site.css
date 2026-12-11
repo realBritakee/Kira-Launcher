@@ -79,13 +79,33 @@ p { margin: 0; }
 .btn-line:hover { border-color: var(--text); }
 .btn-small { height: 40px; padding: 0 18px; font-size: 13px; }
 .top .btn-small { flex: none; }
-.lang {
-  flex: none; height: 40px; max-width: 170px; padding: 0 10px; border-radius: 8px;
-  background: var(--black); color: var(--text); border: 1px solid rgba(255, 255, 255, 0.35);
-  font: 400 14px/1 'Saira', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif; cursor: pointer;
+/* Language list: a globe button with the short code; the list shows code and name, the chosen row in orange. */
+.lang { position: relative; flex: none; font-family: 'Saira', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif; }
+.lang-button {
+  display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border-radius: 8px;
+  background: var(--black); color: var(--text); border: 1px solid rgba(255, 255, 255, 0.35); cursor: pointer;
+  font: 700 13px/1 inherit; letter-spacing: 0.12em;
 }
-.lang:hover { border-color: var(--text); }
-.lang option { background: var(--panel); color: var(--text); }
+.lang-button svg { width: 18px; height: 18px; flex: none; color: var(--text-2); }
+.lang-button:hover, .lang-button[aria-expanded="true"] { border-color: var(--text); }
+.lang-button:hover svg, .lang-button[aria-expanded="true"] svg { color: var(--text); }
+.lang-list {
+  position: absolute; top: calc(100% + 8px); right: 0; z-index: 20; min-width: 240px; max-height: min(70vh, 480px);
+  margin: 0; padding: 6px; list-style: none; overflow-y: auto;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
+}
+.lang-list[hidden] { display: none; }
+.lang-list li {
+  display: flex; align-items: center; gap: 14px; height: 40px; padding: 0 12px; border-radius: 6px;
+  color: var(--text); font-size: 15px; cursor: pointer; outline: none;
+}
+.lang-short { flex: none; width: 52px; font-size: 12px; font-weight: 700; letter-spacing: 0.12em; color: var(--text-2); }
+.lang-name { white-space: nowrap; }
+.lang-list li:hover, .lang-list li:focus-visible { background: rgba(255, 255, 255, 0.08); }
+.lang-list li:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
+.lang-list li[aria-selected="true"] { background: rgba(255, 164, 0, 0.14); color: var(--accent); }
+.lang-list li[aria-selected="true"] .lang-short { color: var(--accent); }
+.lang-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* Title area */
 .hero { position: relative; overflow: hidden; border-bottom: 1px solid var(--line); background: var(--black); }
@@ -120,6 +140,23 @@ p { margin: 0; }
 .demo-backdrop { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, 0.82); }
 .demo-close[hidden], .demo-backdrop[hidden], .demo-line[hidden], .demo-cover[hidden] { display: none; }
 body.demo-open { overflow: hidden; }
+/* A screenshot shown large (site.js): the same dark layer and close button as the demo */
+.zoomable { cursor: zoom-in; display: block; }
+.zoomable:hover { box-shadow: inset 0 0 0 1px var(--accent); outline: 1px solid var(--accent); outline-offset: -1px; }
+.zoomable:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.zoom { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: rgba(0, 0, 0, 0.86); padding: 56px 16px 16px; }
+.zoom[hidden] { display: none; }
+.zoom-image {
+  display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain;
+  border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 8px; background: var(--panel); cursor: default;
+}
+.zoom-close {
+  position: fixed; top: 8px; right: 16px; z-index: 61; width: 40px; height: 40px;
+  display: grid; place-items: center; border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 8px;
+  background: var(--black); color: var(--text); cursor: pointer;
+}
+.zoom-close:hover { border-color: var(--text); }
+.zoom-close svg { width: 20px; height: 20px; }
 @media (min-width: 901px) {
   .demo.has-demo .demo-slot { aspect-ratio: 16 / 9; }
   .demo.has-demo .demo-box { position: absolute; inset: 0; }
@@ -239,8 +276,9 @@ footer nav a { color: var(--text-2); }
   .nav { display: none; }
   .top .wrap { gap: 10px; }
   .top .btn-small { padding: 0 12px; font-size: 12px; letter-spacing: 0.04em; }
-  .lang { max-width: 108px; padding: 0 6px; font-size: 13px; }
   .lang { margin-left: auto; }
+  .lang-button { padding: 0 9px; gap: 6px; }
+  .lang-list { min-width: 220px; }
   .hero .wrap { padding-top: 48px; padding-bottom: 48px; }
   .hero h1 { font-size: 34px; }
   .section-head h2 { font-size: 28px; }

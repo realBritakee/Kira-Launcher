@@ -135,3 +135,80 @@
     .then(function () { return lang ? lang.ready : null; })
     .then(render);
 })();
+
+// The screenshots on the home page open large over the page (click, Enter or Space; Esc, the button or a click on
+// the dark area closes). The picture in the demo box is left to demo-frame.js.
+(function () {
+  'use strict';
+  const shots = Array.from(document.querySelectorAll('.shot img:not(.demo-still)'));
+  if (!shots.length) return;
+  const lang = window.SiteLang;
+  const t = lang ? lang.t : function (key) { return key; };
+  let layer = null;
+  let big = null;
+  let closer = null;
+  let from = null;
+
+  function build() {
+    layer = document.createElement('div');
+    layer.className = 'zoom';
+    layer.hidden = true;
+    big = document.createElement('img');
+    big.className = 'zoom-image';
+    closer = document.createElement('button');
+    closer.type = 'button';
+    closer.className = 'zoom-close';
+    closer.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
+    layer.append(big, closer);
+    document.body.append(layer);
+    closer.addEventListener('click', close);
+    layer.addEventListener('click', function (e) { if (e.target !== big) close(); });
+  }
+
+  function labels() {
+    shots.forEach(function (img) { img.setAttribute('aria-label', t('shot.open') + ': ' + img.alt); });
+    if (closer) {
+      closer.setAttribute('aria-label', t('shot.close'));
+      closer.title = t('shot.close');
+    }
+  }
+
+  function open(img) {
+    if (!layer) {
+      build();
+      labels();
+    }
+    from = img;
+    big.src = img.currentSrc || img.src;
+    big.alt = img.alt;
+    layer.hidden = false;
+    document.body.classList.add('demo-open');
+    closer.focus();
+  }
+
+  function close() {
+    if (!layer || layer.hidden) return;
+    layer.hidden = true;
+    document.body.classList.remove('demo-open');
+    if (from) from.focus();
+  }
+
+  shots.forEach(function (img) {
+    img.classList.add('zoomable');
+    img.tabIndex = 0;
+    img.setAttribute('role', 'button');
+    img.addEventListener('click', function () { open(img); });
+    img.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        open(img);
+      }
+    });
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') close();
+  });
+  document.addEventListener('site-language', labels);
+  labels();
+})();
