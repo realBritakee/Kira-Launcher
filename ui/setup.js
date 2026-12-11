@@ -402,6 +402,7 @@ async function start() {
   $('su-lang').addEventListener('change', chooseLanguage);
   drawPc();
   drawRuntimes();
+  DataFolder.mount($('su-data'), () => refreshRuntimes().catch((e) => showError('su-rt-error', e)));
   // No Windows frame: Kira's own buttons; the bar drags the window (data-tauri-drag-region).
   const win = window.__TAURI__.window.getCurrentWindow();
   $('win-min').addEventListener('click', () => win.minimize());

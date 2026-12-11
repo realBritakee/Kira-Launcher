@@ -562,6 +562,36 @@
     runtime_states() {
       return copy(state.runtimes);
     },
+    choose_data_folder() {
+      return 'D:\\Kira';
+    },
+    data_move_plan({ target }) {
+      return {
+        from: 'C:\\Users\\you\\AppData\\Local\\kira',
+        to: target,
+        entries: ['cache', 'runtimes'],
+        files: 1240,
+        bytes: 5905580032,
+        same_drive: false,
+        back: false,
+        free: 214748364800,
+      };
+    },
+    move_data() {
+      tell('Kira would copy its data to the new folder, check the copy and remove the old one.');
+      return null;
+    },
+    data_move_state() {
+      return {
+        phase: 'idle',
+        done: 0,
+        total: 0,
+        error: null,
+        left: [],
+        folder: 'C:\\Users\\you\\AppData\\Local\\kira',
+        default_folder: 'C:\\Users\\you\\AppData\\Local\\kira',
+      };
+    },
     pick_game() {
       tell('Kira would ask for the game\'s program (game_scarlett_master.exe).');
       return null;

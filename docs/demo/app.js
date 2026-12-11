@@ -41,6 +41,8 @@ const EXPERIMENTAL = ['larp-neo'];
 const FROM_FILE = ['cnf'];
 const PAGES = ['play', 'runtimes', 'watcher', 'stats', 'settings', 'cnfset', 'profiles', 'mods', 'crash'];
 let pageNow = 'play';
+// Settings > Folders > Kira's data folder (datafolder.js), mounted once the page is wired.
+let dataFolder = null;
 
 function el(tag, cls, text) {
   const node = document.createElement(tag);
@@ -85,6 +87,7 @@ function showPage(name) {
   if (['stats', 'runtimes'].includes(name) && !pcChecked) runPcCheck();
   if (name === 'stats') startLive(); else stopLive();
   if (name === 'settings') loadBuildTools().catch((e) => showError(String(e)));
+  if (name === 'settings' && dataFolder) dataFolder.refresh();
   if (name === 'mods') openMods();
   if (name === 'crash') loadCrash();
   if (['runtimes', 'watcher'].includes(name) && !runtimesChecked) {
@@ -727,7 +730,7 @@ const CNF_TEXT = {
   },
   larp: {
     title: 'cnf.v.larp',
-    repo: 'git.larpcity.xyz/larpcity/larp',
+    repo: 'github.com/larpcity/larp',
     desc: (gpu, r) => {
       const picked = (r && r.picked) || (gpu && gpu !== 'amd' ? 'nvidia' : 'amd');
       const build = picked === 'nvidia' ? t('cnf.card.larp.nvidia') : t('cnf.card.larp.amd');
@@ -3794,6 +3797,7 @@ function wire() {
   wireMenus();
   wireMods();
   wireCrash();
+  dataFolder = DataFolder.mount($('data-folder'), () => act('check_runtimes'));
   $('kira-version').addEventListener('change', () => chooseRuntime($('kira-version').value));
   $('preset').addEventListener('change', () => {
     showPresetHint();
@@ -3827,6 +3831,7 @@ function wire() {
   // The setup window closed: show HOME with the game and runtime it chose (and its option switches).
   window.__TAURI__.event.listen('setup-closed', async () => {
     showInfo(await invoke('info'));
+    if (dataFolder) dataFolder.refresh();
     loadPlaytime();
     showPage('play');
   }).catch((e) => showError(String(e)));

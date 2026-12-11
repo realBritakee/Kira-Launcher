@@ -359,7 +359,7 @@ mod tests {
     }
 
     const PAGES: &[&str] = &["setup.html", "index.html", "changelog.html", "console.html"];
-    const SCRIPTS: &[&str] = &["setup.js", "app.js", "i18n.js", "changelog.js", "console.js"];
+    const SCRIPTS: &[&str] = &["setup.js", "app.js", "datafolder.js", "i18n.js", "changelog.js", "console.js"];
 
     #[test]
     fn every_key_the_pages_use_is_in_english() {
@@ -784,8 +784,11 @@ mod tests {
     // The website (public/docs, LNg) has its own language files, `docs/lang/<code>.json`, for the same codes.
     // Its texts are plain strings (no plurals); some hold <code>, <strong> or a link, which every language keeps.
 
+    /// The website folder: `public\docs` here, `docs` in the public source, where the launcher is the root.
     fn docs() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("public").join("docs")
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let here = root.join("public").join("docs");
+        if here.is_dir() { here } else { root.join("docs") }
     }
 
     fn site_texts(code: &str) -> BTreeMap<String, String> {

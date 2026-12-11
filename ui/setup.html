@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title data-i18n="setup.title">Set up Kira</title>
-  <link rel="stylesheet" href="style.css?v=57">
+  <link rel="stylesheet" href="style.css?v=58">
 </head>
 <body class="cl-body su-body">
   <div class="win-bar" data-tauri-drag-region>
@@ -77,6 +77,11 @@
           <button class="btn btn-accent" id="su-install" type="button" data-i18n="setup.rt.install" disabled>Install</button>
           <button class="btn" id="su-rt-other" type="button" aria-expanded="false" aria-controls="su-runtimes" data-i18n="setup.rt.other">Choose another</button>
         </div>
+        <div class="su-data su-indent">
+          <span class="su-now-name" data-i18n="data.name">Kira's data folder</span>
+          <span class="su-meta" data-i18n="data.desc">Runtimes, downloads, build tools, caches, profiles and logs. The installed Kira and its updater stay where they are.</span>
+          <div id="su-data"></div>
+        </div>
       </li>
       <li class="su-card" id="su-options">
         <div class="su-head">
@@ -126,6 +131,7 @@
     <button class="btn btn-accent" id="su-done" type="button" data-i18n="setup.done" hidden>Done</button>
   </footer>
   <script src="i18n.js"></script>
+  <script src="datafolder.js"></script>
   <script src="setup.js"></script>
 </body>
 </html>

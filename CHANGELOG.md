@@ -2,6 +2,19 @@
 
 All notable changes to the Kira Launcher. Newest first.
 
+## 1.4.1 - Move Kira's data to another drive, a community link
+
+- Kira's data folder (runtimes, profiles, logs, lists) can live on another drive: Settings > Folders and the
+  Runtime step of the setup window show it with "Change" and "Use Kira's folder". The move shows its plan and the
+  space needed, copies with a progress bar, checks every file, switches, then removes the old copy; a failed move
+  leaves the data where it was. It waits while a game, an install or build, an update or a VISE change runs.
+- Kira itself, its update files and `launcher.json` stay in `%LOCALAPPDATA%\kira`; `launcher.json` holds the pointer.
+- LarpCity is read from github.com/larpcity/larp again (releases, files with their SHA-256, shader sources): its own
+  Forgejo site now answers the source download with a Cloudflare check (403), which stopped Install.
+- A runtime download or checksum file that the site refuses for a moment (403 or 429) is tried again twice, after
+  4 and 12 seconds, before the "site refused" message shows.
+- Link to the Kira Games community on Fluxer in the README and in the website footer.
+
 ## 1.4.0 - Eleven languages, right-click menus, a new Runtimes page, builds with their own launcher
 
 - Kira and its website speak English, German, Spanish, French, Portuguese (Brazil and Portugal), Polish, Turkish,

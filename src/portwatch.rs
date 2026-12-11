@@ -369,7 +369,7 @@ pub fn parse(json: &str) -> Result<Board, String> {
 
 /// `%LOCALAPPDATA%\kira\<name>`: `portwatch.json` (tracker) and `portwatch-lab.json` (the Lab).
 fn cache_file(name: &str) -> Result<PathBuf, String> {
-    Ok(crate::config::kira_home().ok_or_else(|| tr("err.localappdata"))?.join(name))
+    Ok(crate::config::data_home().ok_or_else(|| tr("err.localappdata"))?.join(name))
 }
 
 fn made_at(file: &Path) -> Option<SystemTime> {

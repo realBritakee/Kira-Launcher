@@ -407,7 +407,7 @@ fn game_file(dir: &Path) -> Option<PathBuf> {
 
 /// Where the files' contents before the last save are kept: `%LOCALAPPDATA%\kira\settings-undo\<build>`.
 pub fn undo_dir(build: &str) -> Option<PathBuf> {
-    Some(crate::config::kira_home()?.join(UNDO).join(build))
+    Some(crate::config::data_home()?.join(UNDO).join(build))
 }
 
 fn read(path: &Path) -> Result<String, String> {

@@ -50,7 +50,7 @@ pub fn parse(text: &str) -> Report {
 /// "no game chosen".
 pub fn pc_check(game: &Path) -> Result<Report, String> {
     let game = Some(game).filter(|g| !g.as_os_str().is_empty());
-    let report = crate::pc::report(game, crate::config::kira_home().as_deref());
+    let report = crate::pc::report(game, crate::config::data_home().as_deref());
     if report.checks.is_empty() {
         return Err(crate::lang::tr("err.pc.nothing"));
     }

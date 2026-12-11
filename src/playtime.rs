@@ -311,7 +311,7 @@ fn process_running(pid: u32, started: u64) -> bool {
 
 /// `%LOCALAPPDATA%\kira` (the same folder as `launcher.json`).
 pub fn dir() -> Option<PathBuf> {
-    crate::config::kira_home()
+    crate::config::data_home()
 }
 
 #[cfg(test)]

@@ -13,6 +13,7 @@ mod cnf_build;
 mod config;
 mod console;
 mod crash;
+mod datamove;
 mod feed;
 mod game;
 mod github;
@@ -54,6 +55,8 @@ struct State {
     presets: config::Presets,
     update: update::Shared,
     runtimes: runtimes::Shared,
+    /// The move of Kira's data folder (FD1b).
+    datamove: datamove::Shared,
 }
 
 #[derive(Serialize)]
@@ -540,6 +543,7 @@ fn check_update(state: tauri::State<'_, State>) -> Result<(), String> {
 /// Installs the offered release, then the installed launcher starts and this one closes.
 #[tauri::command]
 fn install_update(app: tauri::AppHandle, state: tauri::State<'_, State>) -> Result<(), String> {
+    not_moving(&state)?;
     if game_running(&mut lock(&state.run)) {
         return Err(lang::tr("err.game.running"));
     }
@@ -616,7 +620,16 @@ fn set_test_releases(state: tauri::State<'_, State>, id: String, on: bool) -> Re
     runtimes::check_runtime(&state.runtimes, &id, &state.choices)
 }
 
+/// Kira's data folder is being moved: nothing that reads or writes the data may start meanwhile.
+fn not_moving(state: &State) -> Result<(), String> {
+    if datamove::working(&state.datamove) {
+        return Err(lang::tr("data.err.moving"));
+    }
+    Ok(())
+}
+
 fn runtime_free(state: &State) -> Result<(), String> {
+    not_moving(state)?;
     if game_running(&mut lock(&state.run)) {
         return Err(lang::tr("err.game.running"));
     }
@@ -1443,9 +1456,66 @@ impl Drop for ViseBusy {
     }
 }
 
+/// Kira's data may move: no game, no install or build, no update, no VISE change.
+fn data_free(state: &State) -> Result<(), String> {
+    if game_running(&mut lock(&state.run)) {
+        return Err(lang::tr("err.game.running"));
+    }
+    if updating(state) || runtimes::working(&state.runtimes) || VISE_BUSY.load(std::sync::atomic::Ordering::SeqCst) {
+        return Err(lang::tr("err.wait.install"));
+    }
+    not_moving(state)
+}
+
+/// The Windows folder dialog for Kira's new data folder (FD1c); `None` when cancelled. Nothing is changed:
+/// the page asks `data_move_plan` and, after the player's OK, `move_data`.
+#[tauri::command]
+async fn choose_data_folder(window: tauri::Window) -> Result<Option<String>, String> {
+    let start = config::data_home().and_then(|d| d.parent().map(PathBuf::from));
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        let mut dialog = rfd::FileDialog::new().set_title(lang::tr("dlg.data.folder")).set_parent(&window);
+        if let Some(dir) = start.filter(|d| d.is_dir()) {
+            dialog = dialog.set_directory(dir);
+        }
+        dialog.pick_folder()
+    })
+    .await
+    .map_err(|e| failed("err.file.dialog", e))?;
+    Ok(picked.map(|p| p.display().to_string()))
+}
+
+/// What moving Kira's data to the folder `target` would do (FD1b), or why it cannot be done: its entries, size
+/// and the room on the new drive. Nothing is changed.
+#[tauri::command]
+async fn data_move_plan(state: tauri::State<'_, State>, target: String) -> Result<datamove::Plan, String> {
+    data_free(&state)?;
+    tauri::async_runtime::spawn_blocking(move || datamove::check(&target))
+        .await
+        .map_err(|e| failed("data.err.stopped", e))?
+}
+
+/// Moves Kira's data to the folder `target` (or back, when it is Kira's own folder) on its own thread; the page
+/// follows it with `data_move_state`.
+#[tauri::command]
+async fn move_data(state: tauri::State<'_, State>, target: String) -> Result<(), String> {
+    data_free(&state)?;
+    let plan = tauri::async_runtime::spawn_blocking(move || datamove::check(&target))
+        .await
+        .map_err(|e| failed("data.err.stopped", e))??;
+    data_free(&state)?;
+    datamove::start(&state.datamove, &state.choices, plan)
+}
+
+/// The move's progress and where the data lives now.
+#[tauri::command]
+fn data_move_state(state: tauri::State<'_, State>) -> datamove::View {
+    datamove::view(&state.datamove)
+}
+
 /// A change of VISE in runtime `id`'s folder may start: no game, no runtime install, no other change.
 /// The folder and the guard that holds the change.
 fn vise_change(state: &State, id: &str) -> Result<(PathBuf, ViseBusy), String> {
+    not_moving(state)?;
     if game_running(&mut lock(&state.run)) {
         return Err(lang::tr("err.game.running"));
     }
@@ -1548,7 +1618,7 @@ struct ModsView {
 
 fn mods_ctx(id: &str) -> Result<(mods::Ctx, PathBuf), String> {
     let target = vise_target(id)?;
-    let home = config::kira_home().ok_or_else(no_localappdata)?;
+    let home = config::data_home().ok_or_else(no_localappdata)?;
     Ok((mods::Ctx::new(&home, &target, id)?, target))
 }
 
@@ -1663,7 +1733,7 @@ async fn remove_mod(state: tauri::State<'_, State>, runtime: String, id: String)
 /// Switches VISE on again after a run without mods (the game ended, or Kira was closed meanwhile).
 fn restore_vise(state: &State) {
     static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    let Some(home) = config::kira_home() else { return };
+    let Some(home) = config::data_home() else { return };
     if !vise::paused(&home) {
         return;
     }
@@ -1678,7 +1748,7 @@ fn restore_vise(state: &State) {
 
 /// Start once without mods: VISE off in runtime `id`'s folder, noted so it comes back. `false`: nothing to switch off.
 fn pause_vise(id: &str, state: &State) -> Result<bool, String> {
-    let (Some(home), Ok(target)) = (config::kira_home(), vise_target(id)) else { return Ok(false) };
+    let (Some(home), Ok(target)) = (config::data_home(), vise_target(id)) else { return Ok(false) };
     let paused = vise::pause_once(&home, &target)?;
     if paused {
         lock(&state.lines).push(lang::tr("line.vise.paused"));
@@ -1687,6 +1757,7 @@ fn pause_vise(id: &str, state: &State) -> Result<bool, String> {
 }
 
 fn play_now(state: &State, plain: bool) -> Result<u32, String> {
+    not_moving(state)?;
     if updating(state) || runtimes::working(&state.runtimes) || VISE_BUSY.load(std::sync::atomic::Ordering::SeqCst) {
         return Err(lang::tr("err.wait.install"));
     }
@@ -1879,7 +1950,7 @@ fn report_pc(report: &tools::Report) -> Vec<String> {
 /// The launcher's own log `%LOCALAPPDATA%\kira\logs\launcher.log`: start, normal end and any panic
 /// with its place in the code (the window has no console, so a panic left no trace before 1.0.0).
 fn launcher_log() -> Option<PathBuf> {
-    Some(config::kira_home()?.join("logs").join("launcher.log"))
+    Some(config::data_home()?.join("logs").join("launcher.log"))
 }
 
 fn log_line(text: &str) {
@@ -1929,6 +2000,7 @@ fn main() {
         choices: Arc::new(Mutex::new(choices)),
         presets: config::load_presets(config::presets_file()),
         update: update::Shared::default(),
+        datamove: datamove::Shared::default(),
     };
     update::check(&state.update, false);
     restore_vise(&state); // Kira was closed during a run without mods
@@ -2014,6 +2086,10 @@ fn main() {
             open_setup,
             setup_done,
             runtime_states,
+            choose_data_folder,
+            data_move_plan,
+            move_data,
+            data_move_state,
             pick_game,
             pick_sound,
             own_sound_name,
@@ -2121,7 +2197,7 @@ mod tests {
     /// The command names app.js, changelog.js, console.js and setup.js pass as text to `invoke`, `act` or `profAct`.
     fn page_calls() -> Vec<String> {
         let mut found = Vec::new();
-        for script in ["app.js", "changelog.js", "console.js", "setup.js"] {
+        for script in ["app.js", "changelog.js", "console.js", "datafolder.js", "setup.js"] {
             let text = read(&Path::new(env!("CARGO_MANIFEST_DIR")).join("ui").join(script));
             for call in ["invoke('", "act('", "profAct('"] {
                 for (at, _) in text.match_indices(call) {

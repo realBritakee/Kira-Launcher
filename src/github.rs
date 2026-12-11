@@ -108,7 +108,7 @@ pub fn file_name(api: &str) -> Option<String> {
 }
 
 fn kept_file(api: &str) -> Option<PathBuf> {
-    Some(crate::config::kira_home()?.join("github").join(file_name(api)?))
+    Some(crate::config::data_home()?.join("github").join(file_name(api)?))
 }
 
 fn keep(file: &Path, json: &str) {

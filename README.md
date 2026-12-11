@@ -3,7 +3,8 @@
 A Windows launcher for the community PC runtimes of Grand Theft Auto VI. Kira installs other people's runtime
 builds, keeps them up to date, starts the game with the one you choose and checks whether your PC is ready.
 
-Website and download: https://realbritakee.github.io/Kira-Launcher/ · What comes next: [ROADMAP.md](ROADMAP.md)
+Website and download: https://realbritakee.github.io/Kira-Launcher/ · What comes next: [ROADMAP.md](ROADMAP.md) ·
+Community: [Kira Games on Fluxer](https://fluxer.gg/oAMTSUhJ)
 
 Kira holds no game code and no game files. You need your own copy of the game. The runtimes it installs are made
 by their own authors (see [CREDITS.md](CREDITS.md)); Kira downloads them from their authors' release pages.

@@ -79,7 +79,7 @@ pub fn missing(found: &Found) -> Vec<Tool> {
 
 /// Kira's build folder, `%LOCALAPPDATA%\kira\build`.
 fn root() -> Result<PathBuf, String> {
-    Ok(crate::config::kira_home().ok_or_else(|| tr("err.localappdata"))?.join("build"))
+    Ok(crate::config::data_home().ok_or_else(|| tr("err.localappdata"))?.join("build"))
 }
 
 /// Reads what this PC has (a fraction of a second).

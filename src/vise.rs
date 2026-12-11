@@ -108,7 +108,7 @@ pub fn parse_sums(text: &str) -> Result<Vec<Entry>, String> {
     Ok(out)
 }
 
-fn is_link(meta: &std::fs::Metadata) -> bool {
+pub(crate) fn is_link(meta: &std::fs::Metadata) -> bool {
     use std::os::windows::fs::MetadataExt;
     const REPARSE_POINT: u32 = 0x400; // symbolic links and junctions
     meta.file_type().is_symlink() || meta.file_attributes() & REPARSE_POINT != 0
@@ -499,7 +499,7 @@ pub fn version_of(release: &Release) -> &str {
 
 /// Downloads `release`, checks it and installs or upgrades VISE in `target`.
 pub fn install_release(target: &Path, release: &Release) -> Result<Installed, String> {
-    let work: PathBuf = crate::config::kira_home().ok_or_else(|| tr("err.localappdata"))?.join(".download-vise");
+    let work: PathBuf = crate::config::data_home().ok_or_else(|| tr("err.localappdata"))?.join(".download-vise");
     let _ = std::fs::remove_dir_all(&work);
     std::fs::create_dir_all(&work).map_err(|e| file_error("err.create", &work, e))?;
     let result = install_from(&work, target, release);

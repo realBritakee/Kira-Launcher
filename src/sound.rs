@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 pub const KINDS: [&str; 6] = ["mp3", "m4a", "aac", "ogg", "wav", "flac"];
 
 fn dir() -> Option<PathBuf> {
-    Some(crate::config::kira_home()?.join("sound"))
+    Some(crate::config::data_home()?.join("sound"))
 }
 
 fn playable(path: &Path) -> bool {

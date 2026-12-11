@@ -91,17 +91,18 @@ pub const SOURCES: [Source; 6] = [
     },
     // LarpCity, a fork of CNF (gamingwithhomie/larp, then larpcity/larp on GitHub). Kira called it
     // "Original CNF" until its own posts said it is a fork (2026-12-07); id and folder stay "larp".
-    // Since 2026-12-10 only from its own Forgejo site git.larpcity.xyz: its GitHub account was suspended
-    // and the team says to download nowhere else, so GitHub and the GTAHub mirror are no longer asked
-    // (a frozen account someone else could take over). Its releases give no digest; its test releases
-    // carry a SHA256SUMS.txt, which must list the file, its stable releases have none and install
-    // without (decided 2026-12-10: their own site over HTTPS is the trust). 50 releases are read: on
-    // 2026-12-10 the stable v1.3.0 was the 14th, behind four test builds per release candidate.
+    // From 2026-12-10 its releases came only from its own Forgejo site git.larpcity.xyz (its GitHub account
+    // was suspended). Since 2026-12-11 the team releases on GitHub again (read: github.com/larpcity/larp
+    // lists the same v1.3.1 assets with a SHA-256 digest each), and Forgejo's archive links sit behind a
+    // Cloudflare check (403 "Just a moment") that stopped the shader-source download, so LarpCity is read
+    // from GitHub again; the GTAHub mirror is not asked. GitHub gives each file's digest, which the install
+    // checks. 50 releases are read: on 2026-12-10 the stable v1.3.0 was the 14th, behind four test builds
+    // per release candidate.
     Source {
         id: "larp",
         name: "LarpCity",
         key: "cnf.v.larp",
-        api: "https://git.larpcity.xyz/api/v1/repos/larpcity/larp/releases?limit=50",
+        api: "https://api.github.com/repos/larpcity/larp/releases?per_page=50",
         exe: "larp.exe",
         // larp's Radeon build (from its release/amd-v<version> branches; amd-test is no longer used,
         // read 2026-12-08): its plain larp.exe drops four compute
@@ -110,7 +111,7 @@ pub const SOURCES: [Source; 6] = [
         // `bin\larp.exe` (the FULL zip adds larp's own scripts, 127 MB, not needed here).
         // Published as pre-releases only, so it needs Test releases on (U1).
         asset: "*-windows-amd-UPDATE.zip",
-        page: "git.larpcity.xyz/larpcity/larp/releases",
+        page: "github.com/larpcity/larp/releases",
         layer_files: true,
         // Its NVIDIA build is the stable release's `larp-v<version>-windows-UPDATE.zip` (named
         // `...-windows-nvidia-UPDATE.zip` until v1.1.12; v1.2.0 dropped "nvidia"). The Intel Arc
@@ -119,8 +120,8 @@ pub const SOURCES: [Source; 6] = [
         package: false,
         links: &[
             ("LarpCity", "https://larpcity.xyz"),
-            ("Releases", "https://git.larpcity.xyz/larpcity/larp/releases"), // i18n: name
-            ("Wiki", "https://larpcity.xyz/wiki/"),                            // i18n: name
+            ("Releases", "https://github.com/larpcity/larp/releases"), // i18n: name
+            ("Wiki", "https://larpcity.xyz/wiki/"),                      // i18n: name
         ],
     },
     // CNF AMD optimized: iceboerg00/larp-amd, a fork for Radeon cards. Its release has the whole
@@ -285,11 +286,16 @@ pub fn shown_run(stored: &str) -> String {
         .map_or_else(|| stored.to_owned(), shown_name)
 }
 
-/// The statuses for the pages: the built-in runtimes named in Kira's language (the kept list stays English).
+/// The statuses for the pages: the built-in runtimes named in Kira's language (the kept list stays English),
+/// each with the folder it has now (Kira's data folder can move while the list is kept).
 pub fn shown(shared: &Shared) -> Vec<Status> {
     let mut list = shared.lock().unwrap_or_else(|e| e.into_inner()).clone();
     for (status, src) in list.iter_mut().zip(SOURCES.iter()) {
         status.name = shown_name(src);
+        status.folder = dir(src).map(|d| d.display().to_string());
+    }
+    for status in list.iter_mut().skip(SOURCES.len()) {
+        status.folder = crate::added::dir(&status.id).map(|d| d.display().to_string());
     }
     list
 }
@@ -305,8 +311,8 @@ pub(crate) const D3D12_PACKAGE_SHA512: &str = "d683ff7f5726906c3f43d299f6cdd4b1c
                                     102b8d543419bec3b3545c86bf49f6a500ebf42d95c999aa0969e5d693032735";
 pub(crate) const D3D12_CORE: &str = "build/native/bin/x64/D3D12Core.dll";
 
-/// larp's sources of a release tag (`<tag>.zip`), for its replacement shaders (Forgejo's archive link).
-const LARP_SOURCE: &str = "https://git.larpcity.xyz/larpcity/larp/archive/";
+/// larp's sources of a release tag (`<tag>.zip`), for its replacement shaders (GitHub's archive link).
+const LARP_SOURCE: &str = "https://github.com/larpcity/larp/archive/";
 
 /// AMD's FSR files from AMD's own FidelityFX SDK v2.4.0, with the SHA-256 of the copies
 /// tested (as `scripts/get-amd-fsr.ps1`); larp loads them from `LARP_FSR_PATH`.
@@ -381,12 +387,15 @@ fn fill_digest(release: &mut Release) -> Result<(), String> {
     }
     let mut texts = Vec::new();
     for url in &release.sums {
-        let out = curl().args(["--max-time", "30"]).arg(url).output().map_err(|e| trf("err.curl", &[("error", &e)]))?;
-        if !out.status.success() {
-            let said = String::from_utf8_lossy(&out.stderr);
-            return Err(curl_failed(&said, |said| trf("rt.err.sums.read", &[("said", &said)])));
-        }
-        texts.push(String::from_utf8_lossy(&out.stdout).into_owned());
+        let text = retry_refused(&REFUSED_PAUSES, || {
+            let out = curl().args(["--max-time", "30"]).arg(url).output().map_err(|e| trf("err.curl", &[("error", &e)]))?;
+            if !out.status.success() {
+                let said = String::from_utf8_lossy(&out.stderr);
+                return Err(curl_failed(&said, |said| trf("rt.err.sums.read", &[("said", &said)])));
+            }
+            Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+        })?;
+        texts.push(text);
     }
     let sum = texts.iter().find_map(|text| sum_for(text, &release.name));
     release.digest = Some(sum.ok_or_else(|| trf("rt.err.sums.missing", &[("name", &release.name)]))?);
@@ -462,7 +471,7 @@ pub fn curl_any() -> Command {
 
 /// `%LOCALAPPDATA%\kira\runtimes\<id>`.
 pub fn dir(src: &Source) -> Option<PathBuf> {
-    Some(crate::config::kira_home()?.join("runtimes").join(src.id))
+    Some(crate::config::data_home()?.join("runtimes").join(src.id))
 }
 
 /// The installed program of runtime `id` (also an added build's), when it is there.
@@ -864,8 +873,33 @@ fn fsr_files(shared: &Shared, i: usize, into: &Path, old: &Path) -> Result<(), S
     Ok(())
 }
 
-/// curl to `to`, with the file's growing size as progress.
+/// Pauses before the second and third try of a call the site refused (403 or 429).
+const REFUSED_PAUSES: [Duration; 2] = [Duration::from_secs(4), Duration::from_secs(12)];
+
+/// Runs `attempt`; when the site refused it for a moment (the plain "refused" text), waits and tries again
+/// after each pause. Any other error, and the last refusal, come back as they are.
+fn retry_refused<T>(pauses: &[Duration], mut attempt: impl FnMut() -> Result<T, String>) -> Result<T, String> {
+    let mut left = pauses.iter();
+    loop {
+        match attempt() {
+            Err(e) if e == tr("dl.refused") => match left.next() {
+                Some(pause) => std::thread::sleep(*pause),
+                None => return Err(e),
+            },
+            done => return done,
+        }
+    }
+}
+
+/// curl to `to`, with the file's growing size as progress. A refusal for a moment is tried again twice.
 pub fn download(shared: &Shared, i: usize, url: &str, to: &Path) -> Result<(), String> {
+    retry_refused(&REFUSED_PAUSES, || {
+        set(shared, i, |s| s.done = 0);
+        download_once(shared, i, url, to)
+    })
+}
+
+fn download_once(shared: &Shared, i: usize, url: &str, to: &Path) -> Result<(), String> {
     let mut child = curl()
         .arg("--output")
         .arg(to)
@@ -1297,6 +1331,31 @@ mod tests {
         assert_eq!(plain(" curl: (6) Could not resolve host \n"), "curl: curl: (6) Could not resolve host");
     }
 
+    #[test]
+    fn a_refusal_for_a_moment_is_tried_again_and_other_errors_are_not() {
+        let none = [Duration::ZERO, Duration::ZERO];
+        let mut calls = 0;
+        let ok = retry_refused(&none, || {
+            calls += 1;
+            if calls < 3 { Err(tr("dl.refused")) } else { Ok(calls) }
+        });
+        assert_eq!(ok, Ok(3), "the third try may succeed");
+
+        calls = 0;
+        let refused: Result<u32, String> = retry_refused(&none, || {
+            calls += 1;
+            Err(tr("dl.refused"))
+        });
+        assert_eq!((calls, refused), (3, Err(tr("dl.refused"))), "three tries, then the refusal");
+
+        calls = 0;
+        let other: Result<u32, String> = retry_refused(&none, || {
+            calls += 1;
+            Err("curl: not found".to_owned())
+        });
+        assert_eq!((calls, other), (1, Err("curl: not found".to_owned())), "another error stops at once");
+    }
+
     // Shapes as the two release pages answered on 2026-12-05 (fields cut to the ones read, plus some others).
     const DARNER: &str = r#"[
         {"id":3,"tag_name":"v2026.12.04.01","draft":false,"prerelease":false,"published_at":"2026-12-05T04:12:36Z",
@@ -1532,7 +1591,7 @@ mod tests {
         let cnf = source("cnf").unwrap();
         assert!(from_file(cnf) && cnf.package && !from_file(amd), "CNF Original has no feed, only a package file");
         assert!(project_link("https://github.com/iceboerg00/larp-amd"));
-        assert!(project_link("https://git.larpcity.xyz/larpcity/larp/releases"));
+        assert!(project_link("https://github.com/larpcity/larp/releases"));
         assert!(!project_link("https://git.gtahub.st/recklessfish/CNF-Larp"), "not the original CNF");
     }
 
@@ -1641,16 +1700,16 @@ mod tests {
            {"name":"larp-v1.3.0-windows-UPDATE.zip","size":17728411,"browser_download_url":"https://l/130-nv.zip"}]}]"#;
 
     #[test]
-    fn larpcity_comes_only_from_its_own_site() {
+    fn larpcity_comes_from_its_github_repository() {
         let larp = source("larp").unwrap();
-        assert!(larp.api.starts_with("https://git.larpcity.xyz/api/v1/repos/larpcity/larp/releases"));
-        assert!(larp.api.ends_with("limit=50"), "the stable release sits behind a dozen test releases");
-        assert!(larp.page.starts_with("git.larpcity.xyz/"));
-        assert!(LARP_SOURCE.starts_with("https://git.larpcity.xyz/larpcity/larp/"), "its shader sources too");
+        assert!(larp.api.starts_with("https://api.github.com/repos/larpcity/larp/releases"));
+        assert!(larp.api.ends_with("per_page=50"), "the stable release sits behind a dozen test releases");
+        assert!(larp.page.starts_with("github.com/larpcity/larp/"));
+        assert!(LARP_SOURCE.starts_with("https://github.com/larpcity/larp/"), "its shader sources too");
         let urls: Vec<&str> = larp.links.iter().map(|(_, u)| *u).collect();
-        assert_eq!(urls, ["https://larpcity.xyz", "https://git.larpcity.xyz/larpcity/larp/releases", "https://larpcity.xyz/wiki/"]);
-        let old = |u: &str| u.contains("github.com") || u.contains("gtahub.st") || u.contains("radicle");
-        assert!(!old(larp.api) && !old(larp.page) && !urls.iter().any(|u| old(u)), "GitHub and the mirrors are not asked");
+        assert_eq!(urls, ["https://larpcity.xyz", "https://github.com/larpcity/larp/releases", "https://larpcity.xyz/wiki/"]);
+        let old = |u: &str| u.contains("gtahub.st") || u.contains("radicle") || u.contains("git.larpcity.xyz");
+        assert!(!old(larp.api) && !old(larp.page) && !urls.iter().any(|u| old(u)), "the mirrors and Forgejo are not asked");
     }
 
     #[test]

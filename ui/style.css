@@ -292,6 +292,17 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .progress { margin-top: 8px; height: 6px; width: min(420px, 100%); border-radius: var(--r-xs); background: var(--panel-2); overflow: hidden; }
 .progress[hidden] { display: none; }
 .progress-fill { display: block; height: 100%; width: 0; background: var(--accent); transition: width 0.2s linear; }
+/* Kira's data folder (datafolder.js): the folder, what a move would do, its progress and buttons */
+.df { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.df-row .row-text { flex: 1 1 auto; }
+.df-path { white-space: normal; overflow-wrap: anywhere; }
+.df-note { margin: 0; font-size: 13px; color: var(--text-2); overflow-wrap: anywhere; }
+.df-note[hidden], .df-error[hidden] { display: none; }
+.df-warn { color: var(--warn); }
+.df-error { margin: 0; overflow-wrap: anywhere; }
+.df .progress { margin-top: 0; width: 100%; }
+.df-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
+.su-data { margin-top: 18px; display: flex; flex-direction: column; gap: 3px; }
 
 /* PortWatch news strip on PLAY: as many 220 px cards as fit right of the title block;
    the ones that do not fit wrap into a second row that is cut off. Hidden while the log is open. */

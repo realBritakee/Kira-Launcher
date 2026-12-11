@@ -169,7 +169,7 @@ pub fn new_log(prefix: &str) -> Option<PathBuf> {
 
 /// The play log's folder: `%LOCALAPPDATA%\kira\logs`.
 pub fn logs_dir() -> Option<PathBuf> {
-    std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("kira").join("logs"))
+    crate::config::data_home().map(|h| h.join("logs"))
 }
 
 /// Shows `folder` in Explorer (which answers 1 even when it worked, so only a

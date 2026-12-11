@@ -51,12 +51,12 @@ pub struct LibraryZip {
 
 /// `%LOCALAPPDATA%\kira\profiles\cnf`.
 pub fn root() -> Option<PathBuf> {
-    Some(crate::config::kira_home()?.join("profiles").join("cnf"))
+    Some(crate::config::data_home()?.join("profiles").join("cnf"))
 }
 
 /// The removed Kira runtime's saves (`%LOCALAPPDATA%\kira\data\7952987A\saves`), copied once by `first_use`.
 pub fn old_kira() -> Option<PathBuf> {
-    Some(crate::config::kira_home()?.join("data").join(TITLE).join("saves"))
+    Some(crate::config::data_home()?.join("data").join(TITLE).join("saves"))
 }
 
 /// LarpCity's own data folder `%LOCALAPPDATA%\larp\data\7952987A`: Kira before 1.0.0 started LarpCity

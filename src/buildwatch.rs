@@ -361,7 +361,7 @@ static LAST_REFRESH: Mutex<Option<Instant>> = Mutex::new(None);
 /// [`crate::portwatch::REFRESH_GAP`].
 pub fn watch(refresh: bool) -> Result<Watch, String> {
     let _one = FETCHING.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(home) = crate::config::kira_home() {
+    if let Some(home) = crate::config::data_home() {
         move_old_copy(&home);
     }
     let now = refresh && crate::portwatch::refresh_allowed(&LAST_REFRESH, Instant::now());

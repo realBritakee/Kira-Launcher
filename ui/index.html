@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Kira Launcher</title>
-  <link rel="stylesheet" href="style.css?v=57">
+  <link rel="stylesheet" href="style.css?v=58">
 </head>
 <body>
   <aside class="side" id="side">
@@ -747,6 +747,13 @@
         <div>
         <section class="rows">
           <h2 class="rows-title rows-title-solo" data-i18n="settings.folders">Folders</h2>
+          <div class="row df-row">
+            <div class="row-text">
+              <span class="row-name" data-i18n="data.name">Kira's data folder</span>
+              <span class="row-desc" data-i18n="data.desc">Runtimes, downloads, build tools, caches, profiles and logs. The installed Kira and its updater stay where they are.</span>
+              <div id="data-folder"></div>
+            </div>
+          </div>
           <div class="row">
             <div class="row-text">
               <span class="row-name" data-i18n="settings.saves">Saves</span>
@@ -819,6 +826,7 @@
 
   <script src="img/walls.js"></script>
   <script src="i18n.js?v=3"></script>
-  <script src="app.js?v=75"></script>
+  <script src="datafolder.js?v=1"></script>
+  <script src="app.js?v=76"></script>
 </body>
 </html>

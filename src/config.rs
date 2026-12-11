@@ -119,6 +119,9 @@ pub struct Choices {
     /// The "Show What's new after an update" switch (WN); missing means on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub whats_new_after_update: Option<bool>,
+    /// Kira's data folder when the player moved it off `kira_home()` (FD1); missing means `kira_home()`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_folder: Option<String>,
 }
 
 /// What Kira's start does with the "What's new" window (WN).
@@ -229,6 +232,20 @@ pub fn kira_home() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()).map(|d| PathBuf::from(d).join("kira"))
 }
 
+/// The folder Kira keeps its data in (FD1): the one chosen in `launcher.json`, else `kira_home()`.
+/// A chosen folder that is not there (an unplugged drive) is still returned, so Kira reports errors and
+/// never starts a second set of data on C: by itself.
+pub fn data_home() -> Option<PathBuf> {
+    let home = kira_home()?;
+    Some(chosen_data_folder(&home).unwrap_or(home))
+}
+
+/// The absolute data folder `launcher.json` in `home` names, if any.
+fn chosen_data_folder(home: &Path) -> Option<PathBuf> {
+    let chosen = read_choices(&home.join("launcher.json"))?.data_folder?;
+    Some(PathBuf::from(chosen.trim())).filter(|p| p.is_absolute())
+}
+
 /// A rename that tries again for about two seconds while another program holds `from` or `to`:
 /// a virus scanner reading a file just written or unpacked refuses it for a moment ("access
 /// denied", or "used by another process" while it reads a fresh `.js` copy).
@@ -277,7 +294,7 @@ fn write_choices(file: &Path, choices: &Choices) -> Result<(), String> {
 
 /// The title's saves (`data\<title>\saves`, darner-hle `Title::saves`), else the data folder.
 pub fn saves_dir() -> Option<PathBuf> {
-    let data = kira_home()?.join("data");
+    let data = data_home()?.join("data");
     let titles = std::fs::read_dir(&data).ok()?.flatten().map(|e| e.path().join("saves"));
     let saves = titles.filter(|p| p.is_dir()).collect::<Vec<_>>();
     match saves.as_slice() {
@@ -289,6 +306,75 @@ pub fn saves_dir() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn temp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("kira-launcher-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn the_data_folder_is_the_pointer_in_launcher_json() {
+        let home = temp("data-pointer");
+        assert_eq!(chosen_data_folder(&home), None, "no launcher.json: the kira folder");
+        std::fs::write(home.join("launcher.json"), r#"{ "game": "x" }"#).unwrap();
+        assert_eq!(chosen_data_folder(&home), None, "no pointer: the kira folder");
+        std::fs::write(home.join("launcher.json"), r#"{ "data_folder": "D:\\Kira data " }"#).unwrap();
+        assert_eq!(chosen_data_folder(&home), Some(PathBuf::from(r"D:\Kira data")));
+        for bad in ["", "   ", "data", r"..\data", r"\data"] {
+            let text = serde_json::json!({ "data_folder": bad }).to_string();
+            std::fs::write(home.join("launcher.json"), text).unwrap();
+            assert_eq!(chosen_data_folder(&home), None, "{bad:?} is not an absolute folder");
+        }
+        std::fs::write(home.join("launcher.json"), "{ broken").unwrap();
+        assert_eq!(chosen_data_folder(&home), None, "a broken file: the kira folder");
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn the_pointer_survives_a_save_and_old_files_still_load() {
+        let home = temp("data-pointer-save");
+        let file = home.join("launcher.json");
+        let choices = Choices { data_folder: Some(r"D:\Kira".into()), ..Choices::default() };
+        write_choices(&file, &choices).unwrap();
+        assert_eq!(read_choices(&file).unwrap(), choices);
+        write_choices(&file, &Choices::default()).unwrap();
+        assert!(!std::fs::read_to_string(&file).unwrap().contains("data_folder"), "unset: not written");
+        std::fs::write(&file, r#"{ "game": "g", "runtime": "cnf" }"#).unwrap();
+        assert_eq!(read_choices(&file).unwrap().data_folder, None, "an older file has no pointer");
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    /// Only the fixed places may ask for `kira_home()` (the pointer file, the installed copy and its
+    /// updater); everything else asks for `data_home()`, so a new file cannot be forgotten by a move.
+    #[test]
+    fn only_the_fixed_places_use_kira_home() {
+        fn walk(dir: &Path, found: &mut Vec<(String, String)>) {
+            for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    walk(&path, found);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    let code = text.split("#[cfg(test)]").next().unwrap().to_owned();
+                    found.push((path.file_name().unwrap().to_string_lossy().into_owned(), code));
+                }
+            }
+        }
+        let mut files = Vec::new();
+        walk(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+        assert!(files.len() > 20, "the sources were found");
+        // (file, uses of `kira_home()`, uses of the LOCALAPPDATA variable)
+        let allowed = [("config.rs", 3, 1), ("datamove.rs", 2, 0), ("update.rs", 2, 0), ("profiles.rs", 0, 1), ("runtimes.rs", 0, 2)];
+        for (name, code) in &files {
+            let code = code.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
+            let (kira, env) = (code.matches("kira_home()").count(), code.matches("var_os(\"LOCALAPPDATA\")").count());
+            let (want_kira, want_env) = allowed.iter().find(|a| a.0 == name).map(|a| (a.1, a.2)).unwrap_or((0, 0));
+            assert_eq!(kira, want_kira, "{name}: uses of kira_home()");
+            assert_eq!(env, want_env, "{name}: reads of LOCALAPPDATA");
+        }
+    }
 
     #[test]
     fn the_built_in_presets_are_valid_and_unique() {
@@ -360,6 +446,7 @@ mod tests {
             language: Some("de".into()),
             whats_new_seen: Some("1.3.2".into()),
             whats_new_after_update: Some(false),
+            data_folder: Some(r"D:\Kira".into()),
         };
         write_choices(&file, &choices).unwrap();
         assert_eq!(read_choices(&file).unwrap().language(), "de");

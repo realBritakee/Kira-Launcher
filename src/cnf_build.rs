@@ -126,7 +126,7 @@ pub fn changed_scripts(zip: &Path) -> Result<Vec<String>, String> {
 
 /// Kira's build folder for CNF: `%LOCALAPPDATA%\kira\build\cnf` (`downloads\` is kept between builds).
 fn home() -> Result<PathBuf, String> {
-    Ok(crate::config::kira_home().ok_or_else(|| tr("err.localappdata"))?.join("build").join("cnf"))
+    Ok(crate::config::data_home().ok_or_else(|| tr("err.localappdata"))?.join("build").join("cnf"))
 }
 
 /// Builds `zip` into a package folder and returns it with the job folder to remove after the install.

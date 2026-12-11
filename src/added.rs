@@ -60,7 +60,7 @@ struct Stored {
 static LIST: Mutex<Option<Vec<Added>>> = Mutex::new(None);
 
 fn file() -> Option<PathBuf> {
-    Some(crate::config::kira_home()?.join("runtimes.json"))
+    Some(crate::config::data_home()?.join("runtimes.json"))
 }
 
 fn read(file: &Path) -> Vec<Added> {
@@ -112,7 +112,7 @@ pub fn valid_repo(repo: &str) -> bool {
 
 /// `%LOCALAPPDATA%\kira\runtimes\<owner>-<repo>`.
 pub fn dir(id: &str) -> Option<PathBuf> {
-    Some(crate::config::kira_home()?.join("runtimes").join(id))
+    Some(crate::config::data_home()?.join("runtimes").join(id))
 }
 
 /// The installed program of added build `id`, when it is there.
