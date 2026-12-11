@@ -518,6 +518,10 @@ pub struct Status {
     pub start: Option<String>,
     /// Kira's guess at an added build's start command, once it is installed.
     pub guess: Option<String>,
+    /// An added build starts its own launcher (found beside its program, or the player's tick).
+    pub own_launcher: bool,
+    /// The launcher file Kira found beside an added build's program.
+    pub launcher: Option<String>,
     /// GitHub's limit for this PC is used up until then (unix seconds); the release shown is the
     /// last known one (G1, `github.rs`).
     pub limited_until: Option<u64>,

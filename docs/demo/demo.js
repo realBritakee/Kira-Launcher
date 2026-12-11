@@ -452,6 +452,12 @@
       r.start = String(line).trim();
       return null;
     },
+    set_own_launcher({ id, on }) {
+      const r = needRuntime(id);
+      if (!r.added) throw `${r.name} starts by itself.`;
+      r.own_launcher = Boolean(on);
+      return null;
+    },
     cnf_settings({ id }) {
       return page(id);
     },
@@ -581,6 +587,10 @@
     },
     open_folder({ which }) {
       tell(`Kira would open ${FOLDERS[which] || 'that folder'} in Explorer.`);
+      return null;
+    },
+    open_runtime_folder() {
+      tell('Kira would open the runtime folder in Explorer.');
       return null;
     },
     async pc_check() {

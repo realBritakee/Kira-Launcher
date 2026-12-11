@@ -395,6 +395,20 @@ fn open_folder(state: tauri::State<'_, State>, which: String) -> Result<(), Stri
     launch::open_in_explorer(&folder)
 }
 
+/// Opens an installed runtime's folder in Explorer (the runtime list's right-click menu, CM).
+#[tauri::command]
+fn open_runtime_folder(state: tauri::State<'_, State>, id: String) -> Result<(), String> {
+    let status = runtimes::shown(&state.runtimes)
+        .into_iter()
+        .find(|s| s.id == id)
+        .ok_or_else(|| lang::trf("err.no.runtime", &[("id", &id)]))?;
+    let folder = status.folder.map(PathBuf::from).ok_or_else(|| lang::tr("err.folder.none"))?;
+    if !folder.is_dir() {
+        return Err(lang::trf("err.folder.later", &[("path", &folder.display())]));
+    }
+    launch::open_in_explorer(&folder)
+}
+
 /// The Stats page's PC check (Resizable BAR, driver, free space, game on an SSD) and PC details.
 #[tauri::command]
 async fn pc_check(state: tauri::State<'_, State>) -> Result<tools::Report, String> {
@@ -640,6 +654,12 @@ async fn add_build(state: tauri::State<'_, State>, repo: String, name: String, a
 #[tauri::command]
 fn save_start(state: tauri::State<'_, State>, id: String, line: String) -> Result<(), String> {
     added::save_start(&state.runtimes, &id, &line)
+}
+
+/// An added build's tick "This build has its own launcher": Play opens that launcher instead of the start command.
+#[tauri::command]
+fn set_own_launcher(state: tauri::State<'_, State>, id: String, on: bool) -> Result<(), String> {
+    added::set_own_launcher(&state.runtimes, &id, on)
 }
 
 /// The installed runtime's own program icon as PNG bytes, for its sidebar entry.
@@ -1210,12 +1230,25 @@ fn added_start(id: &str, game: &Path, series_s: bool) -> Result<Start, String> {
     let entry = added::find(id).ok_or_else(|| lang::trf("err.no.runtime", &[("id", &id)]))?;
     let folder = added::dir(id).ok_or_else(no_localappdata)?;
     added::exe(id).ok_or_else(|| not_installed(&entry.repo))?;
+    if let Some(exe) = added::launcher_exe(id) {
+        return Ok(own_launcher_start(&entry.repo, exe, folder, id));
+    }
     let line = entry.start.ok_or_else(|| lang::tr("err.start.missing"))?;
     let (exe, args) = added::command(&folder, &line, game, if series_s { "series-s" } else { "series-x" })?;
     let said = format!("> [{}] {}", entry.repo, line);
     let note = Some(lang::tr("run.note.added"));
     let name = "Added build"; // i18n: data (run_label shows the repository's name instead)
     Ok(Start { name, exe, args, cwd: Some(folder), env: Vec::new(), watch: None, save: launch::new_log(&format!("{id}-")), said, note })
+}
+
+/// An added build with its own launcher: Kira opens that launcher with no arguments, as for ReVIctory; the
+/// game, graphics and controls are chosen there.
+fn own_launcher_start(repo: &str, exe: PathBuf, folder: PathBuf, id: &str) -> Start {
+    let file = exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let said = format!("> [{repo}] {file}");
+    let cwd = exe.parent().map(Path::to_path_buf).or(Some(folder));
+    let name = "Added build"; // i18n: data (run_label shows the repository's name instead)
+    Start { name, exe, args: Vec::new(), cwd, env: Vec::new(), watch: None, save: launch::new_log(&format!("{id}-")), said, note: Some(lang::tr("run.note.launcher")) }
 }
 
 /// The running game is a session (T1): its mark is written now and finished when the game ends. An added
@@ -1956,6 +1989,7 @@ fn main() {
             add_preview,
             add_build,
             save_start,
+            set_own_launcher,
             cnf_settings,
             save_cnf_settings,
             undo_cnf_settings,
@@ -1988,6 +2022,7 @@ fn main() {
             build_tools_size,
             remove_build_tools,
             open_folder,
+            open_runtime_folder,
             pc_check,
             pc_live,
             save_dxdiag,

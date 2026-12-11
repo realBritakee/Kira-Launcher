@@ -5,6 +5,14 @@
   font-weight: 100 900;
   font-display: swap;
 }
+/* The extra Latin letters (Polish ł ą, Turkish ş ğ ı İ): loaded only when a text needs one. */
+@font-face {
+  font-family: 'Saira';
+  src: url('fonts/saira-latin-ext-wght-normal.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
 
 :root {
   --black: #000000;
@@ -29,7 +37,8 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font: 400 16px/1.6 'Saira', system-ui, sans-serif;
+  /* Saira has Latin letters only: Cyrillic comes from Segoe UI, Chinese from Microsoft YaHei. */
+  font: 400 16px/1.6 'Saira', 'Segoe UI', system-ui, 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 img { max-width: 100%; height: auto; display: block; }
@@ -59,7 +68,7 @@ p { margin: 0; }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 10px;
   height: 52px; padding: 0 28px; border-radius: 8px;
-  font: 700 15px/1 'Saira', sans-serif; letter-spacing: 0.12em; text-transform: uppercase;
+  font: 700 15px/1 'Saira', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif; letter-spacing: 0.12em; text-transform: uppercase;
   border: 1px solid transparent; cursor: pointer;
 }
 .btn:hover { text-decoration: none; }
@@ -70,6 +79,13 @@ p { margin: 0; }
 .btn-line:hover { border-color: var(--text); }
 .btn-small { height: 40px; padding: 0 18px; font-size: 13px; }
 .top .btn-small { flex: none; }
+.lang {
+  flex: none; height: 40px; max-width: 170px; padding: 0 10px; border-radius: 8px;
+  background: var(--black); color: var(--text); border: 1px solid rgba(255, 255, 255, 0.35);
+  font: 400 14px/1 'Saira', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif; cursor: pointer;
+}
+.lang:hover { border-color: var(--text); }
+.lang option { background: var(--panel); color: var(--text); }
 
 /* Title area */
 .hero { position: relative; overflow: hidden; border-bottom: 1px solid var(--line); background: var(--black); }
@@ -214,10 +230,17 @@ footer nav a { color: var(--text-2); }
   section { padding: 64px 0; }
   .row { margin-top: 48px; }
 }
+@media (max-width: 400px) {
+  /* Narrow phones: the logo alone (the link keeps its aria-label) leaves room for the language list and the button. */
+  .brand { font-size: 0; gap: 0; }
+}
 @media (max-width: 640px) {
   .wrap { padding: 0 16px; }
   .nav { display: none; }
-  .top .btn-small { margin-left: auto; }
+  .top .wrap { gap: 10px; }
+  .top .btn-small { padding: 0 12px; font-size: 12px; letter-spacing: 0.04em; }
+  .lang { max-width: 108px; padding: 0 6px; font-size: 13px; }
+  .lang { margin-left: auto; }
   .hero .wrap { padding-top: 48px; padding-bottom: 48px; }
   .hero h1 { font-size: 34px; }
   .section-head h2 { font-size: 28px; }

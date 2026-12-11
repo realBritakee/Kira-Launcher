@@ -2,6 +2,20 @@
 
 All notable changes to the Kira Launcher. Newest first.
 
+## 1.4.0 - Eleven languages, right-click menus, a new Runtimes page, builds with their own launcher
+
+- Kira and its website speak English, German, Spanish, French, Portuguese (Brazil and Portugal), Polish, Turkish,
+  Russian, Ukrainian and Simplified Chinese. Chosen in the setup window or Settings > Launcher > Language; the
+  website follows the browser on the first visit and keeps the choice. Translations are made by AI, corrections
+  are welcome as an issue. Roadmap, release notes and the demo stay in English. Longer texts wrap at the smallest
+  window size.
+- Own right-click menus instead of the browser's: sidebar entries, the PLAY background, cards on Runtimes,
+  Watcher and Mods, and the log panel. Selected text keeps the normal copy menu.
+- Runtimes page: one card per runtime with Search, Filter and Style (large tiles or compact rows), remembered.
+- Added builds with their own `<name>-launcher.exe` (or a tick on the card): Play opens that launcher; Console and
+  Preset are hidden, Version and Save profile stay.
+- "Install VISE" aligned right on the CNF card.
+
 ## 1.3.3 - German everywhere, What's new opens once, a DxDiag file for PortWatch Lab, a Refresh button
 
 - Every text Kira makes follows the chosen language (English or German): errors, file dialogs, PC check and PC

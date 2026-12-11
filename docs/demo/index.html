@@ -5,7 +5,7 @@
   <meta name="robots" content="noindex">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Kira Launcher</title>
-  <link rel="stylesheet" href="style.css?v=49">
+  <link rel="stylesheet" href="style.css?v=57">
 </head>
 <body>
   <aside class="side" id="side">
@@ -58,7 +58,7 @@
       </button>
     </div>
 
-    <div class="page page-play" id="page-play">
+    <div class="page page-play" id="page-play" data-menu="play-bg">
       <img class="wall" id="wall-a" alt="" hidden>
       <img class="wall" id="wall-b" alt="" hidden>
       <audio id="music" loop preload="auto"></audio>
@@ -119,7 +119,7 @@
         <div class="news-row" id="news-row"></div>
       </section>
 
-      <section class="drawer" id="drawer">
+      <section class="drawer" id="drawer" data-menu="log">
         <div class="drawer-head">
           <button class="drawer-toggle" id="drawer-toggle" type="button" aria-expanded="false" aria-controls="log-lines">
             <svg class="i drawer-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg>
@@ -136,34 +136,56 @@
       <div class="column column-wide">
         <h2 class="page-title" data-i18n="side.runtimes">Runtimes</h2>
         <p class="page-lead" data-i18n="rt.lead">Every runtime Kira can start, installed from its project's own releases. Each keeps its own folder, settings, saves and shader cache.</p>
-        <div class="cnf-bar">
-          <button class="btn" id="runtimes-check" type="button" data-i18n="rt.check">Check for updates</button>
-        </div>
-        <h3 class="section-title">CNF</h3>
-        <p class="row-desc" data-i18n="rt.cnf.desc">CNF Original, built by Kira from its author's source. Choose CNF in the sidebar to play it.</p>
-        <div class="cnf-cards" id="cnf-cards"></div>
-        <h3 class="section-title section-next">LarpCity</h3>
-        <p class="row-desc" data-i18n="rt.larp.desc">Three builds: LarpCity (a fork of CNF), LarpCity Neo (the team's experimental rewrite) and a fork of LarpCity made for Radeon cards. Choose LarpCity in the sidebar and pick one on PLAY under Version.</p>
-        <div class="cnf-cards" id="larp-cards"></div>
-
-        <section class="rows rows-after">
-          <div class="rows-head">
-            <div class="row-text">
-              <h3 class="rows-title" data-i18n="rt.other">Other runtimes</h3>
-              <span class="row-desc" data-i18n="rt.other.desc">To compare them with CNF on this PC.</span>
+        <div class="rt-bar">
+          <div class="field rt-search">
+            <label class="field-label" for="rt-search" data-i18n="rt.search">Search</label>
+            <input class="set-input" id="rt-search" type="search" spellcheck="false" autocomplete="off" placeholder="Name or source" data-i18n-ph="rt.search.ph">
+          </div>
+          <div class="field">
+            <label class="field-label" for="rt-filter" data-i18n="rt.filter">Filter</label>
+            <select class="select select-small" id="rt-filter">
+              <option value="all" data-i18n="rt.filter.all">All runtimes</option>
+              <option value="installed" data-i18n="rt.filter.installed">Installed</option>
+              <option value="missing" data-i18n="rt.filter.missing">Not installed</option>
+              <option value="amd">AMD</option>
+              <option value="nvidia">NVIDIA</option>
+              <option value="own" data-i18n="rt.filter.own">Own launcher</option>
+              <option value="added" data-i18n="side.added">Added</option>
+            </select>
+          </div>
+          <div class="field">
+            <span class="field-label" data-i18n="rt.style">Style</span>
+            <div class="chips" id="rt-style" role="group" aria-label="Style" data-i18n-label="rt.style">
+              <button class="chip is-on" type="button" data-style="large" data-i18n="rt.style.large">Large tiles</button>
+              <button class="chip" type="button" data-style="compact" data-i18n="rt.style.compact">Compact rows</button>
             </div>
           </div>
-          <div id="runtime-rows"></div>
+          <button class="btn rt-check" id="runtimes-check" type="button" data-i18n="rt.check">Check for updates</button>
+        </div>
+        <p class="lab-empty" id="rt-none" hidden data-i18n="rt.none">No runtime matches this search and filter.</p>
+
+        <section class="rt-group" id="rt-group-cnf">
+          <h3 class="section-title">CNF</h3>
+          <p class="row-desc" data-i18n="rt.cnf.desc">CNF Original, built by Kira from its author's source. Choose CNF in the sidebar to play it.</p>
+          <div class="cnf-cards" id="cnf-cards"></div>
         </section>
 
-        <section class="rows rows-after" id="added-section" hidden>
-          <div class="rows-head">
-            <div class="row-text">
-              <h3 class="rows-title" data-i18n="side.added">Added</h3>
-              <span class="row-desc" data-i18n="rt.added.desc">Builds you installed from a Watcher card. Someone else's programs: Kira only checked GitHub's checksum and had Windows Defender scan them.</span>
-            </div>
-          </div>
-          <div id="added-rows"></div>
+        <section class="rt-group" id="rt-group-larp">
+          <h3 class="section-title section-next">LarpCity</h3>
+          <p class="row-desc" data-i18n="rt.larp.desc">Three builds: LarpCity (a fork of CNF), LarpCity Neo (the team's experimental rewrite) and a fork of LarpCity made for Radeon cards. Choose LarpCity in the sidebar and pick one on PLAY under Version.</p>
+          <div class="cnf-cards" id="larp-cards"></div>
+        </section>
+
+        <section class="rt-group" id="rt-group-other">
+          <h3 class="section-title section-next" data-i18n="rt.other">Other runtimes</h3>
+          <p class="row-desc" data-i18n="rt.other.desc">To compare them with CNF on this PC.</p>
+          <div class="cnf-cards" id="other-cards"></div>
+        </section>
+
+        <section class="rt-group" id="rt-group-added" hidden>
+          <h3 class="section-title section-next" data-i18n="side.added">Added</h3>
+          <p class="row-desc" data-i18n="rt.added.desc">Builds you installed from a Watcher card. Someone else's programs: Kira only checked GitHub's checksum and had Windows Defender scan them.</p>
+          <div class="cnf-cards" id="added-cards"></div>
         </section>
       </div>
     </div>
@@ -799,7 +821,7 @@
   <script src="img/walls.js"></script>
   <script src="demo-data.js"></script>
   <script src="demo.js"></script>
-  <script src="i18n.js?v=2"></script>
-  <script src="app.js?v=69"></script>
+  <script src="i18n.js?v=3"></script>
+  <script src="app.js?v=75"></script>
 </body>
 </html>

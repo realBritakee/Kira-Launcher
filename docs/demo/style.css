@@ -2,6 +2,9 @@
    (Saira and JetBrains Mono, both under the SIL Open Font License). */
 
 @font-face { font-family: 'Saira'; src: url('fonts/saira-latin-wght-normal.woff2') format('woff2'); font-weight: 100 900; }
+/* The extra Latin letters (Polish ł ą, Turkish ş ğ ı İ): chosen by unicode-range, loaded only when a text needs one. */
+@font-face { font-family: 'Saira'; src: url('fonts/saira-latin-ext-wght-normal.woff2') format('woff2'); font-weight: 100 900;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 @font-face { font-family: 'JetBrains Mono'; src: url('fonts/jetbrains-mono-latin-wght-normal.woff2') format('woff2'); font-weight: 100 800; }
 
 :root {
@@ -23,8 +26,9 @@
   --warn: #f2b233;
   --err: #f0524f; --err-text: #ff7b78; --err-soft: rgba(240, 82, 79, 0.12);
   --r-xs: 4px; --r-sm: 6px; --r-md: 8px;
-  --f-brand: 'Saira', 'Segoe UI', sans-serif;
-  --f-ui: 'Saira', 'Segoe UI', sans-serif;
+  /* Saira has Latin letters only: Cyrillic comes from Segoe UI, Chinese from Microsoft YaHei (both part of Windows). */
+  --f-brand: 'Saira', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
+  --f-ui: 'Saira', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
   --f-mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
   --side-w: 280px;
   --side-small: 84px;
@@ -196,7 +200,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* VISE block on a CNF card (V1c): label above, a line, then the buttons */
 .vise-box { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
 .vise-box[hidden] { display: none; }
-.vise-actions { flex-wrap: wrap; }
+.vise-actions { flex-wrap: wrap; justify-content: flex-end; align-self: flex-end; }
 .mods-build { margin-top: 24px; }
 .row.crash-lookup { justify-content: flex-start; gap: 10px; }
 .mod-row { align-items: flex-start; }
@@ -444,9 +448,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .steps span.is-done::before { background: var(--accent); }
 .meters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; padding-top: 10px; border-top: 1px dashed var(--line); }
 .meter-box { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
-.meter-head { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
+/* The value wraps under the title when a longer language does not fit beside it (LNe). */
+.meter-head { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 8px; font-size: 12px; }
 .meter-head span:first-child { font-weight: 700; }
-.meter-head span:last-child { color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.meter-head span:last-child { color: var(--text-2); margin-left: auto; text-align: right; }
 .meter-box .meter { height: 5px; }
 .lab-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; } /* wraps on narrow windows instead of running out of the card */
 
@@ -455,8 +460,25 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .section-title { margin-top: 24px; font-family: var(--f-ui); font-weight: 700; font-size: 19px; }
 .section-title + .row-desc { display: block; margin-top: 4px; }
 .rows-after { margin-top: 32px; }
-.cnf-bar { display: flex; justify-content: flex-end; margin: 6px 0 0; }
+.rt-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; margin: 6px 0 0; }
+.rt-bar .field { margin-top: 0; }
+.rt-search { flex: 1 1 220px; max-width: 320px; }
+.rt-search .set-input { width: 100%; }
+.rt-check { margin-left: auto; }
+.rt-group[hidden] { display: none; }
 .cnf-cards { display: flex; flex-direction: column; gap: 12px; margin-top: 18px; }
+.cnf-card[hidden] { display: none; }
+/* RC, "Compact rows": one line per runtime (name and source, state, buttons); what a card adds
+   (choices, start command, VISE, the bar) wraps below that line. The description stays in "Large tiles". */
+.rt-compact .cnf-cards { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.rt-compact .cnf-card { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 16px; }
+.rt-compact .cnf-card > * { order: 5; flex: 1 1 100%; }
+.rt-compact .cnf-card > .lab-head { order: 0; flex: 1 1 340px; min-width: 0; }
+.rt-compact .cnf-card > .row-desc { order: 1; flex: 2 1 220px; min-width: 0; margin: 0; }
+.rt-compact .cnf-card > .lab-actions { order: 2; flex: none; }
+.rt-compact .lab-who { flex: 0 1 auto; min-width: 0; }
+.rt-compact .cnf-tags { margin-left: 4px; }
+.rt-compact .cnf-desc, .rt-compact .lab-repo, .rt-compact .row-path { display: none; }
 .section-title.section-next { margin-top: 32px; }
 .cnf-card { display: flex; flex-direction: column; gap: 10px; padding: 18px 20px 16px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); }
 .cnf-card.is-kira { border-color: rgba(255, 164, 0, 0.45); }
@@ -621,7 +643,10 @@ body.side-is-small .set-bar { left: var(--side-small); }
 .prof-new .field-hint { display: none; }
 .prof-line { display: flex; gap: 8px; }
 .prof-line .set-input { flex: 1; width: auto; }
-.prof-row .row-text { min-width: 0; }
+/* The buttons wrap under the name when they do not fit beside it, so no column is squeezed to a sliver (LNe). */
+.prof-row { flex-wrap: wrap; }
+.prof-row .row-text { min-width: 0; flex: 1 1 240px; }
+.prof-row .prof-actions { flex: 0 1 auto; max-width: 100%; margin-left: auto; }
 .prof-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .prof-actions { flex-wrap: wrap; justify-content: flex-end; }
 .prof-actions .set-input { width: 240px; }
@@ -649,7 +674,7 @@ body.side-is-small .set-bar { left: var(--side-small); }
   #lab-builds, #lab-waiting-list, #bw-builds, .cnf-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
   #lab-builds .lab-card, #lab-waiting-list .lab-card, #bw-builds .lab-card { margin-bottom: 0; }
   #lab-builds > .lab-empty, #bw-builds > .lab-empty { grid-column: 1 / -1; }
-  #runtime-rows, #pw-ports, #bw-low-list, #pw-press, #pw-dmca { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; }
+  #pw-ports, #bw-low-list, #pw-press, #pw-dmca { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; }
   .news-grid { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
   .split-2 { max-width: 2100px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; align-items: start; }
   .column-set, .ana { max-width: 2100px; }
@@ -753,6 +778,8 @@ body.has-bar > main { flex: 1; min-height: 0; overflow: auto; }
 .su-nav { margin-top: 18px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .su-nav-step > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .su-nav-step { min-width: 0; display: flex; align-items: center; gap: 6px; padding: 4px 0; background: transparent; border: 0; border-bottom: 2px solid var(--line); color: var(--text-2); font-size: 13px; cursor: pointer; }
+/* In a narrow setup window the number sits above the name, so longer names (Bilgisayarınız, Twój komputer) fit (LNe). */
+@media (max-width: 560px) { .su-nav-step { flex-direction: column; align-items: flex-start; gap: 4px; } }
 .su-nav-step:hover { color: var(--text); }
 .su-nav-step.is-current { border-bottom-color: var(--accent); color: var(--text); font-weight: 700; }
 .su-nav-num { display: grid; place-items: center; width: 22px; height: 22px; border: 1px solid var(--line-strong); border-radius: 50%; font-size: 12px; font-weight: 700; }
@@ -780,3 +807,12 @@ body.has-bar > main { flex: 1; min-height: 0; overflow: auto; }
 .su-foot { gap: 10px; }
 .su-foot .btn { min-width: 120px; }
 .su-foot #su-next, .su-foot #su-done { margin-left: auto; }
+
+/* CM: own right-click menus (app.js openMenu) */
+.ctx-menu { position: fixed; z-index: 100; min-width: 200px; padding: 4px; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line-strong); border-radius: var(--r-md); }
+.ctx-item { display: block; width: 100%; padding: 8px 12px; border: 0; border-radius: var(--r-xs); background: transparent; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.ctx-item:hover:not(:disabled), .ctx-item:focus-visible { background: var(--accent-soft); color: var(--accent-2); outline: 0; }
+.ctx-item:disabled { color: var(--text-3); cursor: default; }
+.ctx-sep { height: 1px; margin: 4px 2px; border: 0; background: var(--line); }
+/* CM2: "Hide the interface" shows the wallpaper alone until a click or Esc. */
+.ui-hidden .side, .ui-hidden .top, .ui-hidden .play-body, .ui-hidden .news-strip, .ui-hidden .drawer, .ui-hidden .shade, .ui-hidden .error { visibility: hidden; }

@@ -14,6 +14,15 @@
   const opener = root.querySelector('.demo-line [data-demo-open]');
   let frame = null;
 
+  function frameTitle() {
+    return window.SiteLang ? window.SiteLang.t('demo.frame') : 'Kira Launcher demo with sample data';
+  }
+
+  // The demo itself shows English only; the page around it follows the chosen language.
+  document.addEventListener('site-language', function () {
+    if (frame) frame.title = frameTitle();
+  });
+
   function fit() {
     if (!frame || !box.clientWidth) return;
     frame.style.transform = 'scale(' + box.clientWidth / WIDTH + ')';
@@ -24,7 +33,7 @@
     frame = document.createElement('iframe');
     frame.className = 'demo-frame';
     frame.src = 'demo/';
-    frame.title = 'Kira Launcher demo with sample data';
+    frame.title = frameTitle();
     frame.width = String(WIDTH);
     frame.height = String(HEIGHT);
     box.append(frame);

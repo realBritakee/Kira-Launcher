@@ -45,6 +45,9 @@ pub struct Added {
     pub start: Option<String>,
     #[serde(default)]
     pub test_releases: bool,
+    /// The player's tick "This build has its own launcher"; it wins over what Kira found. None: Kira decides.
+    #[serde(default)]
+    pub own_launcher: Option<bool>,
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -119,6 +122,57 @@ pub fn exe(id: &str) -> Option<PathBuf> {
     Some(dir(id)?.join(program)).filter(|p| p.is_file())
 }
 
+/// The launcher that sits beside `program` (relative to `root`): `<name>-launcher.exe` or `launcher.exe`,
+/// the one named like the program first. The program itself is never its own launcher.
+pub fn launcher_in(root: &Path, program: &Path) -> Option<PathBuf> {
+    let folder = program.parent().unwrap_or(Path::new(""));
+    let stem = program.file_stem()?.to_string_lossy().to_lowercase();
+    let mut found: Vec<PathBuf> = std::fs::read_dir(root.join(folder))
+        .ok()?
+        .flatten()
+        .filter(|e| e.path().is_file())
+        .map(|e| folder.join(e.file_name()))
+        .filter(|p| p != program && is_launcher_name(&p.file_name().unwrap_or_default().to_string_lossy()))
+        .collect();
+    found.sort_by_key(|p| {
+        let name = p.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+        (!name.starts_with(&stem), name)
+    });
+    found.into_iter().next()
+}
+
+/// `launcher.exe` or a name that ends in `-launcher.exe` / `_launcher.exe`.
+fn is_launcher_name(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    lower == "launcher.exe" || lower.ends_with("-launcher.exe") || lower.ends_with("_launcher.exe")
+}
+
+/// The file Play starts for added build `id` when it has its own launcher: that launcher, or the
+/// program itself when only the player's tick says so. None: no own launcher.
+pub fn launcher_exe(id: &str) -> Option<PathBuf> {
+    let a = find(id)?;
+    let program = inside(&a.program)?;
+    let folder = dir(id)?;
+    let found = launcher_in(&folder, &program);
+    if !effective_launcher(a.own_launcher, found.is_some()) {
+        return None;
+    }
+    Some(folder.join(found.unwrap_or(program))).filter(|p| p.is_file())
+}
+
+/// The player's tick wins; without one a launcher beside the program decides.
+fn effective_launcher(tick: Option<bool>, found: bool) -> bool {
+    tick.unwrap_or(found)
+}
+
+/// Sets or clears the tick "This build has its own launcher" of added build `id`.
+pub fn set_own_launcher(shared: &Shared, id: &str, on: bool) -> Result<(), String> {
+    let entry = find(id).ok_or_else(|| no_build(id))?;
+    store(|list| list.iter_mut().filter(|a| a.repo == entry.repo).for_each(|a| a.own_launcher = Some(on)))?;
+    set(shared, id, |s| s.own_launcher = on);
+    Ok(())
+}
+
 fn installed_tag(id: &str) -> Option<String> {
     exe(id)?;
     let text = std::fs::read_to_string(dir(id)?.join("version.txt")).ok()?;
@@ -137,7 +191,10 @@ fn guess(id: &str, program: &str) -> Option<String> {
 pub fn status(a: &Added) -> Status {
     let id = id_of(&a.repo);
     let name = if a.name.trim().is_empty() { a.repo.clone() } else { a.name.trim().to_owned() };
+    let found = inside(&a.program).and_then(|p| launcher_in(&dir(&id)?, &p));
     Status {
+        own_launcher: effective_launcher(a.own_launcher, found.is_some()),
+        launcher: found.and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())),
         installed: installed_tag(&id),
         folder: dir(&id).map(|d| d.display().to_string()),
         page: format!("github.com/{}/releases", a.repo),
@@ -606,8 +663,12 @@ fn program_in(root: &Path, entry: &Added) -> Result<PathBuf, String> {
     if let Some(before) = inside(&entry.program).filter(|p| root.join(p).is_file()) {
         return Ok(before);
     }
-    let found = programs(root);
-    let named = |want: &str| found.iter().find(|p| p.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(want)));
+    let mut found = programs(root);
+    // The game layer is the program; its launcher is found beside it ([`launcher_in`]).
+    if found.iter().any(|p| !is_launcher_name(&p.file_name().unwrap_or_default().to_string_lossy())) {
+        found.retain(|p| !is_launcher_name(&p.file_name().unwrap_or_default().to_string_lossy()));
+    }
+    let named =|want: &str| found.iter().find(|p| p.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(want)));
     if let Some(p) = FAMILY.iter().find_map(|f| named(f)) {
         return Ok(p.clone());
     }
@@ -824,6 +885,9 @@ fn to_adopt(saved: Option<&str>, installed: bool, guess: Option<String>) -> Opti
 /// Returns the card's note when it did.
 fn adopt_guess(shared: &Shared, id: &str) -> Option<String> {
     let entry = find(id)?;
+    if launcher_exe(id).is_some() {
+        return None; // its own launcher starts it: no start command to guess
+    }
     let line = to_adopt(entry.start.as_deref(), installed_tag(id).is_some(), guess(id, &entry.program))?;
     save_start(shared, id, &line).ok()?;
     Some(trf("add.note.guess", &[("line", &line)]))
@@ -1003,6 +1067,47 @@ mod tests {
         let kept = Added { program: "Launcher.exe".into(), ..entry };
         assert_eq!(program_in(&root, &kept).unwrap(), PathBuf::from("Launcher.exe"), "the program installed before stays");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_launcher_beside_the_program_is_found_and_the_game_layer_stays_the_program() {
+        // The shape of the VODKA zip (read 2026-12-11): vodka.exe next to vodka-launcher.exe.
+        let root = std::env::temp_dir().join(format!("kira-added-launcher-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for f in ["vodka.exe", "vodka-launcher.exe", r"sub\other-launcher.exe", "README.md"] {
+            let p = root.join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, b"MZ").unwrap();
+        }
+        let entry = Added { repo: "owner/vodka".into(), ..Added::default() };
+        assert_eq!(program_in(&root, &entry).unwrap(), PathBuf::from("vodka.exe"), "not the launcher");
+        assert_eq!(launcher_in(&root, Path::new("vodka.exe")), Some(PathBuf::from("vodka-launcher.exe")));
+        assert_eq!(launcher_in(&root, Path::new(r"sub\game.exe")), Some(PathBuf::from(r"sub\other-launcher.exe")), "beside the program only");
+        assert_eq!(launcher_in(&root, Path::new("vodka-launcher.exe")), None, "a program is not its own launcher");
+        std::fs::remove_file(root.join("vodka-launcher.exe")).unwrap();
+        assert_eq!(launcher_in(&root, Path::new("vodka.exe")), None, "the one in a sub folder is not beside it");
+        assert!(is_launcher_name("Launcher.exe") && is_launcher_name("ReVictory_Launcher.EXE") && !is_launcher_name("launcher.dll"));
+        assert!(!is_launcher_name("launcherx.exe") && !is_launcher_name("vodka.exe"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_players_tick_wins_over_what_kira_found() {
+        assert!(effective_launcher(None, true), "found beside the program: own launcher");
+        assert!(!effective_launcher(None, false));
+        assert!(!effective_launcher(Some(false), true), "unticked although one was found");
+        assert!(effective_launcher(Some(true), false), "ticked although none was found");
+    }
+
+    #[test]
+    fn an_old_entry_without_the_tick_still_loads() {
+        let list = read_text(r#"{"added":[{"repo":"a/b","program":"b.exe"},{"repo":"c/d","own_launcher":true}]}"#);
+        assert_eq!(list[0].own_launcher, None);
+        assert_eq!(list[1].own_launcher, Some(true));
+    }
+
+    fn read_text(text: &str) -> Vec<Added> {
+        serde_json::from_str::<Stored>(text).unwrap().added
     }
 
     #[test]

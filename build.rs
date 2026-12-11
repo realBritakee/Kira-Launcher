@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 /// The font files and their licence texts in `ui\fonts\`.
 const FONTS: &[&str] = &[
     "saira-latin-wght-normal.woff2",
+    "saira-latin-ext-wght-normal.woff2",
     "OFL-Saira.txt",
     "jetbrains-mono-latin-wght-normal.woff2",
     "OFL-JetBrainsMono.txt",
@@ -30,6 +31,15 @@ const PAGE: &[&str] = &[
     "i18n.js",
     "lang/en.json",
     "lang/de.json",
+    "lang/es.json",
+    "lang/fr.json",
+    "lang/pt-BR.json",
+    "lang/pt-PT.json",
+    "lang/pl.json",
+    "lang/tr.json",
+    "lang/ru.json",
+    "lang/uk.json",
+    "lang/zh-Hans.json",
     "style.css",
     "img/logo.png",
     "img/walls.js",

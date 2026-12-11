@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-page="home">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10,18 +10,19 @@
   <link rel="stylesheet" href="site.css">
 </head>
 <body>
-  <a class="skip" href="#main">Skip to content</a>
+  <a class="skip" href="#main" data-i18n="skip">Skip to content</a>
   <header class="top">
     <div class="wrap">
-      <a class="brand" href="./"><img class="brand-mark" src="img/logo.png" alt="">KIRA</a>
-      <nav class="nav" aria-label="Main">
-        <a href="#features">Features</a>
-        <a href="#runtimes">Runtimes</a>
-        <a href="#faq">FAQ</a>
-        <a href="roadmap.html">Roadmap</a>
-        <a href="https://github.com/realBritakee/Kira-Launcher">Source</a>
+      <a class="brand" href="./" aria-label="KIRA"><img class="brand-mark" src="img/logo.png" alt="">KIRA</a>
+      <nav class="nav" aria-label="Main" data-i18n-label="nav.label">
+        <a href="#features" data-i18n="nav.features">Features</a>
+        <a href="#runtimes" data-i18n="nav.runtimes">Runtimes</a>
+        <a href="#faq" data-i18n="nav.faq">FAQ</a>
+        <a href="roadmap.html" data-i18n="nav.roadmap">Roadmap</a>
+        <a href="https://github.com/realBritakee/Kira-Launcher" data-i18n="nav.source">Source</a>
       </nav>
-      <a class="btn btn-main btn-small" href="download.html">Download</a>
+      <select class="lang" data-lang-select aria-label="Language" data-i18n-label="lang.label"><option value="en">English</option></select>
+      <a class="btn btn-main btn-small" href="download.html" data-i18n="nav.download">Download</a>
     </div>
   </header>
 
@@ -29,38 +30,38 @@
     <div class="hero">
       <div class="wrap">
         <div>
-          <p class="eyebrow">Free and open source launcher for Windows</p>
+          <p class="eyebrow" data-i18n="hero.eyebrow">Free and open source launcher for Windows</p>
           <h1>Kira Launcher</h1>
-          <p class="lead">Install the community PC runtimes of Grand Theft Auto VI, keep them up to date and start
+          <p class="lead" data-i18n="hero.lead">Install the community PC runtimes of Grand Theft Auto VI, keep them up to date and start
             the game with the one you choose. Kira checks your PC and helps you set each runtime up.</p>
           <div class="actions">
             <a class="btn btn-main" data-download href="https://github.com/realBritakee/Kira-Launcher/releases/latest">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
-              <span data-version>Download</span>
+              <span data-version data-i18n="nav.download">Download</span>
             </a>
-            <a class="btn btn-line" data-download-zip href="https://github.com/realBritakee/Kira-Launcher/releases/latest">Portable zip</a>
+            <a class="btn btn-line" data-download-zip href="https://github.com/realBritakee/Kira-Launcher/releases/latest" data-i18n="hero.zip">Portable zip</a>
           </div>
-          <p class="meta"><span data-meta>Windows 10 and 11 (64-bit)</span>. <a href="download.html">Checksums
+          <p class="meta"><span data-meta data-i18n="hero.meta">Windows 10 and 11 (64-bit)</span>. <a href="download.html" data-i18n="hero.checksums">Checksums
             and all releases</a></p>
         </div>
         <div class="demo" data-demo>
           <div class="demo-slot">
-            <div class="shot demo-box" id="demo-box" aria-label="Kira Launcher demo">
-              <img class="demo-still" src="img/play.png" width="1600" height="900" alt="The Kira Launcher's Play page with the start button, the chosen runtime and the latest news">
+            <div class="shot demo-box" id="demo-box" aria-label="Kira Launcher demo" data-i18n-label="demo.label">
+              <img class="demo-still" src="img/play.png" width="1600" height="900" alt="The Kira Launcher's Play page with the start button, the chosen runtime and the latest news" data-i18n-alt="demo.still">
             </div>
-            <button class="demo-cover" type="button" data-demo-open aria-label="Try the launcher demo" hidden></button>
+            <button class="demo-cover" type="button" data-demo-open aria-label="Try the launcher demo" data-i18n-label="demo.open" hidden></button>
           </div>
           <p class="demo-line" data-demo-line hidden>
             <button class="btn btn-line btn-small" type="button" data-demo-open>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/></svg>
-              Try it
+              <span data-i18n="demo.try">Try it</span>
             </button>
-            <span>The real launcher with sample data. Nothing is installed or started.</span>
+            <span data-i18n="demo.note">The real launcher with sample data. Nothing is installed or started.</span>
           </p>
         </div>
       </div>
     </div>
-    <button class="demo-close" type="button" id="demo-close" aria-label="Close the demo" title="Close the demo" hidden>
+    <button class="demo-close" type="button" id="demo-close" aria-label="Close the demo" title="Close the demo" data-i18n-label="demo.close" data-i18n-title="demo.close" hidden>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
     </button>
     <div class="demo-backdrop" id="demo-backdrop" hidden></div>
@@ -69,18 +70,18 @@
       <div class="wrap">
         <div class="three">
           <div>
-            <h3>Install in one click</h3>
-            <p>Kira downloads each runtime from its author's own release page and updates it when a new release
+            <h3 data-i18n="what.1.h">Install in one click</h3>
+            <p data-i18n="what.1.p">Kira downloads each runtime from its author's own release page and updates it when a new release
               is out.</p>
           </div>
           <div>
-            <h3>Set it up for your PC</h3>
-            <p>Change each runtime's settings in the launcher. An analysis suggests values for your graphics
+            <h3 data-i18n="what.2.h">Set it up for your PC</h3>
+            <p data-i18n="what.2.p">Change each runtime's settings in the launcher. An analysis suggests values for your graphics
               card and screen.</p>
           </div>
           <div>
-            <h3>Start and follow</h3>
-            <p>Start the game with the runtime and save profile you picked, and watch its log while it runs.</p>
+            <h3 data-i18n="what.3.h">Start and follow</h3>
+            <p data-i18n="what.3.p">Start the game with the runtime and save profile you picked, and watch its log while it runs.</p>
           </div>
         </div>
       </div>
@@ -89,81 +90,81 @@
     <section id="features">
       <div class="wrap">
         <div class="section-head">
-          <p class="eyebrow">Features</p>
-          <h2>Everything in one window</h2>
-          <p>Seven pages: Play, Runtimes, Mods, Watcher, Stats, Crash and Settings.</p>
+          <p class="eyebrow" data-i18n="features.eyebrow">Features</p>
+          <h2 data-i18n="features.h">Everything in one window</h2>
+          <p data-i18n="features.p">Seven pages: Play, Runtimes, Mods, Watcher, Stats, Crash and Settings.</p>
         </div>
 
         <div class="row">
           <div class="row-text">
-            <h3>Play</h3>
-            <p>Pick the runtime, the console version and your save profile, then press Play. The log opens below
+            <h3 data-i18n="play.h">Play</h3>
+            <p data-i18n="play.p">Pick the runtime, the console version and your save profile, then press Play. The log opens below
               while the game runs.</p>
             <ul>
-              <li>Save profiles keep their own saves and their own settings.</li>
-              <li>Wallpaper slideshow and your own music.</li>
-              <li>The latest community news on the start page.</li>
+              <li data-i18n="play.li1">Save profiles keep their own saves and their own settings.</li>
+              <li data-i18n="play.li2">Wallpaper slideshow and your own music.</li>
+              <li data-i18n="play.li3">The latest community news on the start page.</li>
             </ul>
           </div>
-          <div class="shot"><img src="img/play.png" width="1600" height="900" alt="The Play page" loading="lazy"></div>
+          <div class="shot"><img src="img/play.png" width="1600" height="900" alt="The Play page" data-i18n-alt="play.alt" loading="lazy"></div>
         </div>
 
         <div class="row flip">
           <div class="row-text">
-            <h3>Runtimes</h3>
-            <p>One card per runtime with Install, Update, Play and Remove. The build that fits your graphics card
+            <h3 data-i18n="runtimes.h">Runtimes</h3>
+            <p data-i18n="runtimes.p">One card per runtime with Install, Update, Play and Remove. The build that fits your graphics card
               is marked.</p>
             <ul>
-              <li>Test releases on or off, per runtime.</li>
-              <li>Add other builds that publish releases.</li>
-              <li>Release lists are kept for 15 minutes, so GitHub's hourly limit is rarely reached.</li>
+              <li data-i18n="runtimes.li1">Test releases on or off, per runtime.</li>
+              <li data-i18n="runtimes.li2">Add other builds that publish releases.</li>
+              <li data-i18n="runtimes.li3">Release lists are kept for 15 minutes, so GitHub's hourly limit is rarely reached.</li>
             </ul>
           </div>
-          <div class="shot"><img src="img/runtimes.png" width="1600" height="900" alt="The Runtimes page with one card per runtime" loading="lazy"></div>
+          <div class="shot"><img src="img/runtimes.png" width="1600" height="900" alt="The Runtimes page with one card per runtime" data-i18n-alt="runtimes.alt" loading="lazy"></div>
         </div>
 
         <div class="row">
           <div class="row-text">
-            <h3>Settings</h3>
-            <p>Every option of a runtime with its default, an undo for the last save, and an analysis for your
+            <h3 data-i18n="settings.h">Settings</h3>
+            <p data-i18n="settings.p">Every option of a runtime with its default, an undo for the last save, and an analysis for your
               PC. The Settings page holds your game file, save profiles and save library, your own launcher
               music, updates and folders. The launcher updates itself and checks every download.</p>
           </div>
-          <div class="shot"><img src="img/settings.png" width="1600" height="900" alt="The settings of a runtime, here CNF AMD optimized" loading="lazy"></div>
+          <div class="shot"><img src="img/settings.png" width="1600" height="900" alt="The settings of a runtime, here CNF AMD optimized" data-i18n-alt="settings.alt" loading="lazy"></div>
         </div>
 
         <div class="row flip">
           <div class="row-text">
-            <h3>Watcher</h3>
-            <p>How far the community projects are, from PortWatch's public tracker data, plus the builds listed on
+            <h3 data-i18n="watcher.h">Watcher</h3>
+            <p data-i18n="watcher.p">How far the community projects are, from PortWatch's public tracker data, plus the builds listed on
               BuildWatch. A Refresh button fetches both again.</p>
           </div>
-          <div class="shot"><img src="img/watcher.png" width="1600" height="900" alt="The Watcher page, PortWatch tab" loading="lazy"></div>
+          <div class="shot"><img src="img/watcher.png" width="1600" height="900" alt="The Watcher page, PortWatch tab" data-i18n-alt="watcher.alt" loading="lazy"></div>
         </div>
 
         <div class="row">
           <div class="row-text">
-            <h3>BuildWatch</h3>
-            <p>Every build on the list with its latest release and where it comes from.</p>
+            <h3 data-i18n="buildwatch.h">BuildWatch</h3>
+            <p data-i18n="buildwatch.p">Every build on the list with its latest release and where it comes from.</p>
           </div>
-          <div class="shot"><img src="img/buildwatch.png" width="1600" height="900" alt="The Watcher page, BuildWatch tab" loading="lazy"></div>
+          <div class="shot"><img src="img/buildwatch.png" width="1600" height="900" alt="The Watcher page, BuildWatch tab" data-i18n-alt="buildwatch.alt" loading="lazy"></div>
         </div>
 
         <div class="row flip">
           <div class="row-text">
-            <h3>Stats</h3>
-            <p>A PC check (graphics card, Resizable BAR, GPU scheduling, memory speed, drive, page file) and live
+            <h3 data-i18n="stats.h">Stats</h3>
+            <p data-i18n="stats.p">A PC check (graphics card, Resizable BAR, GPU scheduling, memory speed, drive, page file) and live
               PC details.</p>
           </div>
-          <div class="shot"><img src="img/stats.png" width="1600" height="900" alt="The Stats page with the PC check" loading="lazy"></div>
+          <div class="shot"><img src="img/stats.png" width="1600" height="900" alt="The Stats page with the PC check" data-i18n-alt="stats.alt" loading="lazy"></div>
         </div>
 
         <div class="row">
           <div class="row-text">
-            <h3>Crash</h3>
-            <p>When the game ends with an error code, Kira names it in plain words and suggests what to try.</p>
+            <h3 data-i18n="crash.h">Crash</h3>
+            <p data-i18n="crash.p">When the game ends with an error code, Kira names it in plain words and suggests what to try.</p>
           </div>
-          <div class="shot"><img src="img/crash.png" width="1600" height="900" alt="The Crash page with a looked-up exit code" loading="lazy"></div>
+          <div class="shot"><img src="img/crash.png" width="1600" height="900" alt="The Crash page with a looked-up exit code" data-i18n-alt="crash.alt" loading="lazy"></div>
         </div>
       </div>
     </section>
@@ -171,43 +172,44 @@
     <section id="runtimes">
       <div class="wrap">
         <div class="section-head">
-          <p class="eyebrow">Runtimes</p>
-          <h2>Supported runtimes</h2>
-          <p>CNF, Darner and ReVIctory are built in. Other builds with releases can be added on the Runtimes
+          <p class="eyebrow" data-i18n="rt.eyebrow">Runtimes</p>
+          <h2 data-i18n="rt.h">Supported runtimes</h2>
+          <p data-i18n="rt.p">CNF, Darner and ReVIctory are built in. Other builds with releases can be added on the Runtimes
             page.</p>
         </div>
         <div class="cards">
           <div class="card">
             <h3>CNF Original</h3>
-            <span class="mono">built from its author's source</span>
-            <p>No release page: choose the author's src.zip with "Install from file" and Kira builds it.</p>
+            <span class="mono" data-i18n="rt.cnf.src">built from its author's source</span>
+            <p data-i18n="rt.cnf.p">No release page: choose the author's src.zip with "Install from file" and Kira builds it.</p>
           </div>
           <div class="card">
             <h3>LarpCity</h3>
             <span class="mono">github.com/larpcity/larp</span>
-            <p>CNF with LarpCity's changes, installed and updated from its releases.</p>
+            <p data-i18n="rt.larp.p">CNF with LarpCity's changes, installed and updated from its releases.</p>
           </div>
           <div class="card">
             <h3>CNF AMD optimized<span class="tag">Radeon</span></h3>
             <span class="mono">github.com/iceboerg00/larp-amd</span>
-            <p>A fork of LarpCity for Radeon graphics cards.</p>
+            <p data-i18n="rt.amd.p">A fork of LarpCity for Radeon graphics cards.</p>
           </div>
           <div class="card">
             <h3>Darner</h3>
             <span class="mono">git.gtahub.st/TrustNo1/Darner</span>
-            <p>Installed and updated from its releases on GTAHub.</p>
+            <p data-i18n="rt.darner.p">Installed and updated from its releases on GTAHub.</p>
           </div>
           <div class="card">
             <h3>ReVIctory</h3>
             <span class="mono">github.com/ReTerryDavis/ReVIctory</span>
-            <p>Installed and updated from its releases on GitHub.</p>
+            <p data-i18n="rt.revictory.p">Installed and updated from its releases on GitHub.</p>
           </div>
         </div>
         <div class="note">
-          <strong>Kira installs other people's builds.</strong> The runtimes are made by their own authors and are
+          <strong data-i18n="rt.note.h">Kira installs other people's builds.</strong>
+          <span data-i18n="rt.note.p">The runtimes are made by their own authors and are
           under their own licences. Kira downloads them from their authors' pages and holds no game code and no
           game files. You need your own copy of the game. Report a runtime's bugs to its author, and launcher bugs
-          to Kira.
+          to Kira.</span>
         </div>
       </div>
     </section>
@@ -215,15 +217,15 @@
     <section id="pc">
       <div class="wrap">
         <div class="section-head">
-          <p class="eyebrow">Requirements</p>
-          <h2>What your PC needs</h2>
-          <p>Each runtime sets its own requirements. The PC check on the Stats page shows what to change.</p>
+          <p class="eyebrow" data-i18n="pc.eyebrow">Requirements</p>
+          <h2 data-i18n="pc.h">What your PC needs</h2>
+          <p data-i18n="pc.p">Each runtime sets its own requirements. The PC check on the Stats page shows what to change.</p>
         </div>
         <ul class="list">
-          <li><span>System</span><span>Windows 10 or 11, 64-bit</span></li>
-          <li><span>Browser engine</span><span>Microsoft Edge WebView2 (part of Windows 11)</span></li>
-          <li><span>Game</span><span>Your own copy of Grand Theft Auto VI</span></li>
-          <li><span>Disk space</span><span>About 25 MB for Kira, plus the runtimes you install</span></li>
+          <li><span data-i18n="pc.system">System</span><span data-i18n="pc.system.v">Windows 10 or 11, 64-bit</span></li>
+          <li><span data-i18n="pc.engine">Browser engine</span><span data-i18n="pc.engine.v">Microsoft Edge WebView2 (part of Windows 11)</span></li>
+          <li><span data-i18n="pc.game">Game</span><span data-i18n="pc.game.v">Your own copy of Grand Theft Auto VI</span></li>
+          <li><span data-i18n="pc.disk">Disk space</span><span data-i18n="pc.disk.v">About 25 MB for Kira, plus the runtimes you install</span></li>
         </ul>
       </div>
     </section>
@@ -231,46 +233,46 @@
     <section id="faq">
       <div class="wrap">
         <div class="section-head">
-          <p class="eyebrow">FAQ</p>
-          <h2>Questions</h2>
+          <p class="eyebrow" data-i18n="faq.eyebrow">FAQ</p>
+          <h2 data-i18n="faq.h">Questions</h2>
         </div>
         <details>
-          <summary>Installer or portable zip?</summary>
-          <p>The installer is the easy way: it sets Kira up for your Windows user, adds Start menu and desktop
+          <summary data-i18n="faq.1.q">Installer or portable zip?</summary>
+          <p data-i18n-html="faq.1.a">The installer is the easy way: it sets Kira up for your Windows user, adds Start menu and desktop
             entries and an entry to remove it under Windows Settings &gt; Apps. The portable zip runs from any
             folder you unpack it to and adds nothing to Windows; its first update installs Kira into
             <code>%LOCALAPPDATA%\kira\app</code> with a Start menu entry. Both keep your runtimes, settings and
             saves in <code>%LOCALAPPDATA%\kira</code>.</p>
         </details>
         <details>
-          <summary>How do I remove Kira?</summary>
-          <p>Installed: Windows Settings &gt; Apps &gt; Kira Launcher &gt; Uninstall. It asks whether to keep your
+          <summary data-i18n="faq.2.q">How do I remove Kira?</summary>
+          <p data-i18n-html="faq.2.a">Installed: Windows Settings &gt; Apps &gt; Kira Launcher &gt; Uninstall. It asks whether to keep your
             runtimes, settings and save profiles. Portable: delete its folder and
             <code>%LOCALAPPDATA%\kira</code> (its data, and the copy an update installed), and the Start menu
             entry if an update made one.</p>
         </details>
         <details>
-          <summary>Does Kira change my game files?</summary>
-          <p>No. Runtimes and their settings live in Kira's own folder, <code>%LOCALAPPDATA%\kira</code>.</p>
+          <summary data-i18n="faq.3.q">Does Kira change my game files?</summary>
+          <p data-i18n-html="faq.3.a">No. Runtimes and their settings live in Kira's own folder, <code>%LOCALAPPDATA%\kira</code>.</p>
         </details>
         <details>
-          <summary>Who makes the runtimes?</summary>
-          <p>Their authors, not Kira. Kira installs, updates and starts them. Report a runtime's bugs to its
+          <summary data-i18n="faq.4.q">Who makes the runtimes?</summary>
+          <p data-i18n="faq.4.a">Their authors, not Kira. Kira installs, updates and starts them. Report a runtime's bugs to its
             author.</p>
         </details>
         <details>
-          <summary>How does Kira update itself?</summary>
-          <p>Settings &gt; Updates checks this project's GitHub releases. Kira downloads the new zip and checks
+          <summary data-i18n="faq.5.q">How does Kira update itself?</summary>
+          <p data-i18n-html="faq.5.a">Settings &gt; Updates checks this project's GitHub releases. Kira downloads the new zip and checks
             its SHA-256 before it installs it.</p>
         </details>
         <details>
-          <summary>Is it free?</summary>
-          <p>Yes. Kira is open source under the GPL-3.0. The source is on GitHub, with a backup copy on
+          <summary data-i18n="faq.6.q">Is it free?</summary>
+          <p data-i18n="faq.6.a">Yes. Kira is open source under the GPL-3.0. The source is on GitHub, with a backup copy on
             GTAHub.</p>
         </details>
         <details>
-          <summary>Where do I report a problem?</summary>
-          <p>Open an issue on <a href="https://github.com/realBritakee/Kira-Launcher/issues">GitHub</a>. The
+          <summary data-i18n="faq.7.q">Where do I report a problem?</summary>
+          <p data-i18n-html="faq.7.a">Open an issue on <a href="https://github.com/realBritakee/Kira-Launcher/issues">GitHub</a>. The
             Stats page's "Copy as text" gives your PC details for the report.</p>
         </details>
       </div>
@@ -279,19 +281,21 @@
 
   <footer>
     <div class="wrap">
-      <nav aria-label="Footer">
-        <a href="download.html">Download</a>
-        <a href="download.html#notes-head">Release notes</a>
-        <a href="roadmap.html">Roadmap</a>
-        <a href="https://github.com/realBritakee/Kira-Launcher">Source on GitHub</a>
-        <a href="https://git.gtahub.st/realBritakee/Kira-Launcher">Backup on GTAHub</a>
-        <a href="https://github.com/realBritakee/Kira-Launcher/issues">Report a problem</a>
+      <nav aria-label="Footer" data-i18n-label="footer.label">
+        <a href="download.html" data-i18n="footer.download">Download</a>
+        <a href="download.html#notes-head" data-i18n="footer.notes">Release notes</a>
+        <a href="roadmap.html" data-i18n="footer.roadmap">Roadmap</a>
+        <a href="https://github.com/realBritakee/Kira-Launcher" data-i18n="footer.source">Source on GitHub</a>
+        <a href="https://git.gtahub.st/realBritakee/Kira-Launcher" data-i18n="footer.backup">Backup on GTAHub</a>
+        <a href="https://github.com/realBritakee/Kira-Launcher/issues" data-i18n="footer.report">Report a problem</a>
       </nav>
-      <p>Kira Launcher is free software under the GPL-3.0-or-later. Fonts: Saira, SIL Open Font License.</p>
-      <p>Not affiliated with Rockstar Games or Take-Two Interactive. Grand Theft Auto is a trademark of Take-Two
+      <p data-i18n="footer.license">Kira Launcher is free software under the GPL-3.0-or-later. Fonts: Saira, SIL Open Font License.</p>
+      <p data-i18n="footer.legal">Not affiliated with Rockstar Games or Take-Two Interactive. Grand Theft Auto is a trademark of Take-Two
         Interactive.</p>
+      <p data-i18n-html="footer.translated" data-not-en hidden></p>
     </div>
   </footer>
+  <script src="lang.js"></script>
   <script src="site.js"></script>
   <script src="demo-frame.js"></script>
 </body>

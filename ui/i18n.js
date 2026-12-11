@@ -13,6 +13,15 @@ const I18n = (() => {
   const LANGUAGES = [
     ['en', 'English'],
     ['de', 'Deutsch'],
+    ['es', 'Español'],
+    ['fr', 'Français'],
+    ['pt-BR', 'Português (Brasil)'],
+    ['pt-PT', 'Português (Portugal)'],
+    ['pl', 'Polski'],
+    ['tr', 'Türkçe'],
+    ['ru', 'Русский'],
+    ['uk', 'Українська'],
+    ['zh-Hans', '简体中文'],
   ];
 
   let english = {};
@@ -112,3 +121,17 @@ const I18n = (() => {
 })();
 
 const t = I18n.t;
+
+// CM: no browser menu anywhere (it offers "Save image as" and the page inspector). Text fields and selected text
+// keep the normal copy and paste menu; app.js draws its own menus where they exist.
+function keepsDefaultMenu(target) {
+  const node = target instanceof Element ? target : target && target.parentElement;
+  if (!node) return false;
+  if (node.closest('input, textarea, [contenteditable="true"]')) return true;
+  const selection = window.getSelection();
+  return !!selection && !selection.isCollapsed && node.childElementCount === 0 && selection.containsNode(node, true);
+}
+
+document.addEventListener('contextmenu', (e) => {
+  if (!keepsDefaultMenu(e.target)) e.preventDefault();
+});

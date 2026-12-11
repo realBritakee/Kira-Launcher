@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-page="roadmap">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10,27 +10,29 @@
   <link rel="stylesheet" href="site.css">
 </head>
 <body>
-  <a class="skip" href="#main">Skip to content</a>
+  <a class="skip" href="#main" data-i18n="skip">Skip to content</a>
   <header class="top">
     <div class="wrap">
-      <a class="brand" href="./"><img class="brand-mark" src="img/logo.png" alt="">KIRA</a>
-      <nav class="nav" aria-label="Main">
-        <a href="./#features">Features</a>
-        <a href="./#runtimes">Runtimes</a>
-        <a href="./#faq">FAQ</a>
-        <a href="roadmap.html" aria-current="page">Roadmap</a>
-        <a href="https://github.com/realBritakee/Kira-Launcher">Source</a>
+      <a class="brand" href="./" aria-label="KIRA"><img class="brand-mark" src="img/logo.png" alt="">KIRA</a>
+      <nav class="nav" aria-label="Main" data-i18n-label="nav.label">
+        <a href="./#features" data-i18n="nav.features">Features</a>
+        <a href="./#runtimes" data-i18n="nav.runtimes">Runtimes</a>
+        <a href="./#faq" data-i18n="nav.faq">FAQ</a>
+        <a href="roadmap.html" aria-current="page" data-i18n="nav.roadmap">Roadmap</a>
+        <a href="https://github.com/realBritakee/Kira-Launcher" data-i18n="nav.source">Source</a>
       </nav>
-      <a class="btn btn-main btn-small" href="download.html">Download</a>
+      <select class="lang" data-lang-select aria-label="Language" data-i18n-label="lang.label"><option value="en">English</option></select>
+      <a class="btn btn-main btn-small" href="download.html" data-i18n="nav.download">Download</a>
     </div>
   </header>
 
   <main id="main">
     <div class="hero">
       <div class="wrap" style="display:block">
-        <p class="eyebrow">Roadmap</p>
-        <h1>What comes next</h1>
-        <p class="lead">The features planned for Kira, from the next ones to ideas that still need a plan.</p>
+        <p class="eyebrow" data-i18n="roadmap.eyebrow">Roadmap</p>
+        <h1 data-i18n="roadmap.h1">What comes next</h1>
+        <p class="lead" data-i18n="roadmap.lead">The features planned for Kira, from the next ones to ideas that still need a plan.</p>
+        <p class="meta" data-i18n="roadmap.english" data-not-en hidden>The roadmap is written in English.</p>
       </div>
     </div>
 
@@ -61,17 +63,19 @@
 
   <footer>
     <div class="wrap">
-      <nav aria-label="Footer">
-        <a href="./">Home</a>
-        <a href="download.html">Download</a>
-        <a href="download.html#notes-head">Release notes</a>
-        <a href="https://github.com/realBritakee/Kira-Launcher/blob/main/ROADMAP.md">Roadmap on GitHub</a>
-        <a href="https://github.com/realBritakee/Kira-Launcher/issues">Report a problem</a>
+      <nav aria-label="Footer" data-i18n-label="footer.label">
+        <a href="./" data-i18n="footer.home">Home</a>
+        <a href="download.html" data-i18n="footer.download">Download</a>
+        <a href="download.html#notes-head" data-i18n="footer.notes">Release notes</a>
+        <a href="https://github.com/realBritakee/Kira-Launcher/blob/main/ROADMAP.md" data-i18n="footer.roadmapGithub">Roadmap on GitHub</a>
+        <a href="https://github.com/realBritakee/Kira-Launcher/issues" data-i18n="footer.report">Report a problem</a>
       </nav>
-      <p>Kira Launcher is free software under the GPL-3.0-or-later. Fonts: Saira, SIL Open Font License.</p>
-      <p>Not affiliated with Rockstar Games or Take-Two Interactive. Grand Theft Auto is a trademark of Take-Two
+      <p data-i18n="footer.license">Kira Launcher is free software under the GPL-3.0-or-later. Fonts: Saira, SIL Open Font License.</p>
+      <p data-i18n="footer.legal">Not affiliated with Rockstar Games or Take-Two Interactive. Grand Theft Auto is a trademark of Take-Two
         Interactive.</p>
+      <p data-i18n-html="footer.translated" data-not-en hidden></p>
     </div>
   </footer>
+  <script src="lang.js"></script>
 </body>
 </html>

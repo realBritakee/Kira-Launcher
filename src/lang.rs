@@ -9,10 +9,22 @@ use std::sync::{OnceLock, RwLock};
 use serde_json::Value;
 
 /// The languages Kira has a text file for, as `ui/lang/<code>.json`. English first.
-pub const CODES: &[&str] = &["en", "de"];
+pub const CODES: &[&str] = &["en", "de", "es", "fr", "pt-BR", "pt-PT", "pl", "tr", "ru", "uk", "zh-Hans"];
 
 /// The same files, built into the exe for the texts Rust makes (tray, window titles, messages), as `CODES`.
-const FILES: &[(&str, &str)] = &[("en", include_str!("../ui/lang/en.json")), ("de", include_str!("../ui/lang/de.json"))];
+const FILES: &[(&str, &str)] = &[
+    ("en", include_str!("../ui/lang/en.json")),
+    ("de", include_str!("../ui/lang/de.json")),
+    ("es", include_str!("../ui/lang/es.json")),
+    ("fr", include_str!("../ui/lang/fr.json")),
+    ("pt-BR", include_str!("../ui/lang/pt-BR.json")),
+    ("pt-PT", include_str!("../ui/lang/pt-PT.json")),
+    ("pl", include_str!("../ui/lang/pl.json")),
+    ("tr", include_str!("../ui/lang/tr.json")),
+    ("ru", include_str!("../ui/lang/ru.json")),
+    ("uk", include_str!("../ui/lang/uk.json")),
+    ("zh-Hans", include_str!("../ui/lang/zh-Hans.json")),
+];
 
 /// The language of the texts Rust makes from now on (`set_current`).
 static CURRENT: RwLock<&'static str> = RwLock::new("en");
@@ -321,7 +333,8 @@ mod tests {
                 assert_eq!(value.is_object(), other[key].is_object(), "{code}.json {key}: plural in one file only");
                 // A plural's "one" form may leave the number out ("The last release."); "other" has every placeholder.
                 for text in forms(code, key, &other[key]) {
-                    assert!(!text.trim().is_empty(), "{code}.json {key} is empty");
+                    // A thousands separator may be a space (French, Russian, Polish ...).
+                    assert!(key == "num.group" || !text.trim().is_empty(), "{code}.json {key} is empty");
                     assert!(holes(&text).is_subset(&want), "{code}.json {key}: a placeholder English does not have");
                 }
                 let full = match &other[key] {
@@ -426,7 +439,7 @@ mod tests {
     /// Names and codes that stay as they are in every language (brands, products, examples).
     const AS_IS: &[&str] = &[
         "Kira", "PortWatch", "BuildWatch", "LarpCity", "Windows", "Linux", "Xbox Series X", "Xbox Series S",
-        "Grand Theft Auto VI", "Escape", "Enter", "Tab", "Node", "Intl", "English", "Deutsch", "0xC0000005",
+        "Grand Theft Auto VI", "Escape", "Enter", "Tab", "Node", "Intl", "English", "Deutsch", "Polski", "0xC0000005",
     ];
 
     /// Page texts without a key: text between tags whose element has no `data-i18n`, and an
@@ -766,5 +779,153 @@ mod tests {
         for code in CODES {
             assert!(text.contains(&format!("['{code}', '")), "i18n.js LANGUAGES lacks {code}");
         }
+    }
+
+    // The website (public/docs, LNg) has its own language files, `docs/lang/<code>.json`, for the same codes.
+    // Its texts are plain strings (no plurals); some hold <code>, <strong> or a link, which every language keeps.
+
+    fn docs() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("public").join("docs")
+    }
+
+    fn site_texts(code: &str) -> BTreeMap<String, String> {
+        let path = docs().join("lang").join(format!("{code}.json"));
+        let Value::Object(map) = serde_json::from_str(&read(&path)).unwrap_or_else(|e| panic!("site {code}.json: {e}")) else {
+            panic!("site {code}.json is not an object");
+        };
+        map.into_iter()
+            .map(|(key, value)| match value {
+                Value::String(text) => (key, text),
+                _ => panic!("site {code}.json {key}: the website takes plain texts only"),
+            })
+            .collect()
+    }
+
+    /// Every tag of a text, attributes included, sorted: translations keep the same markup and links.
+    fn markup(text: &str) -> Vec<String> {
+        let mut found: Vec<String> = text
+            .match_indices('<')
+            .filter_map(|(at, _)| text[at..].find('>').map(|end| text[at..=at + end].to_owned()))
+            .collect();
+        found.sort();
+        found
+    }
+
+    #[test]
+    fn every_website_language_has_the_keys_placeholders_and_markup_of_english() {
+        let en = site_texts("en");
+        assert!(en.len() > 100, "docs/lang/en.json holds {} keys", en.len());
+        for code in CODES {
+            let other = site_texts(code);
+            let missing: Vec<_> = en.keys().filter(|k| !other.contains_key(*k)).collect();
+            let extra: Vec<_> = other.keys().filter(|k| !en.contains_key(*k)).collect();
+            assert!(missing.is_empty() && extra.is_empty(), "docs {code}.json: missing {missing:?}, unknown {extra:?}");
+            for (key, text) in &en {
+                let own = &other[key];
+                assert!(!own.trim().is_empty(), "docs {code}.json {key} is empty");
+                assert_eq!(holes(own), holes(text), "docs {code}.json {key}: placeholders differ from English");
+                assert_eq!(markup(own), markup(text), "docs {code}.json {key}: tags or links differ from English");
+                assert_eq!(own.contains("%LOCALAPPDATA%"), text.contains("%LOCALAPPDATA%"), "docs {code}.json {key}: path");
+            }
+        }
+    }
+
+    const SITE_PAGES: &[&str] = &["index.html", "download.html", "roadmap.html"];
+
+    /// The value of attribute `name` in a start tag (`name="value"`, preceded by a space).
+    fn attribute(tag: &str, name: &str) -> Option<String> {
+        let start = tag.find(&format!(" {name}=\""))? + name.len() + 3;
+        Some(tag[start..start + tag[start..].find('"')?].to_owned())
+    }
+
+    fn squeeze(text: &str) -> String {
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    /// (key, what the page holds in English) for every `data-i18n*` mark of a page: the element's text or inner
+    /// HTML, or the aria-label, title or alt text.
+    fn site_marks(page: &str) -> Vec<(String, String)> {
+        let mut marks = Vec::new();
+        for (open, _) in page.match_indices('<') {
+            let rest = &page[open..];
+            let Some(end) = rest.find('>') else { continue };
+            let tag = &rest[..=end];
+            if tag.starts_with("</") || tag.starts_with("<!") {
+                continue;
+            }
+            let name = tag[1..].split(|c: char| c.is_whitespace() || c == '>').next().unwrap_or_default();
+            let inner = || rest[end + 1..].split(&format!("</{name}>")).next().unwrap_or_default();
+            for mark in ["data-i18n", "data-i18n-html"] {
+                if let Some(key) = attribute(tag, mark) {
+                    let held = inner();
+                    assert!(mark == "data-i18n-html" || !held.contains('<'), "{key}: data-i18n holds markup");
+                    marks.push((key, squeeze(held)));
+                }
+            }
+            for (mark, attr) in [("data-i18n-label", "aria-label"), ("data-i18n-title", "title"), ("data-i18n-alt", "alt")] {
+                if let Some(key) = attribute(tag, mark) {
+                    let held = attribute(tag, attr).unwrap_or_else(|| panic!("{key}: no {attr} on {tag}"));
+                    marks.push((key, held));
+                }
+            }
+        }
+        marks
+    }
+
+    #[test]
+    fn the_website_pages_hold_the_english_texts_of_known_keys() {
+        let en = site_texts("en");
+        let mut used = BTreeSet::new();
+        for page in SITE_PAGES {
+            for (key, held) in site_marks(&read(&docs().join(page))) {
+                let want = en.get(&key).unwrap_or_else(|| panic!("{page}: key {key} is not in docs/lang/en.json"));
+                // The translation note stays empty until a language other than English is shown.
+                if key != "footer.translated" {
+                    assert_eq!(&squeeze(&held), &squeeze(want), "{page}: the English text of {key} differs from en.json");
+                }
+                used.insert(key);
+            }
+        }
+        assert!(used.len() > 100, "{} keys used in the pages", used.len());
+        // The page title and description come from <page>.title and <page>.desc (<html data-page="...">).
+        for page in SITE_PAGES {
+            for name in keys_after(&read(&docs().join(page)), "data-page=\"", '"') {
+                used.insert(format!("{name}.title"));
+                used.insert(format!("{name}.desc"));
+            }
+        }
+        let scripts: String = ["site.js", "demo-frame.js", "lang.js"].iter().map(|f| read(&docs().join(f))).collect();
+        let unused: Vec<_> = en.keys().filter(|k| !used.contains(*k) && !scripts.contains(&format!("'{k}'"))).collect();
+        assert!(unused.is_empty(), "keys in docs/lang/en.json that nothing uses: {unused:?}");
+    }
+
+    #[test]
+    fn the_website_scripts_name_only_keys_english_has() {
+        let en = site_texts("en");
+        let mut named = 0;
+        for script in ["site.js", "demo-frame.js"] {
+            for key in keys_after(&read(&docs().join(script)), "t('", '\'') {
+                assert!(en.contains_key(&key), "{script}: key {key} is not in docs/lang/en.json");
+                named += 1;
+            }
+        }
+        assert!(named > 10, "{named} keys named in the scripts");
+    }
+
+    #[test]
+    fn every_website_page_has_the_language_switch_and_font() {
+        for page in SITE_PAGES {
+            let text = read(&docs().join(page));
+            assert!(text.contains("<script src=\"lang.js\"></script>"), "{page} does not load lang.js");
+            assert!(text.contains("data-lang-select"), "{page} has no language list");
+            assert!(text.contains("data-page=\""), "{page} has no data-page");
+        }
+        let script = read(&docs().join("lang.js"));
+        for code in CODES {
+            assert!(script.contains(&format!("['{code}', '")), "lang.js LANGUAGES lacks {code}");
+        }
+        // Polish and Turkish letters need Saira's extra Latin file; Cyrillic and Chinese use the system fonts.
+        assert!(read(&docs().join("site.css")).contains("fonts/saira-latin-ext-wght-normal.woff2"));
+        assert!(docs().join("fonts").join("saira-latin-ext-wght-normal.woff2").is_file());
     }
 }

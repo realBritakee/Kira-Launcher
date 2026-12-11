@@ -1,11 +1,16 @@
 // Fills the download buttons and the download page from GitHub's public release list.
 // Without an answer (offline, GitHub's hourly limit) every link keeps its plain releases-page target.
 // Each release carries the installer `kira-setup-<version>.exe` (releases after 0.7.1) and the portable `kira-<version>.zip`.
+// Its own texts come from lang.js (SiteLang) and are drawn again when the language changes.
 (function () {
   'use strict';
   const REPO = 'realBritakee/Kira-Launcher';
   const API = 'https://api.github.com/repos/' + REPO + '/releases?per_page=30';
   const FILES = { setup: /^kira-setup-.+\.exe$/, zip: /^kira-(?!setup-).+\.zip$/ };
+  const lang = window.SiteLang;
+  const t = lang ? lang.t : function (key) { return key; };
+  // 'loading', 'failed' or 'ready'; the releases are the non-draft, non-prerelease ones, newest first.
+  const state = { status: 'loading', releases: [] };
 
   function assetOf(release, kind) {
     return (release.assets || []).find(function (a) { return FILES[kind].test(a.name); }) || null;
@@ -16,11 +21,12 @@
   }
 
   function megabytes(bytes) {
-    return (bytes / 1048576).toFixed(1) + ' MB';
+    const n = (bytes / 1048576).toLocaleString(lang ? lang.locale() : 'en-GB', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    return t('size.mb', { n: n });
   }
 
   function day(iso) {
-    return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+    return new Date(iso).toLocaleDateString(lang ? lang.locale() : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
   }
 
   function setText(selector, text, root) {
@@ -39,11 +45,10 @@
     const version = release.tag_name.replace(/^v/, '');
     document.querySelectorAll('[data-download]').forEach(function (a) { a.href = (setup || zip).browser_download_url; });
     linkTo('[data-download-zip]', setup ? zip : null);
-    setText('[data-version]', 'Download ' + version);
-    const sizes = setup
-      ? 'installer ' + megabytes(setup.size) + ', portable zip ' + megabytes(zip.size)
-      : 'portable zip ' + megabytes(zip.size);
-    setText('[data-meta]', 'Version ' + version + ': ' + sizes + '. Windows 10 and 11 (64-bit)');
+    setText('[data-version]', t('dl.version', { version: version }));
+    setText('[data-meta]', setup
+      ? t('dl.metaBoth', { version: version, setup: megabytes(setup.size), zip: megabytes(zip.size) })
+      : t('dl.metaZip', { version: version, zip: megabytes(zip.size) }));
   }
 
   function fillFile(kind, asset) {
@@ -55,7 +60,7 @@
     setText('[data-file]', asset.name, box);
     setText('[data-size]', megabytes(asset.size), box);
     const sha = (asset.digest || '').replace(/^sha256:/, '');
-    setText('[data-sha]', sha || 'GitHub lists no checksum for this file.', box);
+    setText('[data-sha]', sha || t('dl.noChecksum'), box);
     box.querySelectorAll('[data-file-link]').forEach(function (a) { a.href = asset.browser_download_url; });
   }
 
@@ -63,7 +68,7 @@
     const box = document.getElementById('newest');
     if (!box) return;
     setText('[data-name]', release.name || release.tag_name);
-    setText('[data-date]', day(release.published_at));
+    setText('[data-date]', t('dl.published', { date: day(release.published_at) }));
     fillFile('setup', setup);
     fillFile('zip', zip);
     box.hidden = false;
@@ -77,7 +82,7 @@
     when.className = 'when';
     const zip = zipOf(release);
     const setup = assetOf(release, 'setup');
-    const sizes = [setup ? 'installer ' + megabytes(setup.size) : '', zip ? 'zip ' + megabytes(zip.size) : '']
+    const sizes = [setup ? t('notes.installer', { size: megabytes(setup.size) }) : '', zip ? t('notes.zip', { size: megabytes(zip.size) }) : '']
       .filter(Boolean).join(', ');
     when.textContent = day(release.published_at) + (sizes ? ', ' + sizes : '');
     const body = document.createElement('div');
@@ -86,7 +91,7 @@
     body.innerHTML = release.body_html || '';
     const link = document.createElement('a');
     link.href = release.html_url;
-    link.textContent = 'Release page and downloads';
+    link.textContent = t('notes.link');
     article.append(title, when, body, link);
     return article;
   }
@@ -97,9 +102,25 @@
     list.replaceChildren.apply(list, releases.map(noteArticle));
   }
 
-  function failed() {
-    setText('[data-status]', 'The release list could not be loaded right now. All releases are on GitHub.');
+  // Draws every text this script owns, from what it knows so far.
+  function render() {
+    if (state.status === 'ready') {
+      const newest = state.releases.find(zipOf);
+      const setup = assetOf(newest, 'setup');
+      fillButtons(newest, setup, zipOf(newest));
+      fillRelease(newest, setup, zipOf(newest));
+      fillNotes(state.releases);
+      setText('[data-status]', '');
+      return;
+    }
+    setText('[data-version]', t('nav.download'));
+    setText('[data-meta]', t('hero.meta'));
+    setText('[data-status]', t(state.status === 'failed' ? 'dl.failed' : 'dl.loading'));
+    const notes = document.querySelector('#notes [data-status]');
+    if (notes) notes.textContent = t(state.status === 'failed' ? 'dl.failed' : 'notes.loading');
   }
+
+  document.addEventListener('site-language', render);
 
   fetch(API, { headers: { Accept: 'application/vnd.github.html+json' } })
     .then(function (r) {
@@ -107,14 +128,10 @@
       return r.json();
     })
     .then(function (list) {
-      const releases = list.filter(function (r) { return !r.draft && !r.prerelease; });
-      const newest = releases.find(zipOf);
-      if (!newest) return failed();
-      const setup = assetOf(newest, 'setup');
-      fillButtons(newest, setup, zipOf(newest));
-      fillRelease(newest, setup, zipOf(newest));
-      fillNotes(releases);
-      setText('[data-status]', '');
+      state.releases = list.filter(function (r) { return !r.draft && !r.prerelease; });
+      state.status = state.releases.find(zipOf) ? 'ready' : 'failed';
     })
-    .catch(failed);
+    .catch(function () { state.status = 'failed'; })
+    .then(function () { return lang ? lang.ready : null; })
+    .then(render);
 })();

@@ -147,7 +147,7 @@ function showVersions(options) {
   const found = groupOf(chosen);
   const g = found && found.members.length > 1 ? found : null;
   $('kira-version-field').hidden = !g;
-  $('console-field').hidden = !CNF_IDS.includes(chosen) && !addedOf(chosen); // {console} of a start command
+  $('console-field').hidden = (!CNF_IDS.includes(chosen) && !addedOf(chosen)) || hasOwnLauncher(chosen); // {console} of a start command
   $('profile-field').hidden = !CNF_IDS.includes(chosen);
   $('open-settings').hidden = !SETTINGS_IDS.includes(chosen);
   showConsole();
@@ -171,6 +171,7 @@ function runtimeItem(option) {
   const tile = el('span', 'rt-tile', RUNTIME_TILES[option.id] || option.name.slice(0, 2));
   item.append(tile, el('span', 'rt-name', option.name));
   item.title = option.name;
+  item.dataset.menu = 'runtime'; // CM: right-click menu (MENUS)
   item.addEventListener('click', () => {
     const g = GROUPS.find((x) => x.id === option.id);
     chooseRuntime(g ? pickOf(g) : option.id);
@@ -283,6 +284,8 @@ function showRuntimeIcon(tile, o) {
 
 // R1: builds the player added from a Watcher card (runtimes.rs `Status.added`).
 const addedOf = (id) => runtimeList.find((r) => r.id === id && r.added);
+// OL: an added build whose own launcher decides console, graphics and controls (PLAY hides Console and Preset).
+const hasOwnLauncher = (id) => !!addedOf(id)?.own_launcher;
 
 // One sidebar list: rebuilt when its entries change, refreshed on every poll.
 function fillSideList(list, side) {
@@ -343,7 +346,7 @@ function readiness() {
     return ['warn', t('ready.missing'), t('ready.missing.text', { name: displayName(pick) }), false];
   }
   const added = addedOf(pick.id);
-  if (added && !added.start) {
+  if (added && !added.start && !added.own_launcher) {
     return ['warn', t('ready.nostart'), t('ready.nostart.text'), false];
   }
   if (last.stopped && last.exit !== null && last.exit !== undefined) {
@@ -371,45 +374,27 @@ function showReady() {
 // Runtimes page: one row per other runtime, built once and filled on every poll.
 let runtimesChecked = false;
 const removeArmed = {};
-const runtimeRows = {};
 
 // Remove asks for a second click within 4 s; the player's data stays (runtimes.rs `remove`).
+// The first call arms it and returns false; the second one (the card's button or the sidebar menu) removes.
+function removeStep(id) {
+  if (!removeArmed[id]) {
+    removeArmed[id] = true;
+    setTimeout(() => { removeArmed[id] = false; }, 4000);
+    return false;
+  }
+  removeArmed[id] = false;
+  act('remove_runtime', { id });
+  return true;
+}
+
 function removeButton(id) {
   const remove = el('button', 'btn');
   remove.type = 'button';
   remove.addEventListener('click', () => {
-    if (!removeArmed[id]) {
-      removeArmed[id] = true;
-      remove.textContent = removeLabel(id);
-      setTimeout(() => { removeArmed[id] = false; }, 4000);
-      return;
-    }
-    removeArmed[id] = false;
-    act('remove_runtime', { id });
+    if (!removeStep(id)) remove.textContent = removeLabel(id);
   });
   return remove;
-}
-
-function runtimeRow(r) {
-  const row = el('div', 'row');
-  const text = el('div', 'row-text');
-  const desc = el('span', 'row-desc');
-  const path = el('span', 'row-path');
-  const bar = el('div', 'progress');
-  const fill = el('span', 'progress-fill');
-  bar.append(fill);
-  const choices = releaseChoices(r);
-  const start = r.added ? startField(r) : null;
-  text.append(el('span', 'row-name', r.name), desc, choices.box, ...(start ? [start.box] : []), path, bar);
-  const actions = el('div', 'row-actions');
-  const install = el('button', 'btn btn-accent');
-  install.type = 'button';
-  install.addEventListener('click', () => act('install_runtime', { id: r.id }));
-  const remove = removeButton(r.id);
-  actions.append(install, remove);
-  row.append(text, actions);
-  $(r.added ? 'added-rows' : 'runtime-rows').append(row);
-  return { row, desc, choices, start, path, bar, fill, install, remove };
 }
 
 // R1: an added build's start command. Kira fills in its guess; Play stays off until it was saved.
@@ -426,19 +411,37 @@ function startField(r) {
   label.htmlFor = input.id;
   const save = el('button', 'btn', t('common.save'));
   save.type = 'button';
-  const ui = { box, input, save, hint: el('p', 'field-hint'), edited: false };
+  // OL: a build with its own launcher is opened by Play without a start command; the tick wins over what Kira found.
+  const own = el('div', 'rt-switch-line');
+  const sw = el('button', 'switch');
+  sw.type = 'button';
+  sw.setAttribute('role', 'switch');
+  sw.setAttribute('aria-label', t('rt.own.label', { name: r.name }));
+  sw.append(el('span', 'switch-knob'));
+  sw.addEventListener('click', () => act('set_own_launcher', { id: r.id, on: sw.getAttribute('aria-checked') !== 'true' }));
+  const ownText = el('span', 'field-hint');
+  own.append(sw, ownText);
+  const ui = { box, input, save, sw, ownText, own, label, hint: el('p', 'field-hint'), edited: false };
   input.addEventListener('input', () => { ui.edited = true; });
   save.addEventListener('click', async () => {
     if ((await act('save_start', { id: r.id, line: input.value })) === null) ui.edited = false;
   });
   const line = el('div', 'rt-start-line');
   line.append(input, save);
-  box.append(label, line, ui.hint);
+  ui.command = el('div', 'rt-start-command'); // label, command line and hint: gone while the build has its own launcher
+  ui.command.append(label, line, ui.hint);
+  box.append(own, ui.command);
   return ui;
 }
 
 function showStartField(ui, r) {
   ui.box.hidden = !r.installed;
+  ui.sw.setAttribute('aria-checked', String(!!r.own_launcher));
+  ui.sw.disabled = busy || last.running;
+  ui.ownText.textContent = r.own_launcher
+    ? t(r.launcher ? 'rt.own.found' : 'rt.own.ticked', { launcher: r.launcher || '' })
+    : t('rt.own.off');
+  ui.command.hidden = !!r.own_launcher;
   if (!ui.edited && document.activeElement !== ui.input) ui.input.value = r.start || r.guess || '';
   const saved = r.start && r.start === ui.input.value;
   ui.hint.textContent = `${t(saved ? 'rt.start.saved' : 'rt.start.guess')} ${t('rt.start.words')}`;
@@ -539,34 +542,9 @@ function newestText(r, rel) {
 
 function showRuntimes(list, running) {
   runtimeList = list;
-  for (const r of list) {
-    if (CNF_IDS.includes(r.id)) continue; // CNF has its cards above the rows
-    const ui = runtimeRows[r.id] || (runtimeRows[r.id] = runtimeRow(r));
-    const working = r.phase === 'downloading' || r.phase === 'installing';
-    ui.desc.textContent = runtimeText(r);
-    ui.desc.classList.toggle('is-bad', r.phase === 'failed');
-    showReleaseChoices(ui.choices, r);
-    if (ui.start) showStartField(ui.start, r);
-    ui.path.textContent = r.installed ? r.folder : r.page;
-    ui.bar.hidden = !working;
-    ui.fill.style.width = `${progressShare(r)}%`;
-    const offer = r.release && (!r.installed || r.update) && !working;
-    ui.install.hidden = !offer;
-    if (offer) ui.install.textContent = t(r.installed ? 'rt.update.to' : 'rt.install.tag', { tag: r.release.tag });
-    ui.remove.hidden = !r.installed || working;
-    ui.remove.textContent = removeLabel(r.id);
-    ui.install.disabled = running || busy;
-    ui.remove.disabled = running || busy;
-  }
-  for (const id of Object.keys(runtimeRows)) {
-    if (list.some((r) => r.id === id)) continue;
-    runtimeRows[id].row.remove(); // an added build that was removed
-    delete runtimeRows[id];
-  }
-  $('added-section').hidden = !list.some((r) => r.added);
   const working = list.some((r) => ['checking', 'downloading', 'installing'].includes(r.phase));
   $('runtimes-check').disabled = working;
-  showCnf(list);
+  showRuntimeCards(list);
   showInstallButtons();
 }
 
@@ -739,7 +717,7 @@ let consoleChoice = 'series-x';
 let hideWhilePlaying = false; // Settings > Launcher, Z1
 let whatsNewAfterUpdate = true; // Settings > Updates, WN
 let consoleWindow = false; // Settings > Launcher, Z1b: the small console window while playing
-const cnfCards = {};
+const runtimeCards = {};
 // Per CNF card: its title (a text key), the line under it (a text key, or the repository as it is), its text.
 const CNF_TEXT = {
   cnf: {
@@ -789,21 +767,33 @@ function cardMaker() {
 
 const recommendedCnf = () => BEST_FOR[cardMaker()] || 'larp';
 
-function cnfCard(r) {
+// RC: one card for every runtime (CNF's four, Darner, ReVIctory and the added builds). CNF's carry their own
+// texts (CNF_TEXT); the others show their name and where they come from.
+const tileText = (r) => RUNTIME_TILES[r.id] || r.name.slice(0, 2);
+const sourceOf = (r) => (r.repo ? `github.com/${r.repo}` : r.page.replace(/^https?:\/\//, '').replace(/\/$/, ''));
+const pageGroupOf = (r) => (r.added ? 'added' : ({ cnf: 'cnf', larp: 'larp', 'larp-neo': 'larp', 'cnf-amd': 'larp' })[r.id] || 'other');
+
+function runtimeCard(r) {
   const text = CNF_TEXT[r.id];
   const card = el('article', 'cnf-card');
+  card.dataset.menu = 'card'; // CM3
+  card.dataset.id = r.id;
   const head = el('div', 'lab-head');
-  const tile = el('span', 'lab-tile', RUNTIME_TILES[r.id]);
+  const tile = el('span', 'lab-tile', tileText(r));
   const who = el('div', 'lab-who');
-  who.append(el('span', 'lab-name', t(text.title)), el('span', 'lab-repo', text.repo.includes('/') ? text.repo : t(text.repo)));
+  const name = text ? t(text.title) : r.name;
+  const source = text ? (text.repo.includes('/') ? text.repo : t(text.repo)) : sourceOf(r);
+  who.append(el('span', 'lab-name', name), el('span', 'lab-repo', source));
+  who.title = source; // "Compact rows" shows the name only
   const tags = el('div', 'lab-tags cnf-tags');
   head.append(tile, who, tags);
   const desc = el('p', 'cnf-desc');
+  desc.hidden = !text;
   const state = el('p', 'row-desc');
   const bar = el('div', 'progress');
   const fill = el('span', 'progress-fill');
   bar.append(fill);
-  const actions = cardActions(r.id, r.links);
+  const actions = cardActions(r.id, r.links) || el('div', 'lab-actions');
   const settings = el('button', 'btn', t('common.settings'));
   settings.type = 'button';
   settings.addEventListener('click', () => openSettings(r.id));
@@ -816,9 +806,12 @@ function cnfCard(r) {
   actions.append(settings, again, remove);
   const choices = releaseChoices(r);
   const modLoader = VISE_IDS.includes(r.id) ? viseBox(r.id) : null;
-  card.append(head, desc, choices.box, state, bar, actions, ...(modLoader ? [modLoader.box] : []));
-  $(CARD_LIST[r.id]).append(card);
-  return { card, tile, tags, desc, choices, state, bar, fill, remove, settings, again, vise: modLoader };
+  const start = r.added ? startField(r) : null; // R1: an added build's start command (or its own launcher)
+  const path = text ? null : el('span', 'row-path');
+  card.append(head, desc, choices.box, ...(start ? [start.box] : []), state, ...(path ? [path] : []), bar, actions, ...(modLoader ? [modLoader.box] : []));
+  const group = pageGroupOf(r);
+  $(CARD_LIST[r.id] || `${group}-cards`).append(card);
+  return { card, group, find: `${name} ${source}`.toLowerCase(), tile, tags, desc, choices, start, path, state, bar, fill, remove, settings, again, vise: modLoader };
 }
 
 // The tile shows the build's own program icon once the sidebar has loaded it.
@@ -829,7 +822,7 @@ function showCnfTile(tile, r) {
   }
   const url = r.installed ? iconFor[`${r.id}:${r.installed}`] : null;
   if (!url) {
-    if (tile.querySelector('img')) tile.replaceChildren(RUNTIME_TILES[r.id]);
+    if (tile.querySelector('img')) tile.replaceChildren(tileText(r));
     return;
   }
   const img = tile.querySelector('img') || el('img');
@@ -838,19 +831,23 @@ function showCnfTile(tile, r) {
   if (!img.isConnected) tile.replaceChildren(img);
 }
 
-function showCnf(list) {
-  for (const id of CNF_IDS) {
-    const r = list.find((x) => x.id === id);
-    if (!r) continue;
-    const ui = cnfCards[id] || (cnfCards[id] = cnfCard(r));
+function showRuntimeCards(list) {
+  for (const r of list) {
+    const id = r.id;
+    const ui = runtimeCards[id] || (runtimeCards[id] = runtimeCard(r));
     const working = r.phase === 'downloading' || r.phase === 'installing';
-    const best = id === recommendedCnf();
-    ui.card.style.order = best ? '0' : '1';
+    const text = CNF_TEXT[id];
+    const best = !!text && id === recommendedCnf();
+    if (text) {
+      ui.card.style.order = best ? '0' : '1';
+      ui.desc.textContent = text.desc(cardMaker(), r);
+    }
     ui.card.classList.toggle('is-kira', best);
-    ui.desc.textContent = CNF_TEXT[id].desc(cardMaker(), r);
     showReleaseChoices(ui.choices, r);
+    if (ui.start) showStartField(ui.start, r);
     ui.state.textContent = runtimeText(r);
     ui.state.classList.toggle('is-bad', r.phase === 'failed');
+    if (ui.path) ui.path.textContent = r.installed ? r.folder : r.page;
     ui.bar.hidden = !working;
     ui.fill.style.width = `${progressShare(r)}%`;
     const tags = [];
@@ -864,8 +861,10 @@ function showCnf(list) {
       tag.title = t('cnf.experimental.title');
       tags.push(tag);
     }
-    if (CNF_MAKERS[id].includes('nvidia')) tags.push(el('span', 'tag tag-nvidia', 'NVIDIA'));
-    if (CNF_MAKERS[id].includes('amd')) tags.push(el('span', 'tag tag-amd', 'AMD'));
+    const makers = CNF_MAKERS[id] || [];
+    if (makers.includes('nvidia')) tags.push(el('span', 'tag tag-nvidia', 'NVIDIA'));
+    if (makers.includes('amd')) tags.push(el('span', 'tag tag-amd', 'AMD'));
+    if (hasLauncher(r)) tags.push(el('span', 'tag', t('rt.tag.own')));
     if (chosen === id) tags.push(el('span', 'tag', t('cnf.chosen')));
     ui.tags.replaceChildren(...tags);
     ui.remove.hidden = !r.installed || working;
@@ -881,6 +880,74 @@ function showCnf(list) {
     showViseCard(id);
     showCnfTile(ui.tile, r);
   }
+  for (const id of Object.keys(runtimeCards)) {
+    if (list.some((r) => r.id === id)) continue;
+    runtimeCards[id].card.remove(); // an added build that was removed
+    delete runtimeCards[id];
+  }
+  showRuntimeView();
+}
+
+// RC: the Runtimes page's Search, Filter and Style. Filter and Style are kept between starts, the search is not
+// (a kept search would hide cards the next time without saying why).
+const RT_FILTERS = ['all', 'installed', 'missing', 'amd', 'nvidia', 'own', 'added'];
+const RT_GROUPS = ['cnf', 'larp', 'other', 'added'];
+const OWN_LAUNCHER_IDS = ['revictory']; // opens its own launcher on Play; an added build says so itself (OL)
+const rtStored = localStorage.getItem('kira.rt-filter');
+const rtView = { query: '', filter: RT_FILTERS.includes(rtStored) ? rtStored : 'all', compact: localStorage.getItem('kira.rt-style') === 'compact' };
+
+const hasLauncher = (r) => (r.added ? !!r.own_launcher : OWN_LAUNCHER_IDS.includes(r.id));
+
+function runtimeMatches(r, ui) {
+  const query = rtView.query.trim().toLowerCase();
+  if (query && !ui.find.includes(query)) return false;
+  switch (rtView.filter) {
+    case 'installed': return !!r.installed;
+    case 'missing': return !r.installed;
+    case 'amd':
+    case 'nvidia': return (CNF_MAKERS[r.id] || []).includes(rtView.filter);
+    case 'own': return hasLauncher(r);
+    case 'added': return !!r.added;
+    default: return true;
+  }
+}
+
+function showRuntimeView() {
+  const shown = new Set();
+  const present = new Set();
+  for (const r of runtimeList) {
+    const ui = runtimeCards[r.id];
+    if (!ui) continue;
+    present.add(ui.group);
+    const match = runtimeMatches(r, ui);
+    ui.card.hidden = !match;
+    if (match) shown.add(ui.group);
+  }
+  const narrowed = rtView.filter !== 'all' || rtView.query.trim() !== '';
+  for (const group of RT_GROUPS) $(`rt-group-${group}`).hidden = !present.has(group) || (narrowed && !shown.has(group));
+  $('rt-none').hidden = !narrowed || shown.size > 0 || present.size === 0;
+  $('page-runtimes').classList.toggle('rt-compact', rtView.compact);
+  $('rt-filter').value = rtView.filter;
+  for (const chip of document.querySelectorAll('#rt-style [data-style]')) {
+    chip.classList.toggle('is-on', (chip.dataset.style === 'compact') === rtView.compact);
+  }
+}
+
+$('rt-search').addEventListener('input', () => {
+  rtView.query = $('rt-search').value;
+  showRuntimeView();
+});
+$('rt-filter').addEventListener('change', () => {
+  rtView.filter = $('rt-filter').value;
+  localStorage.setItem('kira.rt-filter', rtView.filter);
+  showRuntimeView();
+});
+for (const chip of document.querySelectorAll('#rt-style [data-style]')) {
+  chip.addEventListener('click', () => {
+    rtView.compact = chip.dataset.style === 'compact';
+    localStorage.setItem('kira.rt-style', rtView.compact ? 'compact' : 'large');
+    showRuntimeView();
+  });
 }
 
 // The console the CNF builds start as; the PLAY and CNF pages show the same choice.
@@ -923,7 +990,7 @@ async function runPcCheck() {
     const card = report.details.find((d) => d.id === 'gpu.name');
     cardName = card ? card.detail : '';
     showRuntimeList();
-    showCnf(runtimeList);
+    showRuntimeCards(runtimeList);
   } catch (e) {
     pcReport = null;
     box.replaceChildren(checkRow('bad', t('pc.failed'), String(e)));
@@ -1032,15 +1099,20 @@ function pcText(report) {
 
 // Copied through a hidden text box and the copy command (checked in the launcher's WebView2,
 // 2026-12-06: the whole text arrived in the Windows clipboard).
-function copyPcText() {
-  if (!pcReport) return;
-  const button = $('pc-copy');
+function copyText(text) {
   const box = el('textarea', 'copy-box');
-  box.value = pcText(pcReport);
+  box.value = text;
   document.body.append(box);
   box.select();
   const copied = document.execCommand('copy');
   box.remove();
+  return copied;
+}
+
+function copyPcText() {
+  if (!pcReport) return;
+  const button = $('pc-copy');
+  const copied = copyText(pcText(pcReport));
   button.textContent = copied ? t('co.copied') : t('co.copy.failed');
   setTimeout(() => { button.textContent = t('stats.copy'); }, 2000);
 }
@@ -1145,6 +1217,7 @@ function linkButton(label, url) {
   const button = el('button', 'btn', label);
   button.type = 'button';
   button.title = url;
+  button.dataset.url = url; // CM3: the card menu copies it
   button.addEventListener('click', () => openLink(url));
   return button;
 }
@@ -1426,6 +1499,7 @@ function labMeters(m) {
 function labCard(row, rank) {
   const { b, m, rt } = row;
   const card = el('div', b.kira ? 'lab-card is-kira' : 'lab-card');
+  card.dataset.menu = 'card'; // CM3
   const body = el('div', 'lab-body');
   body.append(labHead(b, m), labTags(b, m, rt), labFacts(m), ...labLadder(m), labMeters(m));
   const actions = cardActions(b.runtime, labLinks(b), b.repo, b.name);
@@ -1658,6 +1732,7 @@ function bwMore(b) {
 
 function bwCard(b, rank) {
   const card = el('div', b.kira ? 'lab-card is-kira' : 'lab-card');
+  card.dataset.menu = 'card'; // CM3
   const body = el('div', 'lab-body');
   body.append(bwHead(b), bwTags(b));
   if (b.desc) body.append(el('p', 'port-summary', b.desc));
@@ -1725,7 +1800,7 @@ function setRun(p) {
   if (p.running) refreshViseLog();
   $('preset').disabled = p.running;
   // Runtimes with their own settings menu do not use presets: the runtime line says so.
-  $('preset-field').hidden = OWN_SETTINGS.includes(chosen);
+  $('preset-field').hidden = OWN_SETTINGS.includes(chosen) || hasOwnLauncher(chosen);
   if (p.log) $('log-file').textContent = p.log;
   // The game writes settings.ini itself while it runs: read only meanwhile, read again when it ends.
   if (changed && pageNow === 'cnfset') {
@@ -2441,7 +2516,7 @@ function viseStateText(id, info) {
 }
 
 function showViseCard(id) {
-  const ui = cnfCards[id] && cnfCards[id].vise;
+  const ui = runtimeCards[id] && runtimeCards[id].vise;
   const info = vise.info[id];
   if (!ui) return;
   ui.box.hidden = !(info && info.folder);
@@ -2630,6 +2705,7 @@ function modActions(m, found, locked) {
 function modRow(m, locked) {
   const found = mods.newest[m.id];
   const row = el('div', 'row mod-row');
+  row.dataset.menu = 'card'; // CM3
   const text = el('div', 'row-text');
   const name = el('span', 'row-name', m.name);
   if (m.state.installed) name.append(el('span', `tag${m.state.enabled ? ' tag-kira' : ''}`, m.state.enabled ? t('mods.tag.installed') : t('mods.tag.off')));
@@ -3195,13 +3271,9 @@ function showLanguage() {
 
 // Rows and cards built once (labels, buttons) are built again in the new language; the next poll fills them.
 function rebuildRuntimeRows() {
-  for (const id of Object.keys(runtimeRows)) {
-    runtimeRows[id].row.remove();
-    delete runtimeRows[id];
-  }
-  for (const id of Object.keys(cnfCards)) {
-    cnfCards[id].card.remove();
-    delete cnfCards[id];
+  for (const id of Object.keys(runtimeCards)) {
+    runtimeCards[id].card.remove();
+    delete runtimeCards[id];
   }
   if (runtimeList.length) showRuntimes(runtimeList, last.running);
 }
@@ -3263,6 +3335,8 @@ const media = {
   volume: Number(localStorage.getItem('kira.volume') || 40),
   walls: Array.from({ length: WALLPAPERS }, (_, i) => i),
   shown: -1,
+  back: [],
+  paused: false, // the right-click menu's "Pause the background": this session only, never saved
   layer: 0,
   soundOk: false,
   fade: null,
@@ -3323,9 +3397,16 @@ function showSlide(n) {
   else next.src = url;
 }
 
-function nextSlide() {
-  if (!animOn() || !mediaActive() || media.walls.length < 2) return;
+// Next remembers the picture it leaves, so Previous can go back (this session only).
+function advanceSlide() {
+  if (media.shown >= 0) media.back.push(media.shown);
+  if (media.back.length > 20) media.back.shift();
   showSlide(pickSlide());
+}
+
+function nextSlide() {
+  if (!animOn() || media.paused || !mediaActive() || media.walls.length < 2) return;
+  advanceSlide();
 }
 
 // Fades the music to its volume or to silence; WebView2 may refuse play() before the first click,
@@ -3355,7 +3436,7 @@ function playMusic(on) {
 function updateMedia() {
   const active = mediaActive();
   document.body.classList.toggle('anim-on', animOn());
-  document.body.classList.toggle('slides-paused', !active);
+  document.body.classList.toggle('slides-paused', !active || media.paused);
   // The music also fades out while another window has the focus; the slideshow keeps going.
   playMusic(active && document.hasFocus() && media.sound && media.soundOk);
 }
@@ -3503,6 +3584,195 @@ function setSideSmall(small) {
   localStorage.setItem('kira.side-small', small ? '1' : '0');
 }
 
+// ---- CM: own right-click menus ----
+// One component and one table: MENUS[name](node) returns the entries of the element with data-menu="name".
+// An entry is { text(), off(), run() }; run() returns true to keep the menu open (Remove asks twice).
+// Every action calls what the buttons call, so a menu never does what a button cannot.
+let menuBox = null;
+let menuFrom = null;
+
+function closeMenu(refocus) {
+  if (!menuBox) return;
+  menuBox.remove();
+  menuBox = null;
+  if (refocus && menuFrom && menuFrom.isConnected) menuFrom.focus();
+  menuFrom = null;
+}
+
+function drawMenu(items) {
+  menuBox.replaceChildren(...items.map((item) => {
+    if (item.sep) return el('hr', 'ctx-sep');
+    const button = el('button', 'ctx-item', item.text());
+    button.type = 'button';
+    button.setAttribute('role', 'menuitem');
+    button.disabled = !!(item.off && item.off());
+    button.addEventListener('click', () => {
+      if (item.run() === true) button.textContent = item.text();
+      else closeMenu(false);
+    });
+    return button;
+  }));
+}
+
+function openMenu(x, y, items, from) {
+  closeMenu(false);
+  if (!items.length) return;
+  menuBox = el('div', 'ctx-menu');
+  menuBox.setAttribute('role', 'menu');
+  menuFrom = from;
+  drawMenu(items);
+  document.body.append(menuBox);
+  const left = Math.min(x, window.innerWidth - menuBox.offsetWidth - 4);
+  const top = Math.min(y, window.innerHeight - menuBox.offsetHeight - 4);
+  menuBox.style.left = `${Math.max(4, left)}px`;
+  menuBox.style.top = `${Math.max(4, top)}px`;
+  const first = menuBox.querySelector('.ctx-item:not(:disabled)');
+  if (first) first.focus();
+}
+
+function menuKey(e) {
+  if (!menuBox) return;
+  const buttons = [...menuBox.querySelectorAll('.ctx-item:not(:disabled)')];
+  const at = buttons.indexOf(document.activeElement);
+  const move = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: buttons.length - 1 }[e.key];
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    closeMenu(true);
+  } else if (e.key === 'Tab') {
+    closeMenu(true);
+  } else if (move !== undefined && buttons.length) {
+    e.preventDefault();
+    buttons[(move + buttons.length) % buttons.length].focus();
+  }
+}
+
+// The sidebar's runtime entries: Play, Open runtime folder, Settings, Open project page, Remove (what fits).
+function runtimeMenu(node) {
+  const group = GROUPS.find((x) => x.id === node.dataset.id);
+  const id = group ? pickOf(group) : node.dataset.id;
+  const r = runtimeList.find((x) => x.id === id);
+  if (!r) return [];
+  const installed = !!r.installed;
+  const working = r.phase === 'downloading' || r.phase === 'installing';
+  const locked = () => last.running || busy;
+  const items = [
+    {
+      text: () => t('nav.play'),
+      off: () => !installed || locked(),
+      run: async () => {
+        await chooseRuntime(id);
+        showPage('play');
+        $('play').click();
+      },
+    },
+    { text: () => t('menu.folder'), off: () => !installed, run: () => act('open_runtime_folder', { id }) },
+  ];
+  if (SETTINGS_IDS.includes(id)) {
+    items.push({ text: () => t('common.settings'), off: () => !installed || working || locked(), run: () => openSettings(id) });
+  }
+  // open_link only opens the links a card shows (runtimes.rs `project_link`): the first one is the project page.
+  const link = r.links && r.links[0];
+  if (link) items.push({ text: () => t('menu.page'), run: () => openLink(link.url) });
+  if (installed) items.push({ sep: true }, { text: () => removeLabel(id), off: () => working || locked(), run: () => !removeStep(id) });
+  return items;
+}
+
+// "Hide the interface": only the wallpaper stays until a click or Esc (the first click is not passed on).
+function hideInterface() {
+  document.body.classList.add('ui-hidden');
+  const back = () => {
+    document.body.classList.remove('ui-hidden');
+    document.removeEventListener('pointerdown', back, true);
+    document.removeEventListener('keydown', onKey, true);
+  };
+  const onKey = (e) => { if (e.key === 'Escape') back(); };
+  document.addEventListener('pointerdown', back, true);
+  document.addEventListener('keydown', onKey, true);
+}
+
+// The PLAY background: pause or resume it (this session), music, next and previous picture, hide the interface.
+function playBackgroundMenu() {
+  return [
+    {
+      text: () => t(media.paused ? 'menu.bg.resume' : 'menu.bg.pause'),
+      off: () => !animOn(),
+      run: () => { media.paused = !media.paused; updateMedia(); },
+    },
+    {
+      text: () => t(!media.soundOk ? 'menu.music.none' : media.sound ? 'menu.music.off' : 'menu.music.on'),
+      off: () => !media.soundOk,
+      run: () => setMedia('sound', !media.sound),
+    },
+    { sep: true },
+    { text: () => t('menu.bg.next'), off: () => media.walls.length < 2, run: advanceSlide },
+    {
+      text: () => t('menu.bg.prev'),
+      off: () => !media.back.length,
+      run: () => showSlide(media.back.pop()),
+    },
+    { sep: true },
+    { text: () => t('menu.hide'), run: hideInterface },
+  ];
+}
+
+// A card on Runtimes, Watcher or Mods: its own buttons (the menu clicks them, so it never does what a button
+// cannot), then Open runtime folder (a runtime's card) and Copy link for each link the card shows.
+function cardMenu(node) {
+  const buttons = [...node.querySelectorAll('.lab-actions .btn, .row-actions .btn')].filter((b) => !b.hidden);
+  const own = buttons.map((b) => ({
+    text: () => b.textContent,
+    off: () => b.disabled,
+    run: () => {
+      const before = b.textContent;
+      b.click();
+      return b.isConnected && b.textContent !== before; // Remove arms: its text now asks for the second click
+    },
+  }));
+  const r = node.dataset.id && runtimeList.find((x) => x.id === node.dataset.id);
+  const folder = r && r.installed ? [{ text: () => t('menu.folder'), run: () => act('open_runtime_folder', { id: r.id }) }] : [];
+  const copies = buttons.filter((b) => b.dataset.url).map((b) => ({
+    text: () => t('menu.copylink', { label: b.textContent }),
+    run: () => { if (!copyText(b.dataset.url)) showError(t('co.copy.failed')); },
+  }));
+  const groups = [own, [...folder, ...copies]].filter((g) => g.length);
+  return groups.flatMap((g, i) => (i ? [{ sep: true }, ...g] : g));
+}
+
+// The log panel: copy everything or the clicked line, empty the view (the file stays), open the logs folder.
+// A selection keeps the browser's own menu (keepsDefaultMenu), so this menu comes on unselected text.
+function logMenu(node, e) {
+  const rows = () => [...$('log-lines').children];
+  const row = e.target instanceof Element ? e.target.closest('#log-lines > div') : null;
+  const copy = (text) => { if (!copyText(text)) showError(t('co.copy.failed')); };
+  return [
+    { text: () => t('menu.log.copyall'), off: () => !rows().length, run: () => copy(rows().map((r) => r.textContent).join('\n')) },
+    { text: () => t('menu.log.copyline'), off: () => !row || !row.isConnected, run: () => copy(row.textContent) },
+    { sep: true },
+    { text: () => t('menu.log.clear'), off: () => !rows().length, run: () => $('log-lines').replaceChildren() },
+    { text: () => t('menu.log.open'), run: () => act('open_folder', { which: 'logs' }) },
+  ];
+}
+
+const MENUS = { runtime: runtimeMenu, 'play-bg': playBackgroundMenu, card: cardMenu, log: logMenu };
+
+function wireMenus() {
+  document.addEventListener('contextmenu', (e) => {
+    if (keepsDefaultMenu(e.target)) return;
+    const node = e.target instanceof Element ? e.target.closest('[data-menu]') : null;
+    const make = node && MENUS[node.dataset.menu];
+    if (make) openMenu(e.clientX, e.clientY, make(node, e), node);
+    else closeMenu(false);
+  });
+  document.addEventListener('pointerdown', (e) => {
+    if (menuBox && !menuBox.contains(e.target)) closeMenu(false);
+  }, true);
+  document.addEventListener('keydown', menuKey);
+  document.addEventListener('scroll', () => closeMenu(false), true);
+  window.addEventListener('blur', () => closeMenu(false));
+  window.addEventListener('resize', () => closeMenu(false));
+  document.addEventListener('kira-language', () => closeMenu(false));
+}
+
 // The window has no Windows frame: its own buttons, and the top bar drags it (data-tauri-drag-region).
 function wireWindow() {
   const win = window.__TAURI__.window.getCurrentWindow();
@@ -3521,6 +3791,7 @@ function wire() {
   for (const button of document.querySelectorAll('[data-open]')) {
     button.addEventListener('click', () => act('open_folder', { which: button.dataset.open }));
   }
+  wireMenus();
   wireMods();
   wireCrash();
   $('kira-version').addEventListener('change', () => chooseRuntime($('kira-version').value));
