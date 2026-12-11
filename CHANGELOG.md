@@ -2,8 +2,11 @@
 
 All notable changes to the Kira Launcher. Newest first.
 
-## 1.3.3 - What's new opens once, a DxDiag file for PortWatch Lab, a Refresh button
+## 1.3.3 - German everywhere, What's new opens once, a DxDiag file for PortWatch Lab, a Refresh button
 
+- Every text Kira makes follows the chosen language (English or German): errors, file dialogs, PC check and PC
+  details, crash explanations, CNF settings rows and advice, tray menu, window titles, number formats. The other
+  languages follow in 1.4.0.
 - "What's new" opens once at the first start after an update (not after a fresh install; closing it counts as
   seen). Switch "Show What's new after an update" in Settings > Updates, on by default.
 - Stats > PC details: "Save as DxDiag.txt" writes the short System Information and Display Devices file that
