@@ -591,6 +591,10 @@
       state.live = (state.live + 1) % S.lives.length;
       return copy(S.lives[state.live]);
     },
+    save_dxdiag() {
+      // The real launcher asks where to save and writes a short DxDiag.txt; the demo writes no files.
+      throw new Error('the demo saves no files');
+    },
     portwatch() {
       return copy(S.board);
     },
@@ -631,6 +635,10 @@
     },
     set_hide_while_playing({ on }) {
       state.info.hide_while_playing = !!on;
+      return null;
+    },
+    set_whats_new_after_update({ on }) {
+      state.info.whats_new_after_update = !!on;
       return null;
     },
     set_console_window({ on }) {

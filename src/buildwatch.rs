@@ -2,7 +2,8 @@
 //! runtimes (also ones PortWatch does not have, such as GIMZZY, a CNF fork). Its data is one
 //! script file (`builds.js`: `window.BUILDWATCH_DATA = { ... };`); the JSON between the first
 //! `{` and the last `}` is read. Fetched at most every hour and kept as
-//! `%LOCALAPPDATA%\kira\buildwatch.js` in the same way as PortWatch's board (portwatch.rs `kept`).
+//! `%LOCALAPPDATA%\kira\buildwatch.txt` (not `.js`: a virus scanner holds a fresh script file
+//! while it reads it, and the copy could not be kept) in the same way as PortWatch's board (portwatch.rs `kept`).
 //!
 //! BuildWatch's footer says its numbers are estimated with AI-assisted modelling from community
 //! posts, and its test rigs are NVIDIA RTX 5060 Ti or RX 7800 XT cards: the page says so above the
@@ -12,33 +13,38 @@
 //! Untrusted like PortWatch's data: text is shown as plain text, links count only as
 //! `http(s)://`, and `open_link` opens only links of the list last shown. Odd fields are skipped.
 
+use std::path::Path;
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+use crate::lang::{tr, trf};
 use crate::portwatch::{text, web_link};
 
 pub const SOURCE: &str = "https://buildwatch.online/builds.js";
+/// The kept copy in Kira's folder; Kira 1.3 and older kept it as `buildwatch.js` ([`move_old_copy`]).
+const KEPT: &str = "buildwatch.txt";
+const OLD_KEPT: &str = "buildwatch.js";
 const MAX_AGE: Duration = Duration::from_secs(60 * 60);
 
-/// Test rig fields in the order shown, with our labels; other fields follow under their own key.
+/// Test rig fields in the order shown, with the keys of our labels; other fields follow under their own key.
 const RIG: [(&str, &str); 10] = [
-    ("gpu", "Graphics card"),
-    ("cpu", "CPU"),
-    ("ram", "RAM"),
-    ("cpuRam", "CPU and RAM"),
-    ("resolution", "Resolution"),
-    ("upscaling", "Upscaling"),
-    ("frameGen", "Frame generation"),
-    ("rayTracing", "Ray tracing"),
-    ("consoleProfile", "Console profile"),
-    ("runtime", "Presenting"),
+    ("gpu", "bw.rig.gpu"),
+    ("cpu", "bw.rig.cpu"),
+    ("ram", "bw.rig.ram"),
+    ("cpuRam", "bw.rig.cpu.ram"),
+    ("resolution", "bw.rig.resolution"),
+    ("upscaling", "bw.rig.upscaling"),
+    ("frameGen", "bw.rig.frame.gen"),
+    ("rayTracing", "bw.rig.ray.tracing"),
+    ("consoleProfile", "bw.rig.console"),
+    ("runtime", "bw.rig.runtime"),
 ];
 
 /// Darner's benchmark writes its frame rates as fields instead of bars.
-const FPS_FIELDS: [(&str, &str); 4] = [("avgFps", "Average"), ("medianFps", "Median"), ("maxFps", "Max"), ("minFps", "Min")];
+const FPS_FIELDS: [(&str, &str); 4] = [("avgFps", "bw.fps.avg"), ("medianFps", "bw.fps.median"), ("maxFps", "bw.fps.max"), ("minFps", "bw.fps.min")];
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Watch {
@@ -161,26 +167,26 @@ pub fn link(url: &str, releases: bool) -> Option<Link> {
     let url = web_link(url)?;
     let h = host(&url).to_lowercase();
     let label = if releases {
-        format!("Releases ({h})")
+        trf("bw.link.releases", &[("host", &h)])
     } else if github_repo(&url).is_some() {
         "GitHub".to_owned()
     } else if h == "discord.gg" || h.ends_with("discord.com") {
-        "Discord invite".to_owned()
+        tr("bw.link.discord")
     } else if h == "fluxer.gg" || h.ends_with(".fluxer.gg") {
-        "Fluxer invite".to_owned()
+        tr("bw.link.fluxer")
     } else if h == "git.gtahub.st" {
         "GTAHub".to_owned()
     } else if h.starts_with("git.") {
-        format!("Code ({h})")
+        trf("bw.link.code", &[("host", &h)])
     } else {
-        "Website".to_owned()
+        tr("bw.link.website")
     };
     Some(Link { label, url })
 }
 
 fn rig(specs: &Map<String, Value>) -> Vec<Fact> {
     let fact = |label: &str, v: &Value| v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(|s| Fact { label: label.to_owned(), value: s.to_owned() });
-    let known = RIG.iter().filter_map(|(key, label)| fact(label, specs.get(*key)?));
+    let known = RIG.iter().filter_map(|(key, label)| fact(&tr(label), specs.get(*key)?));
     let others = specs.iter().filter(|(k, _)| !RIG.iter().any(|(r, _)| r == k)).filter_map(|(k, v)| fact(k, v));
     known.chain(others).collect()
 }
@@ -190,20 +196,20 @@ fn fps_bars(perf: &Value) -> Vec<Bar> {
         let bar = |b: &Value| Some(Bar { label: Some(text(b, "label")).filter(|l| !l.is_empty())?, value: num(b, "value")? });
         return bars.iter().filter_map(bar).collect();
     }
-    FPS_FIELDS.iter().filter_map(|(key, label)| Some(Bar { label: (*label).to_owned(), value: num(perf, key)? })).collect()
+    FPS_FIELDS.iter().filter_map(|(key, label)| Some(Bar { label: tr(label), value: num(perf, key)? })).collect()
 }
 
 fn footer(perf: &Value) -> String {
-    let readings = perf.get("activeReadings").and_then(Value::as_u64).map(|n| format!("{n} readings"));
+    let readings = perf.get("activeReadings").and_then(Value::as_u64).map(|n| trf("bw.readings", &[("count", &n)]));
     let parts = [Some(text(perf, "footerLeft")), Some(text(perf, "footerRight")), readings, Some(text(perf, "duration"))];
     parts.into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ")
 }
 
 fn frames(ft: &Value) -> Vec<Fact> {
-    let ms = [("medianMs", "Median frame"), ("p90Ms", "90th percentile"), ("p99Ms", "99th percentile"), ("longestMs", "Longest frame")];
-    let counts = [("over50Ms", "Frames over 50 ms"), ("over100Ms", "Frames over 100 ms"), ("totalFrames", "Frames logged")];
-    let ms = ms.iter().filter_map(|(k, l)| Some(Fact { label: (*l).to_owned(), value: format!("{} ms", decimals(num(ft, k)?)) }));
-    let counts = counts.iter().filter_map(|(k, l)| Some(Fact { label: (*l).to_owned(), value: ft.get(*k)?.as_u64()?.to_string() }));
+    let ms = [("medianMs", "bw.ft.median"), ("p90Ms", "bw.ft.p90"), ("p99Ms", "bw.ft.p99"), ("longestMs", "bw.ft.longest")];
+    let counts = [("over50Ms", "bw.ft.over50"), ("over100Ms", "bw.ft.over100"), ("totalFrames", "bw.ft.total")];
+    let ms = ms.iter().filter_map(|(k, l)| Some(Fact { label: tr(l), value: format!("{} ms", decimals(num(ft, k)?)) }));
+    let counts = counts.iter().filter_map(|(k, l)| Some(Fact { label: tr(l), value: ft.get(*k)?.as_u64()?.to_string() }));
     ms.chain(counts).collect()
 }
 
@@ -213,18 +219,18 @@ fn memory(b: &Value) -> Vec<Fact> {
     if let Some(m) = b.get("memory") {
         let mb = |k: &str| num(m, k).map(|v| format!("{} MB", decimals(v)));
         if let Some(peak) = mb("peakVramMb") {
-            let of = mb("budgetVramMb").map(|b| format!(" of {b}")).unwrap_or_default();
-            facts.push(Fact { label: "Peak video memory".into(), value: format!("{peak}{of}") });
+            let value = mb("budgetVramMb").map_or_else(|| peak.clone(), |total| trf("bw.mem.of", &[("peak", &peak), ("total", &total)]));
+            facts.push(Fact { label: tr("bw.mem.peak.vram"), value });
         }
         if let Some(free) = mb("minFreeRamMb") {
-            facts.push(Fact { label: "Lowest free RAM".into(), value: free });
+            facts.push(Fact { label: tr("bw.mem.low.ram"), value: free });
         }
     }
     let tables = b.get("memoryTables").unwrap_or(&Value::Null);
     for rows in ["ramRows", "vramRows"] {
         for row in tables.get(rows).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default() {
-            let parts = [("average", "avg"), ("peak", "peak"), ("lowest", "min")];
-            let said: Vec<String> = parts.iter().map(|(w, k)| (w, text(row, k))).filter(|(_, v)| !v.is_empty()).map(|(w, v)| format!("{w} {v}")).collect();
+            let parts = [("bw.mem.average", "avg"), ("bw.mem.peak", "peak"), ("bw.mem.lowest", "min")];
+            let said: Vec<String> = parts.iter().map(|(w, k)| (w, text(row, k))).filter(|(_, v)| !v.is_empty()).map(|(w, v)| trf(w, &[("value", &v)])).collect();
             let label = text(row, "label");
             if !label.is_empty() && !said.is_empty() {
                 facts.push(Fact { label, value: said.join(" · ") });
@@ -258,7 +264,7 @@ fn makers(v: Option<&Value>) -> Vec<String> {
     let name = |s: &str| match s.trim().to_lowercase().as_str() {
         "nvidia" => Some("NVIDIA".to_owned()),
         "amd" => Some("AMD".to_owned()),
-        "intel" => Some("Intel".to_owned()),
+        "intel" => Some("Intel".to_owned()), // i18n: a maker's name
         "" => None,
         other => Some(other.to_owned()),
     };
@@ -328,13 +334,13 @@ fn low_end(v: &Value, builds: &[Build]) -> Option<LowEnd> {
 /// BuildWatch's list from `builds.js`'s text: the object between the first `{` and the last `}`.
 pub fn parse(script: &str) -> Result<Watch, String> {
     let (Some(start), Some(end)) = (script.find('{'), script.rfind('}')) else {
-        return Err("BuildWatch's file was not understood: no data object.".into());
+        return Err(tr("bw.err.no.data"));
     };
     if end < start {
-        return Err("BuildWatch's file was not understood: no data object.".into());
+        return Err(tr("bw.err.no.data"));
     }
-    let root: Value = serde_json::from_str(&script[start..=end]).map_err(|e| format!("BuildWatch's file was not understood: {e}"))?;
-    let projects = root.get("projects").and_then(Value::as_array).ok_or("BuildWatch's file has no projects.")?;
+    let root: Value = serde_json::from_str(&script[start..=end]).map_err(|e| trf("bw.err.parse", &[("error", &e)]))?;
+    let projects = root.get("projects").and_then(Value::as_array).ok_or_else(|| tr("bw.err.no.projects"))?;
     let mut builds: Vec<Build> = projects.iter().filter_map(build).collect();
     builds.sort_by(|a, b| b.score.unwrap_or(-1.0).total_cmp(&a.score.unwrap_or(-1.0)));
     let low = root.get("lowEndRanking").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
@@ -347,17 +353,38 @@ static FETCHING: Mutex<()> = Mutex::new(());
 /// The list last given to the page: `open_link` opens only its links.
 static SHOWN: Mutex<Option<Watch>> = Mutex::new(None);
 
+/// When the player last refreshed the list.
+static LAST_REFRESH: Mutex<Option<Instant>> = Mutex::new(None);
+
 /// The list, fetched again only when the kept copy is an hour old; a failed fetch keeps the old
-/// copy and says why.
-pub fn watch() -> Result<Watch, String> {
+/// copy and says why. `refresh` (the player's button) fetches now, at most once per
+/// [`crate::portwatch::REFRESH_GAP`].
+pub fn watch(refresh: bool) -> Result<Watch, String> {
     let _one = FETCHING.lock().unwrap_or_else(|e| e.into_inner());
-    let (script, note, fetched) = crate::portwatch::kept("buildwatch.js", SOURCE, MAX_AGE, |t| parse(t).map(drop));
-    let script = script.ok_or_else(|| note.clone().unwrap_or_else(|| "BuildWatch's list has not been fetched yet.".into()))?;
+    if let Some(home) = crate::config::kira_home() {
+        move_old_copy(&home);
+    }
+    let now = refresh && crate::portwatch::refresh_allowed(&LAST_REFRESH, Instant::now());
+    let max_age = if now { Duration::ZERO } else { MAX_AGE };
+    let (script, note, fetched) = crate::portwatch::kept(KEPT, SOURCE, max_age, |t| parse(t).map(drop));
+    let script = script.ok_or_else(|| note.clone().unwrap_or_else(|| tr("bw.not.fetched")))?;
     let mut watch = parse(&script)?;
     watch.fetched = fetched;
     watch.note = note;
     *SHOWN.lock().unwrap_or_else(|e| e.into_inner()) = Some(watch.clone());
     Ok(watch)
+}
+
+/// The old `buildwatch.js` in `home` becomes `buildwatch.txt` once, keeping its date, so the list
+/// shows at once without a new fetch; when the new copy is already there, the old one goes.
+fn move_old_copy(home: &Path) {
+    let (old, new) = (home.join(OLD_KEPT), home.join(KEPT));
+    if !old.is_file() {
+        return;
+    }
+    if new.is_file() || crate::config::rename_soon(&old, &new).is_err() {
+        let _ = std::fs::remove_file(&old); // still held: the next start tries again, nothing reads it
+    }
 }
 
 pub fn on_list(watch: &Watch, url: &str) -> bool {
@@ -373,6 +400,24 @@ pub fn shown(url: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_old_js_copy_becomes_the_txt_copy_once() {
+        let home = std::env::temp_dir().join(format!("kira-launcher-bwcopy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(home.join(OLD_KEPT), "old list").unwrap();
+        move_old_copy(&home);
+        assert_eq!(std::fs::read_to_string(home.join(KEPT)).unwrap(), "old list");
+        assert!(!home.join(OLD_KEPT).exists());
+        move_old_copy(&home);
+        assert_eq!(std::fs::read_to_string(home.join(KEPT)).unwrap(), "old list", "nothing to move twice");
+        std::fs::write(home.join(OLD_KEPT), "older list").unwrap();
+        move_old_copy(&home);
+        assert_eq!(std::fs::read_to_string(home.join(KEPT)).unwrap(), "old list", "a newer txt copy stays");
+        assert!(!home.join(OLD_KEPT).exists(), "the old copy goes");
+        std::fs::remove_dir_all(&home).unwrap();
+    }
 
     /// The real file's shapes (2026-12-05 19:02 UTC), trimmed, with odd entries added on purpose.
     const SAMPLE: &str = r##"window.BUILDWATCH_DATA = {
@@ -423,6 +468,26 @@ mod tests {
     }
 
     #[test]
+    fn benchmark_labels_come_in_kiras_language() {
+        for (_, key) in RIG.iter().chain(&FPS_FIELDS) {
+            for code in crate::lang::CODES {
+                crate::lang::within(code, || assert!(tr(key) != *key, "{key} is missing in {code}.json"));
+            }
+        }
+        let w = crate::lang::within("de", watch);
+        let cnf = by_name(&w, "CNF").bench.as_ref().unwrap();
+        assert_eq!(cnf.rig[0].label, "Grafikkarte");
+        let darner = by_name(&w, "Darner").bench.as_ref().unwrap();
+        assert_eq!(darner.fps[0].label, "Durchschnitt");
+        assert_eq!(darner.footer, "76 Messungen · Approximately 7 minutes", "BuildWatch's own words stay");
+        assert_eq!(darner.memory[0], Fact { label: "Höchster Grafikspeicher".into(), value: "13004 MB von 14816 MB".into() });
+        let mandy = by_name(&w, "mandy").bench.as_ref().unwrap();
+        assert_eq!(mandy.memory[0].value, "Schnitt 31.84 GB · Spitze 37.15 GB · Tiefstwert —");
+        assert_eq!(crate::lang::within("de", || parse("no data")).unwrap_err(), "Die Datei von BuildWatch wurde nicht verstanden: kein Datenobjekt.");
+        assert_eq!(crate::lang::english(|| trf("bw.readings", &[("count", &1)])), "1 reading");
+    }
+
+    #[test]
     fn builds_are_read_best_score_first() {
         let w = watch();
         let names: Vec<&str> = w.builds.iter().map(|b| b.name.as_str()).collect();
@@ -439,14 +504,19 @@ mod tests {
 
     #[test]
     fn links_say_what_they_open() {
-        let w = watch();
+        let w = crate::lang::english(watch);
         let label = |name: &str| by_name(&w, name).links.iter().map(|l| l.label.as_str()).collect::<Vec<_>>();
         assert_eq!(label("GIMZZY"), ["Discord invite"]);
         assert_eq!(label("CNF"), ["Fluxer invite"]);
         assert_eq!(label("Darner"), ["GTAHub", "Website"]);
         assert_eq!(label("ReVIctory"), ["GitHub"]);
         assert_eq!(label("mandy"), ["Code (git.leonida.now)", "Releases (git.leonida.now)"]);
-        assert_eq!(link("https://buildwatch.online/x", false).unwrap().label, "Website");
+        assert_eq!(crate::lang::english(|| link("https://buildwatch.online/x", false)).unwrap().label, "Website");
+        let de = crate::lang::within("de", watch);
+        let de_label = |name: &str| by_name(&de, name).links.iter().map(|l| l.label.clone()).collect::<Vec<_>>();
+        assert_eq!(de_label("GIMZZY"), ["Discord-Einladung"]);
+        assert_eq!(de_label("Darner"), ["GTAHub", "Webseite"], "names of sites stay");
+        assert_eq!(de_label("mandy"), ["Code (git.leonida.now)", "Releases (git.leonida.now)"]);
         assert!(label("Whiplash").is_empty()); // "#" is no link
         assert_eq!(github_repo("https://github.com/ReTerryDavis/ReVIctory/releases").as_deref(), Some("ReTerryDavis/ReVIctory"));
         assert!(github_repo("https://github.com/only").is_none() && github_repo("https://evil.com/github.com/a/b").is_none());

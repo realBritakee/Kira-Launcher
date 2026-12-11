@@ -15,6 +15,8 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::lang::{file_error, tr, trf};
+
 use serde::{Deserialize, Serialize};
 
 /// The public repository on GitHub.
@@ -96,9 +98,9 @@ fn release_of(answer: Answer) -> Option<Release> {
 /// The highest version in the release list `json` (test releases, drafts and releases
 /// without their zip are skipped).
 pub fn parse_releases(json: &str) -> Result<Release, String> {
-    let list: Vec<Answer> = serde_json::from_str(json).map_err(|e| format!("GitHub's answer was not understood: {e}"))?;
+    let list: Vec<Answer> = serde_json::from_str(json).map_err(|e| trf("gh.err.parse", &[("error", &e)]))?;
     let best = list.into_iter().filter_map(release_of).max_by_key(|r| version(&r.version));
-    best.ok_or_else(|| "No release has been published yet.".into())
+    best.ok_or_else(|| tr("upd.err.none"))
 }
 
 fn quiet(cmd: &mut Command) -> &mut Command {
@@ -108,12 +110,9 @@ fn quiet(cmd: &mut Command) -> &mut Command {
 /// The sentence for a release list that could not be had: a missing repository is said plainly.
 fn missing_text(error: &str) -> String {
     if error.contains("HTTP 404") {
-        return format!(
-            "{REPO} has no releases to read (not published yet, or the page was taken down). \
-             This copy keeps working as it is."
-        );
+        return trf("upd.err.gone", &[("repo", &REPO)]);
     }
-    format!("{error} This copy keeps working as it is.")
+    trf("upd.err.keeps", &[("error", &error)])
 }
 
 /// The newest release of the public repository, and the end of a used-up limit when the answer
@@ -190,7 +189,7 @@ fn remove_old_in(dir: &Path) {
 /// Moves `names` from `from` into `to`; files already there become `.old`.
 /// On any failure everything moved so far goes back.
 pub fn swap(from: &Path, to: &Path, names: &[&str]) -> Result<(), String> {
-    std::fs::create_dir_all(to).map_err(|e| format!("Could not create {}: {e}", to.display()))?;
+    std::fs::create_dir_all(to).map_err(|e| file_error("err.create", to, e))?;
     let mut done: Vec<(&str, bool)> = Vec::new();
     for &name in names {
         let target = to.join(name);
@@ -198,14 +197,14 @@ pub fn swap(from: &Path, to: &Path, names: &[&str]) -> Result<(), String> {
         let had = target.exists();
         if had && let Err(e) = std::fs::rename(&target, &old) {
             roll_back(to, &done);
-            return Err(format!("Could not move the old {name} aside: {e}"));
+            return Err(trf("upd.err.move.old", &[("name", &name), ("error", &e)]));
         }
         if let Err(e) = std::fs::rename(from.join(name), &target) {
             if had {
                 let _ = std::fs::rename(&old, &target);
             }
             roll_back(to, &done);
-            return Err(format!("Could not put the new {name} in place: {e}"));
+            return Err(trf("upd.err.place", &[("name", &name), ("error", &e)]));
         }
         done.push((name, had));
     }
@@ -308,7 +307,7 @@ pub fn install(status: &Shared, release: Release, exit: impl FnOnce() + Send + '
                 Ok(_) => exit(),
                 Err(e) => set(&status, |s| {
                     s.phase = Phase::Failed;
-                    s.note = Some(format!("Installed, but the new launcher did not start: {e}. Start it from {}.", app.display()));
+                    s.note = Some(trf("upd.err.restart", &[("error", &e), ("path", &app.display())]));
                 }),
             }
         }
@@ -320,18 +319,19 @@ pub fn install(status: &Shared, release: Release, exit: impl FnOnce() + Send + '
 }
 
 fn install_now(status: &Shared, release: &Release) -> Result<PathBuf, String> {
-    let home = crate::config::kira_home().ok_or("LOCALAPPDATA is not set.")?;
+    let home = crate::config::kira_home().ok_or_else(|| tr("err.localappdata"))?;
     let work = home.join("update").join(&release.tag);
     let _ = std::fs::remove_dir_all(&work);
-    std::fs::create_dir_all(&work).map_err(|e| format!("Could not create {}: {e}", work.display()))?;
+    std::fs::create_dir_all(&work).map_err(|e| file_error("err.create", &work, e))?;
     let zip = download(status, release, &work)?;
     set(status, |s| s.phase = Phase::Installing);
     check_file(&zip, release)?;
     let unpacked = work.join("unpacked");
     unpack(&zip, &unpacked)?;
-    let app = app_dir().ok_or("LOCALAPPDATA is not set.")?;
+    let app = app_dir().ok_or_else(|| tr("err.localappdata"))?;
     swap(&unpacked, &app, &FILES)?;
-    std::fs::write(app.join("version.txt"), &release.version).map_err(|e| format!("Could not write version.txt: {e}"))?;
+    let version_file = app.join("version.txt");
+    std::fs::write(&version_file, &release.version).map_err(|e| file_error("err.write", &version_file, e))?;
     if let Err(e) = start_menu_shortcut(&app.join("kira-launcher.exe")) {
         set(status, |s| s.note = Some(e));
     }
@@ -357,7 +357,7 @@ fn apps_entry_version(version: &str) {
 /// The zip from its download link by curl, with the file's growing size as progress.
 fn download(status: &Shared, release: &Release, to: &Path) -> Result<PathBuf, String> {
     if !release.url.starts_with(DOWNLOADS) {
-        return Err(format!("The release's download link is not on {REPO}: {}", release.url));
+        return Err(trf("upd.err.link", &[("repo", &REPO), ("url", &release.url)]));
     }
     let file = to.join(&release.asset);
     let mut child = crate::runtimes::curl()
@@ -367,14 +367,14 @@ fn download(status: &Shared, release: &Release, to: &Path) -> Result<PathBuf, St
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("Could not run curl: {e}"))?;
+        .map_err(|e| trf("err.curl", &[("error", &e)]))?;
     let ended = loop {
         let size = std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0);
         set(status, |s| s.done = size);
         match child.try_wait() {
             Ok(Some(code)) => break code,
             Ok(None) => std::thread::sleep(Duration::from_millis(200)),
-            Err(e) => return Err(format!("Lost the download: {e}")),
+            Err(e) => return Err(trf("dl.lost", &[("error", &e)])),
         }
     };
     if !ended.success() {
@@ -382,7 +382,7 @@ fn download(status: &Shared, release: &Release, to: &Path) -> Result<PathBuf, St
         if let Some(mut err) = child.stderr.take() {
             let _ = std::io::Read::read_to_string(&mut err, &mut said);
         }
-        return Err(format!("The download failed: {}", said.trim()));
+        return Err(crate::runtimes::curl_failed(&said, |said| trf("dl.failed", &[("error", &said)])));
     }
     set(status, |s| s.done = release.size);
     Ok(file)
@@ -390,14 +390,14 @@ fn download(status: &Shared, release: &Release, to: &Path) -> Result<PathBuf, St
 
 /// The downloaded zip has the release's size and, when the server gives one, its SHA-256.
 fn check_file(zip: &Path, release: &Release) -> Result<(), String> {
-    let size = std::fs::metadata(zip).map_err(|e| format!("The download is missing: {e}"))?.len();
+    let size = std::fs::metadata(zip).map_err(|e| trf("dl.missing", &[("error", &e)]))?.len();
     if size != release.size {
-        return Err(format!("The download has {size} bytes, the release {} bytes.", release.size));
+        return Err(trf("dl.size", &[("size", &size), ("want", &release.size)]));
     }
     let Some(want) = release.digest.as_deref().and_then(|d| d.strip_prefix("sha256:")) else { return Ok(()) };
     let got = sha256(zip)?;
     if !got.eq_ignore_ascii_case(want) {
-        return Err("The download does not match the release's checksum.".into());
+        return Err(tr("dl.checksum"));
     }
     Ok(())
 }
@@ -415,8 +415,8 @@ pub fn sha512(file: &Path) -> Result<String, String> {
 fn file_hash(file: &Path, algorithm: &str, digits: usize) -> Result<String, String> {
     let out = quiet(Command::new("certutil").arg("-hashfile").arg(file).arg(algorithm))
         .output()
-        .map_err(|e| format!("Could not run certutil: {e}"))?;
-    hash_line(&String::from_utf8_lossy(&out.stdout), digits).ok_or_else(|| "certutil gave no checksum.".into())
+        .map_err(|e| trf("err.certutil", &[("error", &e)]))?;
+    hash_line(&String::from_utf8_lossy(&out.stdout), digits).ok_or_else(|| tr("err.certutil.none"))
 }
 
 fn hash_line(text: &str, digits: usize) -> Option<String> {
@@ -427,18 +427,18 @@ fn hash_line(text: &str, digits: usize) -> Option<String> {
 
 /// Unpacks with Windows' own tar.exe, then checks both programs are there.
 fn unpack(zip: &Path, to: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(to).map_err(|e| format!("Could not create {}: {e}", to.display()))?;
+    std::fs::create_dir_all(to).map_err(|e| file_error("err.create", to, e))?;
     let root = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
     let status = quiet(Command::new(root.join("System32").join("tar.exe")).arg("-xf").arg(zip).arg("-C").arg(to))
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
-        .map_err(|e| format!("Could not run tar: {e}"))?;
+        .map_err(|e| trf("err.tar", &[("error", &e)]))?;
     if !status.success() {
-        return Err("The download could not be unpacked.".into());
+        return Err(tr("dl.unpack"));
     }
     match FILES.iter().find(|f| !to.join(f).is_file()) {
-        Some(missing) => Err(format!("The release has no {missing}.")),
+        Some(missing) => Err(trf("upd.err.no.file", &[("name", missing)])),
         None => Ok(()),
     }
 }
@@ -446,7 +446,7 @@ fn unpack(zip: &Path, to: &Path) -> Result<(), String> {
 /// "Kira Launcher" in the Start menu, pointing at the installed copy.
 fn start_menu_shortcut(exe: &Path) -> Result<(), String> {
     let programs = std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join(r"Microsoft\Windows\Start Menu\Programs"));
-    let link = programs.ok_or("APPDATA is not set.")?.join("Kira Launcher.lnk");
+    let link = programs.ok_or_else(|| tr("err.appdata"))?.join("Kira Launcher.lnk");
     let q = |p: &Path| p.display().to_string().replace('\'', "''");
     let dir = exe.parent().unwrap_or(exe);
     let script = format!(
@@ -459,8 +459,8 @@ fn start_menu_shortcut(exe: &Path) -> Result<(), String> {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
-        .map_err(|e| format!("Installed, but the Start menu entry was not made: {e}"))?;
-    if status.success() { Ok(()) } else { Err("Installed, but the Start menu entry was not made.".into()) }
+        .map_err(|e| trf("upd.err.menu", &[("error", &e)]))?;
+    if status.success() { Ok(()) } else { Err(tr("upd.err.menu.short")) }
 }
 
 #[cfg(test)]
@@ -525,6 +525,23 @@ mod tests {
         assert!(gone.contains("taken down") && gone.ends_with("keeps working as it is."), "{gone}");
         let other = missing_text("github.com/x did not answer (Could not resolve host).");
         assert!(other.starts_with("github.com/x did not answer") && other.ends_with("keeps working as it is."));
+    }
+
+    #[test]
+    fn a_missing_repository_is_said_plainly_in_every_language() {
+        use crate::lang::within;
+        let raw = "HTTP/1.1 404 Not Found\r\n\r\n{\"message\":\"Not Found\"}";
+        let said = within("de", || {
+            let error = crate::github::outcome(raw, "github.com/a/b", None, 0).0.json.unwrap_err();
+            assert_eq!(error, "github.com/a/b hat nicht geantwortet (HTTP 404: Not Found).");
+            missing_text(&error)
+        });
+        assert!(said.starts_with(REPO) && said.contains("entfernt") && said.ends_with("läuft weiter wie bisher."), "{said}");
+        assert_eq!(within("de", || parse_releases("[]").unwrap_err()), "Es wurde noch kein Release veröffentlicht.");
+        let text = String::new;
+        let release = Release { tag: text(), version: text(), published: text(), notes: text(), asset: text(), size: 10, digest: None, url: text() };
+        let missing = within("de", || check_file(Path::new(r"C:\no-such-kira-file.zip"), &release).unwrap_err());
+        assert!(missing.starts_with("Der Download fehlt: "), "{missing}");
     }
 
     #[test]

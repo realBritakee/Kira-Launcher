@@ -17,6 +17,8 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use crate::lang::{file_error, tr, trf};
+
 /// What a package update carries over from the old folder (its README's list, plus the logs).
 pub const KEPT: [&str; 4] = ["data", "cache", "logs", "game-dir.txt"];
 /// The package's settings file, merged on update.
@@ -46,13 +48,13 @@ pub fn put_in_place(staged: &Path, target: &Path) -> Result<(), String> {
     let _ = std::fs::remove_dir_all(&old); // a leftover of an earlier, interrupted update
     let had = target.exists();
     if had {
-        std::fs::rename(target, &old).map_err(|e| format!("Could not move the old version aside: {e}"))?;
+        std::fs::rename(target, &old).map_err(|e| trf("pkg.err.move.old", &[("error", &e)]))?;
     }
     if let Err(e) = std::fs::rename(staged, target) {
         if had {
             let _ = std::fs::rename(&old, target);
         }
-        return Err(format!("Could not put the new version in place: {e}"));
+        return Err(trf("pkg.err.place", &[("error", &e)]));
     }
     if !had {
         return Ok(());
@@ -61,18 +63,14 @@ pub fn put_in_place(staged: &Path, target: &Path) -> Result<(), String> {
     // VISE and the player's plugins, scripts and mods sit in `bin\` and would go with the old folder.
     left.extend(crate::vise::carry_over(&old.join("bin"), &target.join("bin")));
     if !left.is_empty() {
-        return Err(format!(
-            "The new version is in place, but {} could not be moved over; they are still in {}.",
-            left.join(", "),
-            old.display()
-        ));
+        return Err(trf("pkg.err.left", &[("names", &left.join(", ")), ("path", &old.display())]));
     }
-    std::fs::remove_dir_all(&old).map_err(|e| format!("Could not remove the old version in {}: {e}", old.display()))
+    std::fs::remove_dir_all(&old).map_err(|e| file_error("pkg.err.remove.old", &old, e))
 }
 
 /// `<target>.old` beside `target`.
 fn aside(target: &Path) -> Result<PathBuf, String> {
-    let name = target.file_name().ok_or("The runtime folder has no name.")?;
+    let name = target.file_name().ok_or_else(|| tr("pkg.err.no.name"))?;
     Ok(target.with_file_name(format!("{}.old", name.to_string_lossy())))
 }
 
@@ -85,7 +83,7 @@ fn keep_options(staged: &Path, target: &Path) -> Result<(), String> {
     let old_script = std::fs::read_to_string(target.join("bin").join("launch.ps1")).unwrap_or_default();
     let chosen = chosen_options(&mine, &script_defaults(&old_script));
     let file = staged.join(OPTIONS);
-    std::fs::write(&file, merge_options(&given, &chosen)).map_err(|e| format!("Could not write {}: {e}", file.display()))
+    std::fs::write(&file, merge_options(&given, &chosen)).map_err(|e| file_error("err.write", &file, e))
 }
 
 /// launch.ps1's defaults: its line `$opt = @{ frame_rate = 'default'; gpu_debug = 'on'; ... }`.
@@ -143,14 +141,14 @@ pub fn merge_options(given: &str, mine: &str) -> String {
 pub fn remove(target: &Path) -> Result<(), String> {
     let bin = target.join("bin");
     if bin.exists() {
-        std::fs::remove_dir_all(&bin).map_err(|e| format!("Could not remove {}: {e}", bin.display()))?;
+        std::fs::remove_dir_all(&bin).map_err(|e| file_error("err.remove", &bin, e))?;
     }
     let Ok(entries) = std::fs::read_dir(target) else { return Ok(()) };
     for path in entries.flatten().map(|e| e.path()).filter(|p| p.is_file()) {
         let name = path.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
         let program = name.ends_with(".cmd") || ["build.txt", "readme.txt", "version.txt", "license"].contains(&name.as_str());
         if program {
-            std::fs::remove_file(&path).map_err(|e| format!("Could not remove {}: {e}", path.display()))?;
+            std::fs::remove_file(&path).map_err(|e| file_error("err.remove", &path, e))?;
         }
     }
     Ok(())
@@ -161,11 +159,11 @@ pub fn remove(target: &Path) -> Result<(), String> {
 pub fn write_game_dir(folder: &Path, game: &Path) -> Result<(), String> {
     let name = game.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     if !name.eq_ignore_ascii_case(GAME_FILE) {
-        return Err(format!("This runtime starts {GAME_FILE} from the game's folder, but the chosen game file is {name}."));
+        return Err(trf("pkg.err.game.file", &[("file", &GAME_FILE), ("name", &name)]));
     }
-    let dir = game.parent().ok_or("The game file has no folder.")?;
+    let dir = game.parent().ok_or_else(|| tr("pkg.err.game.no.folder"))?;
     let file = folder.join("game-dir.txt");
-    std::fs::write(&file, format!("\u{feff}{}\r\n", dir.display())).map_err(|e| format!("Could not write {}: {e}", file.display()))
+    std::fs::write(&file, format!("\u{feff}{}\r\n", dir.display())).map_err(|e| file_error("err.write", &file, e))
 }
 
 /// Windows PowerShell 5.1, which the package's scripts are written for.
@@ -177,7 +175,7 @@ pub fn powershell() -> PathBuf {
 /// powershell's arguments for the package's `bin\launch.ps1`, as its series-x.cmd / series-s.cmd.
 pub fn launch_args(folder: &Path, series_s: bool) -> Vec<String> {
     let script = folder.join("bin").join("launch.ps1");
-    let mut args: Vec<String> = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"].map(str::to_owned).into();
+    let mut args: Vec<String> = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"].map(str::to_owned).into(); // i18n: command
     args.push(script.display().to_string());
     if series_s {
         args.push("-SeriesS".to_owned());
@@ -196,7 +194,7 @@ pub fn launch_args(folder: &Path, series_s: bool) -> Vec<String> {
 
 /// options.ini as Kira writes it for CNF Original: the author's keys, defaults and explanations,
 /// but `licenses = none` (the author's is `all`).
-pub const CNF_OPTIONS: &str = "\
+pub const CNF_OPTIONS: &str = /* i18n: data, the file larp reads */ "\
 ; What Kira starts CNF Original with: read at each start, as the author's launch.ps1 reads it.
 ; Kira writes game_dir from the game chosen in its settings; every other line can be changed on
 ; Kira's Settings page or by hand.
@@ -225,7 +223,7 @@ licenses = none
 ";
 
 /// bindings.ini as the author's package ships it (mouse and keyboard; read by larp's `mnk.rs`).
-pub const CNF_BINDINGS: &str = "\
+pub const CNF_BINDINGS: &str = /* i18n: data, the file larp reads */ "\
 # Edit while the game is closed, or save for your next launch.
 # Multiple keys for one button are separated by commas. Mouse1 = left, Mouse2 = right.
 # A-Z, 0-9, named keys below, or Windows virtual key codes such as 0xA2.
@@ -278,11 +276,11 @@ pub const CNF_RESOLUTIONS: [&str; 5] = ["3840x2160", "2560x1440", "1920x1080", "
 pub fn check_cnf_package(root: &Path) -> Result<(), String> {
     let version = std::fs::read_to_string(root.join("version.txt")).unwrap_or_default();
     if !version.trim_start().starts_with("cnf-") || !root.join("BUILD.txt").is_file() {
-        return Err("This file is neither CNF's src.zip nor a package built by Kira: its version.txt or BUILD.txt is missing.".into());
+        return Err(tr("pkg.err.not.cnf"));
     }
     let needed = [r"bin\shader-replace", r"bin\SDL3.dll", r"bin\D3D12\D3D12Core.dll"];
     match needed.iter().find(|p| !root.join(p).exists()) {
-        Some(missing) => Err(format!("The CNF package is incomplete: {missing} is missing.")),
+        Some(missing) => Err(trf("pkg.err.incomplete", &[("missing", missing)])),
         None => Ok(()),
     }
 }
@@ -292,7 +290,7 @@ pub fn check_cnf_package(root: &Path) -> Result<(), String> {
 pub fn cnf_own_files(staged: &Path, target: &Path) -> Result<(), String> {
     let options = staged.join(OPTIONS);
     if !options.is_file() {
-        std::fs::write(&options, CNF_OPTIONS).map_err(|e| format!("Could not write {}: {e}", options.display()))?;
+        std::fs::write(&options, CNF_OPTIONS).map_err(|e| file_error("err.write", &options, e))?;
     }
     let bindings = staged.join("bindings.ini");
     if bindings.is_file() {
@@ -300,7 +298,7 @@ pub fn cnf_own_files(staged: &Path, target: &Path) -> Result<(), String> {
     }
     let old = target.join("bindings.ini");
     let text = std::fs::read_to_string(&old).unwrap_or_else(|_| CNF_BINDINGS.to_owned());
-    std::fs::write(&bindings, text).map_err(|e| format!("Could not write {}: {e}", bindings.display()))
+    std::fs::write(&bindings, text).map_err(|e| file_error("err.write", &bindings, e))
 }
 
 /// CNF Original's options, read and checked as the author's options.ps1 `Read-Options` does: a key
@@ -326,19 +324,19 @@ pub fn cnf_options(text: &str) -> Result<CnfOptions, String> {
             "resolution" => o.resolution = value,
             "stream_budget" => o.stream_budget = value,
             "licenses" => licenses = value,
-            _ => return Err(format!("options.ini: not an option: {}", line.trim())),
+            _ => return Err(trf("pkg.opt.unknown", &[("line", &line.trim())])),
         }
     }
     if !["30", "40", "60"].contains(&o.frame_rate.as_str()) {
-        return Err(format!("options.ini: frame_rate is 30, 40 or 60, not {}", o.frame_rate));
+        return Err(trf("pkg.opt.frame_rate", &[("value", &o.frame_rate)]));
     }
     if o.resolution != "default" && !CNF_RESOLUTIONS.contains(&o.resolution.as_str()) {
-        return Err(format!("options.ini: resolution is default or one of {}, not {}", CNF_RESOLUTIONS.join(", "), o.resolution));
+        return Err(trf("pkg.opt.resolution", &[("list", &CNF_RESOLUTIONS.join(", ")), ("value", &o.resolution)]));
     }
     let budget = o.stream_budget.as_str();
     let number = !budget.starts_with('0') && (1..=7).contains(&budget.len()) && budget.bytes().all(|b| b.is_ascii_digit());
     if budget != "default" && !number {
-        return Err(format!("options.ini: stream_budget is default or a number of MB (as 2000), not {budget}"));
+        return Err(trf("pkg.opt.budget", &[("value", &budget)]));
     }
     o.owned = owned_addons(&licenses)?;
     Ok(o)
@@ -356,7 +354,7 @@ fn owned_addons(value: &str) -> Result<Vec<&'static str>, String> {
         let (_, id) = ADDONS
             .iter()
             .find(|(n, _)| *n == name)
-            .ok_or_else(|| format!("options.ini: licenses is none, all, or names of ultimate, vcp separated by commas, not {value}"))?;
+            .ok_or_else(|| trf("pkg.opt.licenses", &[("value", &value)]))?;
         if !ids.contains(id) {
             ids.push(*id);
         }
@@ -369,9 +367,9 @@ fn owned_addons(value: &str) -> Result<Vec<&'static str>, String> {
 pub fn cnf_game_dir(folder: &Path, game: &Path) -> Result<(), String> {
     let name = game.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     if !name.eq_ignore_ascii_case(GAME_FILE) {
-        return Err(format!("CNF Original starts {GAME_FILE} from the game's folder, but the chosen game file is {name}."));
+        return Err(trf("pkg.err.cnf.game.file", &[("file", &GAME_FILE), ("name", &name)]));
     }
-    let dir = game.parent().ok_or("The game file has no folder.")?.display().to_string();
+    let dir = game.parent().ok_or_else(|| tr("pkg.err.game.no.folder"))?.display().to_string();
     let file = folder.join(OPTIONS);
     let text = std::fs::read_to_string(&file).unwrap_or_else(|_| CNF_OPTIONS.to_owned());
     let has = text.lines().filter_map(crate::settings::pair).any(|(k, _)| k == "game_dir");
@@ -387,7 +385,7 @@ pub fn cnf_game_dir(folder: &Path, game: &Path) -> Result<(), String> {
     } else {
         format!("{}{}game_dir = {dir}\n", text, if text.ends_with('\n') || text.is_empty() { "" } else { "\n" })
     };
-    std::fs::write(&file, text).map_err(|e| format!("Could not write {}: {e}", file.display()))
+    std::fs::write(&file, text).map_err(|e| file_error("err.write", &file, e))
 }
 
 /// A start's program arguments and the variables it sets.
@@ -395,7 +393,8 @@ pub type ArgsAndEnv = (Vec<String>, Vec<(String, String)>);
 
 /// larp.exe's arguments and variables for CNF Original, as the author's launch.ps1 sets them.
 pub fn cnf_start(folder: &Path, game: &Path, series_s: bool) -> Result<ArgsAndEnv, String> {
-    let text = std::fs::read_to_string(folder.join(OPTIONS)).map_err(|e| format!("Could not read options.ini: {e}"))?;
+    let file = folder.join(OPTIONS);
+    let text = std::fs::read_to_string(&file).map_err(|e| file_error("err.read", &file, e))?;
     let o = cnf_options(&text)?;
     let bin = folder.join("bin");
     let path = |p: PathBuf| p.display().to_string();
@@ -638,5 +637,15 @@ mod tests {
         assert_eq!(x, ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", r"C:\k\cnf-amd\bin\launch.ps1"]);
         assert_eq!(launch_args(Path::new(r"C:\k\cnf-amd"), true).last().map(String::as_str), Some("-SeriesS"));
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn package_errors_come_in_kiras_language() {
+        use crate::lang::within;
+        let rate = within("de", || cnf_options("frame_rate = 90").unwrap_err());
+        assert_eq!(rate, "options.ini: frame_rate ist 30, 40 oder 60, nicht 90");
+        assert_eq!(within("en", || cnf_options("x = 1").unwrap_err()), "options.ini: not an option: x = 1");
+        let game = within("de", || cnf_game_dir(Path::new(r"C:\k"), Path::new(r"C:\g\other.exe")).unwrap_err());
+        assert!(game.starts_with("CNF Original startet ") && game.ends_with("die gewählte Spieldatei ist other.exe."), "{game}");
     }
 }

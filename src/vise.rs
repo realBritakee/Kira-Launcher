@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::lang::{file_error, tr, trf};
 use crate::runtimes::Release;
 
 /// VISE's release list and the Windows bundle's name (one `*` for the version).
@@ -84,7 +85,7 @@ pub fn safe_rel(path: &str) -> Result<(), String> {
         || path.starts_with('/')
         || path.split('/').any(|part| part.is_empty() || part == "." || part == "..");
     if bad {
-        return Err(format!("The bundle names a path Kira will not use: {path}"));
+        return Err(trf("vise.err.path", &[("path", &path)]));
     }
     Ok(())
 }
@@ -93,16 +94,16 @@ pub fn safe_rel(path: &str) -> Result<(), String> {
 pub fn parse_sums(text: &str) -> Result<Vec<Entry>, String> {
     let mut out = Vec::new();
     for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
-        let (hash, rest) = line.split_once(char::is_whitespace).ok_or_else(|| format!("{SUMS} has a line Kira cannot read: {line}"))?;
+        let (hash, rest) = line.split_once(char::is_whitespace).ok_or_else(|| trf("vise.err.sums.line", &[("file", &SUMS), ("line", &line)]))?;
         if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err(format!("{SUMS} has a checksum Kira cannot read: {line}"));
+            return Err(trf("vise.err.sums.hash", &[("file", &SUMS), ("line", &line)]));
         }
         let path = rest.trim_start().trim_start_matches('*');
         safe_rel(path)?;
         out.push(Entry { hash: hash.to_ascii_lowercase(), path: path.to_owned() });
     }
     if out.is_empty() {
-        return Err(format!("{SUMS} is empty."));
+        return Err(trf("vise.err.sums.empty", &[("file", &SUMS)]));
     }
     Ok(out)
 }
@@ -114,11 +115,11 @@ fn is_link(meta: &std::fs::Metadata) -> bool {
 }
 
 pub fn check_no_links(dir: &Path) -> Result<(), String> {
-    let entries = std::fs::read_dir(dir).map_err(|e| format!("Could not read {}: {e}", dir.display()))?;
+    let entries = std::fs::read_dir(dir).map_err(|e| file_error("err.read", dir, e))?;
     for path in entries.flatten().map(|e| e.path()) {
-        let meta = std::fs::symlink_metadata(&path).map_err(|e| format!("Could not read {}: {e}", path.display()))?;
+        let meta = std::fs::symlink_metadata(&path).map_err(|e| file_error("err.read", &path, e))?;
         if is_link(&meta) {
-            return Err(format!("The bundle holds a link ({}): Kira refuses it.", path.display()));
+            return Err(trf("vise.err.link", &[("path", &path.display())]));
         }
         if meta.is_dir() {
             check_no_links(&path)?;
@@ -136,24 +137,24 @@ fn read_manifest(file: &Path) -> Option<Manifest> {
 /// proxy, core and manifest among them.
 pub fn verify_bundle(root: &Path) -> Result<(Vec<Entry>, Manifest), String> {
     check_no_links(root)?;
-    let text = std::fs::read_to_string(root.join(SUMS)).map_err(|e| format!("The bundle has no {SUMS}: {e}"))?;
+    let text = std::fs::read_to_string(root.join(SUMS)).map_err(|e| trf("vise.err.no.sums", &[("file", &SUMS), ("error", &e)]))?;
     let entries = parse_sums(&text)?;
     for needed in [PROXY, CORE, MANIFEST] {
         if !entries.iter().any(|e| e.path == needed) {
-            return Err(format!("The bundle is incomplete: {SUMS} does not list {needed}."));
+            return Err(trf("vise.err.incomplete", &[("file", &SUMS), ("needed", &needed)]));
         }
     }
     for e in &entries {
         let file = root.join(&e.path);
-        let meta = std::fs::symlink_metadata(&file).map_err(|_| format!("The bundle lacks {}.", e.path))?;
+        let meta = std::fs::symlink_metadata(&file).map_err(|_| trf("vise.err.lacks", &[("path", &e.path)]))?;
         if !meta.is_file() || is_link(&meta) {
-            return Err(format!("{} in the bundle is not a plain file.", e.path));
+            return Err(trf("vise.err.not.plain", &[("path", &e.path)]));
         }
         if hash(&file)? != e.hash {
-            return Err(format!("{} does not match the bundle's checksum list.", e.path));
+            return Err(trf("vise.err.checksum", &[("path", &e.path)]));
         }
     }
-    let manifest = read_manifest(&root.join(MANIFEST)).ok_or_else(|| format!("The bundle's {MANIFEST} could not be read."))?;
+    let manifest = read_manifest(&root.join(MANIFEST)).ok_or_else(|| trf("vise.err.manifest", &[("file", &MANIFEST)]))?;
     Ok((entries, manifest))
 }
 
@@ -165,7 +166,7 @@ fn load_record(target: &Path) -> BTreeMap<String, String> {
 fn save_record(target: &Path, record: &BTreeMap<String, String>) -> Result<(), String> {
     let text: String = record.iter().map(|(p, h)| format!("{h}  {p}\n")).collect();
     let file = target.join(RECORD);
-    std::fs::write(&file, text).map_err(|e| format!("Could not write {}: {e}", file.display()))
+    std::fs::write(&file, text).map_err(|e| file_error("err.write", &file, e))
 }
 
 /// `xinput1_4.dll` in `target` is VISE's: its checksum is the one Kira wrote, or (VISE installed by
@@ -201,9 +202,9 @@ pub fn own_files(target: &Path) -> std::collections::BTreeSet<String> {
 fn back_up_foreign(target: &Path) -> Result<(), String> {
     let bak = target.join(PROXY_BAK);
     if bak.exists() {
-        return Err(format!("The folder has a {PROXY} that is not VISE's and already a {PROXY_BAK}. Move one of them away first."));
+        return Err(trf("vise.err.two.proxies", &[("proxy", &PROXY), ("bak", &PROXY_BAK)]));
     }
-    std::fs::rename(target.join(PROXY), &bak).map_err(|e| format!("Could not keep the other {PROXY} as {PROXY_BAK}: {e}"))
+    std::fs::rename(target.join(PROXY), &bak).map_err(|e| trf("vise.err.keep.proxy", &[("proxy", &PROXY), ("bak", &PROXY_BAK), ("error", &e)]))
 }
 
 /// The file name VISE's proxy gets: `xinput1_4.dll`, or `xinput1_4.dll.off` while VISE is switched off.
@@ -252,7 +253,7 @@ fn should_write(e: &Entry, dest: &Path, manifest: &Manifest, old: &BTreeMap<Stri
 /// Copies `from` to `to` through a `.kira-new` file, so a failure never leaves half a file.
 pub fn put(from: &Path, to: &Path) -> Result<(), String> {
     let name = to.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let fail = |e: std::io::Error| format!("Could not write {name}: {e}. Close the game and try again.");
+    let fail = |e: std::io::Error| file_error("err.write.game", Path::new(&name), e);
     if let Some(parent) = to.parent() {
         std::fs::create_dir_all(parent).map_err(fail)?;
     }
@@ -281,20 +282,20 @@ pub fn install_into(root: &Path, entries: &[Entry], manifest: &Manifest, target:
         record.insert(e.path.clone(), e.hash.clone());
     }
     let stream = target.join("mods").join("stream");
-    std::fs::create_dir_all(&stream).map_err(|e| format!("Could not create {}: {e}", stream.display()))?;
+    std::fs::create_dir_all(&stream).map_err(|e| file_error("err.create", &stream, e))?;
     save_record(target, &record)?;
-    installed(target).ok_or_else(|| "VISE was written but its core is not there.".to_owned())
+    installed(target).ok_or_else(|| tr("vise.err.no.core"))
 }
 
 /// Switches VISE on or off by the proxy's name. A foreign `xinput1_4.dll` that appeared while VISE was
 /// off goes to `xinput1_4.dll.pre-vise.bak` before VISE comes back.
 pub fn set_enabled(target: &Path, on: bool) -> Result<(), String> {
     if installed(target).is_none() {
-        return Err("VISE is not installed here.".into());
+        return Err(tr("vise.err.not.installed"));
     }
     let (proxy, off) = (target.join(PROXY), target.join(PROXY_OFF));
     let record = load_record(target);
-    let rename = |from: &Path, to: &Path| std::fs::rename(from, to).map_err(|e| format!("Could not rename {}: {e}. Close the game and try again.", from.display()));
+    let rename = |from: &Path, to: &Path| std::fs::rename(from, to).map_err(|e| file_error("err.rename.game", from, e));
     if on {
         if proxy.is_file() {
             if proxy_is_ours(target, &record) {
@@ -303,7 +304,7 @@ pub fn set_enabled(target: &Path, on: bool) -> Result<(), String> {
             back_up_foreign(target)?;
         }
         if !off.is_file() {
-            return Err(format!("VISE's {PROXY} is missing: install VISE again."));
+            return Err(trf("vise.err.proxy.missing", &[("proxy", &PROXY)]));
         }
         return rename(&off, &proxy);
     }
@@ -311,13 +312,13 @@ pub fn set_enabled(target: &Path, on: bool) -> Result<(), String> {
         return Ok(()); // already off
     }
     if !proxy_is_ours(target, &record) {
-        return Err(format!("The {PROXY} here is not VISE's: Kira leaves it alone."));
+        return Err(trf("vise.err.proxy.foreign", &[("proxy", &PROXY)]));
     }
     rename(&proxy, &off)
 }
 
 fn remove_one(path: &Path) -> Result<(), String> {
-    std::fs::remove_file(path).map_err(|e| format!("Could not remove {}: {e}. Close the game and try again.", path.display()))
+    std::fs::remove_file(path).map_err(|e| file_error("err.remove.game", path, e))
 }
 
 /// Removes empty folders below `dir` and `dir` itself when it ends up empty.
@@ -334,7 +335,7 @@ fn prune(dir: &Path) {
 /// and the manifest's bundled plugins go. A backed-up foreign `xinput1_4.dll` comes back.
 pub fn remove(target: &Path) -> Result<Vec<String>, String> {
     if installed(target).is_none() && !target.join(PROXY_OFF).is_file() {
-        return Err("VISE is not installed here.".into());
+        return Err(tr("vise.err.not.installed"));
     }
     let record = load_record(target);
     let mut planned: Vec<(String, Option<String>)> = record.into_iter().map(|(p, h)| (p, Some(h))).collect();
@@ -370,7 +371,7 @@ pub fn remove(target: &Path) -> Result<Vec<String>, String> {
     }
     let (proxy, bak) = (target.join(PROXY), target.join(PROXY_BAK));
     if bak.is_file() && !proxy.exists() {
-        std::fs::rename(&bak, &proxy).map_err(|e| format!("Could not put the other {PROXY} back: {e}"))?;
+        std::fs::rename(&bak, &proxy).map_err(|e| trf("vise.err.put.back", &[("proxy", &PROXY), ("error", &e)]))?;
     }
     for dir in TOP_DIRS.iter().copied().chain(["mods"]) {
         prune(&target.join(dir));
@@ -414,7 +415,7 @@ pub fn pause_once(home: &Path, target: &Path) -> Result<bool, String> {
     let written = std::fs::create_dir_all(home).and_then(|()| std::fs::write(&note, target.to_string_lossy().as_bytes()));
     if let Err(e) = written {
         let _ = set_enabled(target, true); // no note, no way back: do not leave it off
-        return Err(format!("Could not write {}: {e}", note.display()));
+        return Err(file_error("err.write", &note, e));
     }
     Ok(true)
 }
@@ -451,11 +452,11 @@ pub fn parse_log(text: &str) -> LogSummary {
     let mut log = LogSummary { found: true, ..LogSummary::default() };
     for line in text.lines() {
         let lower = line.to_ascii_lowercase();
-        if lower.contains("matched target image") {
+        if lower.contains("matched target image") { // i18n: reads vise.log
             log.matched = true;
         }
-        if let Some(at) = line.find("loaded plugin '") {
-            let rest = &line[at + "loaded plugin '".len()..];
+        if let Some(at) = line.find("loaded plugin '") { // i18n: reads vise.log
+            let rest = &line[at + "loaded plugin '".len()..]; // i18n: reads vise.log
             if let Some(name) = rest.split('\'').next().filter(|n| !n.is_empty() && !log.plugins.iter().any(|p| p == n)) {
                 log.plugins.push(name.to_owned());
             }
@@ -479,7 +480,7 @@ pub fn log_summary(target: &Path) -> LogSummary {
 /// VISE's own sub-folder `which` (`plugins`, `scripts` or `mods`) in `target`.
 pub fn folder(target: &Path, which: &str) -> Result<PathBuf, String> {
     if !["plugins", "scripts", "mods"].contains(&which) {
-        return Err(format!("Unknown VISE folder \"{which}\"."));
+        return Err(trf("err.folder.unknown", &[("name", &which)]));
     }
     Ok(target.join(which))
 }
@@ -498,9 +499,9 @@ pub fn version_of(release: &Release) -> &str {
 
 /// Downloads `release`, checks it and installs or upgrades VISE in `target`.
 pub fn install_release(target: &Path, release: &Release) -> Result<Installed, String> {
-    let work: PathBuf = crate::config::kira_home().ok_or("LOCALAPPDATA is not set.")?.join(".download-vise");
+    let work: PathBuf = crate::config::kira_home().ok_or_else(|| tr("err.localappdata"))?.join(".download-vise");
     let _ = std::fs::remove_dir_all(&work);
-    std::fs::create_dir_all(&work).map_err(|e| format!("Could not create {}: {e}", work.display()))?;
+    std::fs::create_dir_all(&work).map_err(|e| file_error("err.create", &work, e))?;
     let result = install_from(&work, target, release);
     let _ = std::fs::remove_dir_all(&work);
     result
@@ -508,14 +509,15 @@ pub fn install_release(target: &Path, release: &Release) -> Result<Installed, St
 
 fn install_from(work: &Path, target: &Path, release: &Release) -> Result<Installed, String> {
     let zip = work.join("bundle.zip");
-    let out = crate::runtimes::curl().arg("--output").arg(&zip).arg(&release.url).output().map_err(|e| format!("Could not run curl: {e}"))?;
+    let out = crate::runtimes::curl().arg("--output").arg(&zip).arg(&release.url).output().map_err(|e| trf("err.curl", &[("error", &e)]))?;
     if !out.status.success() {
-        return Err(format!("The download failed: {}", String::from_utf8_lossy(&out.stderr).trim()));
+        let said = String::from_utf8_lossy(&out.stderr);
+        return Err(crate::runtimes::curl_failed(&said, |said| trf("dl.failed", &[("error", &said)])));
     }
     crate::runtimes::check_download(&zip, release)?;
     let unpacked = work.join("unpacked");
     crate::runtimes::untar(&zip, &[], &unpacked)?;
-    let root = crate::package::package_root(&unpacked, SUMS).ok_or_else(|| format!("The bundle has no {SUMS}."))?;
+    let root = crate::package::package_root(&unpacked, SUMS).ok_or_else(|| trf("vise.err.no.sums.short", &[("file", &SUMS)]))?;
     let (entries, manifest) = verify_bundle(&root)?;
     for program in [PROXY, CORE] {
         crate::runtimes::is_program(&root.join(program))?;
@@ -879,6 +881,17 @@ mod tests {
         let target = Path::new(r"C:\x\bin");
         assert_eq!(folder(target, "mods"), Ok(target.join("mods")));
         assert!(folder(target, "..").is_err() && folder(target, "profiles").is_err());
+    }
+
+    #[test]
+    fn vise_errors_come_in_kiras_language() {
+        let de = |f: &dyn Fn() -> Result<(), String>| crate::lang::within("de", f).unwrap_err();
+        assert_eq!(de(&|| parse_sums(" ").map(drop)), "SHA256SUMS.txt ist leer.");
+        assert_eq!(de(&|| safe_rel("../x")), "Das Paket nennt einen Pfad, den Kira nicht benutzt: ../x");
+        let tmp = Tmp::new("german");
+        assert_eq!(de(&|| set_enabled(&tmp.0, true)), "VISE ist hier nicht installiert.");
+        assert_eq!(de(&|| folder(&tmp.0, "x").map(drop)), "Unbekannter Ordner „x“.");
+        assert_eq!(crate::lang::english(|| set_enabled(&tmp.0, true)).unwrap_err(), "VISE is not installed here.");
     }
 
     /// Downloads VISE's real release (3.8 MB) into a test folder. Run by hand:

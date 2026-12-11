@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
+use crate::lang::{file_error, tr, trf};
 use crate::launch::{CREATE_NO_WINDOW, Lines};
 use crate::runtimes::{Shared, set};
 use crate::update::Phase;
@@ -37,13 +38,12 @@ pub enum Tool {
 
 impl Tool {
     /// The line the player reads before agreeing: what, how big, from where.
-    pub fn line(self) -> &'static str {
-        match self {
-            Tool::Cpp => "Microsoft C++ build tools with the Windows SDK (about 3-4 GB). Microsoft's installer opens, \
-                          Windows asks for admin rights, and you accept Microsoft's licence and press Install there.",
-            Tool::Rust => "Rust 1.98.1 from rust-lang.org (about 650 MB on disk), into Kira's own folder.",
-            Tool::Dxc => "Microsoft's shader compiler dxc from its GitHub release (about 33 MB), into Kira's own folder.",
-        }
+    pub fn line(self) -> String {
+        tr(match self {
+            Tool::Cpp => "bt.tool.cpp",
+            Tool::Rust => "bt.tool.rust",
+            Tool::Dxc => "bt.tool.dxc",
+        })
     }
 }
 
@@ -79,7 +79,7 @@ pub fn missing(found: &Found) -> Vec<Tool> {
 
 /// Kira's build folder, `%LOCALAPPDATA%\kira\build`.
 fn root() -> Result<PathBuf, String> {
-    Ok(crate::config::kira_home().ok_or("LOCALAPPDATA is not set.")?.join("build"))
+    Ok(crate::config::kira_home().ok_or_else(|| tr("err.localappdata"))?.join("build"))
 }
 
 /// Reads what this PC has (a fraction of a second).
@@ -103,7 +103,7 @@ pub fn remove_own() -> Result<u64, String> {
     if !dir.exists() {
         return Ok(0);
     }
-    std::fs::remove_dir_all(&dir).map_err(|e| format!("Could not remove {}: {e}", dir.display()))?;
+    std::fs::remove_dir_all(&dir).map_err(|e| file_error("err.remove", &dir, e))?;
     Ok(bytes)
 }
 
@@ -200,9 +200,9 @@ pub fn ensure(shared: &Shared, i: usize, lines: &Arc<Mutex<Lines>>) -> Result<Fo
     }
     let now = found();
     match missing(&now).first() {
-        Some(Tool::Cpp) => Err("Microsoft's C++ build tools are still missing: CNF was not built.".into()),
-        Some(Tool::Rust) => Err("Rust is still missing: CNF was not built.".into()),
-        Some(Tool::Dxc) => Err("The shader compiler dxc is still missing: CNF was not built.".into()),
+        Some(Tool::Cpp) => Err(tr("bt.err.cpp.missing")),
+        Some(Tool::Rust) => Err(tr("bt.err.rust.missing")),
+        Some(Tool::Dxc) => Err(tr("bt.err.dxc.missing")),
         None => Ok(now),
     }
 }
@@ -223,12 +223,12 @@ fn push(lines: &Arc<Mutex<Lines>>, line: String) {
 fn install_cpp(shared: &Shared, i: usize, lines: &Arc<Mutex<Lines>>) -> Result<(), String> {
     let exe = root()?.join(r"downloads\vs_buildtools.exe");
     let _ = std::fs::remove_file(&exe); // the link always gives the current installer
-    crate::runtimes::fetch(shared, i, "Microsoft's C++ build tools installer", VS_URL, &exe, 0, None)?;
+    crate::runtimes::fetch(shared, i, &tr("rt.p.vs.installer"), VS_URL, &exe, 0, None)?;
     if let Err(e) = microsoft_signed(&exe) {
         let _ = std::fs::remove_file(&exe);
         return Err(e);
     }
-    note(shared, i, "Microsoft's installer is open: press Install there (Windows asks for admin rights first)");
+    note(shared, i, &tr("rt.p.vs.open"));
     push(lines, format!("> {} {VS_ARGS}", exe.display()));
     let script = "try { $p = Start-Process -FilePath $env:KIRA_EXE -ArgumentList $env:KIRA_ARGS -Verb RunAs -Wait -PassThru; \
                   exit $p.ExitCode } catch { exit 1602 }";
@@ -239,23 +239,25 @@ fn install_cpp(shared: &Shared, i: usize, lines: &Arc<Mutex<Lines>>) -> Result<(
         .stdin(Stdio::null())
         .creation_flags(CREATE_NO_WINDOW)
         .status()
-        .map_err(|e| format!("Could not start Microsoft's installer: {e}"))?
+        .map_err(|e| trf("bt.err.vs.start", &[("error", &e)]))?
         .code();
-    push(lines, format!("Microsoft's installer ended with code {}", code.map_or_else(|| "none".into(), |c| c.to_string())));
+    push(lines, trf("bt.line.vs.ended", &[("code", &code_text(code))]));
     vs_result(code)
+}
+
+/// An exit code as the player reads it; "none" in Kira's language when the process gave none.
+pub(crate) fn code_text(code: Option<i32>) -> String {
+    code.map_or_else(|| tr("code.none"), |c| c.to_string())
 }
 
 /// The Build Tools installer's exit code (Microsoft's list) as Kira's answer.
 fn vs_result(code: Option<i32>) -> Result<(), String> {
     match code {
         Some(0 | 3010 | 1641) => Ok(()),
-        Some(1602 | 5004) => Err("The C++ build tools were not installed (cancelled): CNF was not built.".into()),
-        Some(1001 | 1618) => Err("Another installation is running: try again when it is done.".into()),
-        Some(5007 | 8001..=8010) => Err("This PC does not meet Microsoft's requirements for the C++ build tools.".into()),
-        other => Err(format!(
-            "Microsoft's installer failed (code {}); its logs are the dd_*.log files in %TEMP%.",
-            other.map_or_else(|| "none".to_owned(), |c| c.to_string())
-        )),
+        Some(1602 | 5004) => Err(tr("bt.err.vs.cancelled")),
+        Some(1001 | 1618) => Err(tr("bt.err.vs.busy")),
+        Some(5007 | 8001..=8010) => Err(tr("bt.err.vs.pc")),
+        other => Err(trf("bt.err.vs.failed", &[("code", &code_text(other))])),
     }
 }
 
@@ -268,17 +270,17 @@ fn microsoft_signed(exe: &Path) -> Result<(), String> {
         .stdin(Stdio::null())
         .creation_flags(CREATE_NO_WINDOW)
         .output()
-        .map_err(|e| format!("Could not check the installer's signature: {e}"))?;
+        .map_err(|e| trf("bt.err.sign.check", &[("error", &e)]))?;
     if signed_by_microsoft(&String::from_utf8_lossy(&out.stdout)) {
         return Ok(());
     }
-    Err("The downloaded installer is not signed by Microsoft: it was not started.".into())
+    Err(tr("bt.err.sign"))
 }
 
 /// PowerShell's `Status|Subject` line: valid, and the subject's CN is Microsoft Corporation.
 fn signed_by_microsoft(line: &str) -> bool {
     let (status, subject) = line.trim().split_once('|').unwrap_or(("", ""));
-    status == "Valid" && subject.split(", ").any(|part| part == "CN=Microsoft Corporation")
+    status == "Valid" /* i18n: PowerShell's word */ && subject.split(", ").any(|part| part == "CN=Microsoft Corporation")
 }
 
 /// rustup into `kira\build\rust` (PATH and registry untouched) with no toolchain yet: the build installs the
@@ -288,18 +290,18 @@ fn install_rust(shared: &Shared, i: usize, lines: &Arc<Mutex<Lines>>) -> Result<
     let sums = downloads.join("rustup-init.exe.sha256");
     let exe = downloads.join("rustup-init.exe");
     let _ = std::fs::remove_file(&exe); // always the current rustup
-    crate::runtimes::fetch(shared, i, "Rust's checksum", &format!("{RUSTUP_URL}.sha256"), &sums, 0, None)?;
-    let text = std::fs::read_to_string(&sums).map_err(|e| format!("Could not read Rust's checksum: {e}"))?;
-    let want = published_sha256(&text).ok_or("Rust's checksum file is not readable.")?;
-    crate::runtimes::fetch(shared, i, "Rust's installer rustup", RUSTUP_URL, &exe, 0, Some((&want, crate::update::sha256)))?;
+    crate::runtimes::fetch(shared, i, &tr("rt.p.rust.sums"), &format!("{RUSTUP_URL}.sha256"), &sums, 0, None)?;
+    let text = std::fs::read_to_string(&sums).map_err(|e| trf("bt.err.rust.sum", &[("error", &e)]))?;
+    let want = published_sha256(&text).ok_or_else(|| tr("bt.err.rust.sum.bad"))?;
+    crate::runtimes::fetch(shared, i, &tr("rt.p.rustup"), RUSTUP_URL, &exe, 0, Some((&want, crate::update::sha256)))?;
     let dir = root()?.join("rust");
-    note(shared, i, "Installing Rust into Kira's folder");
+    note(shared, i, &tr("rt.p.rust.install"));
     let mut init = Command::new(&exe);
     rust_env(&mut init, &Rust::Own(dir.clone()));
     init.args(["-y", "--no-modify-path", "--default-toolchain", "none", "--profile", "minimal"]);
     run_logged(init, lines, "rustup-init -y --no-modify-path --default-toolchain none --profile minimal")?;
     if !own_cargo(&dir).is_file() {
-        return Err("Rust's installer ended, but cargo is not in Kira's folder.".into());
+        return Err(tr("bt.err.no.cargo"));
     }
     Ok(())
 }
@@ -315,7 +317,7 @@ fn install_dxc(shared: &Shared, i: usize) -> Result<(), String> {
     let root = root()?;
     let zip = root.join(r"downloads\dxc_2026_11_26.zip");
     if !crate::runtimes::has_hash(&zip, DXC_SHA256, crate::update::sha256) {
-        crate::runtimes::fetch(shared, i, "Microsoft's shader compiler dxc", DXC_URL, &zip, 0, Some((DXC_SHA256, crate::update::sha256)))?;
+        crate::runtimes::fetch(shared, i, &tr("rt.p.dxc"), DXC_URL, &zip, 0, Some((DXC_SHA256, crate::update::sha256)))?;
     }
     let dir = root.join("dxc");
     let _ = std::fs::remove_dir_all(&dir);
@@ -326,17 +328,17 @@ fn install_dxc(shared: &Shared, i: usize) -> Result<(), String> {
 pub fn toolchain(rust: &Rust, dir: &Path, lines: &Arc<Mutex<Lines>>) -> Result<(), String> {
     let mut cmd = rust_command(rust, "rustup");
     cmd.args(["toolchain", "install", "--no-self-update"]).current_dir(dir);
-    run_logged(cmd, lines, "rustup toolchain install --no-self-update")
+    run_logged(cmd, lines, "rustup toolchain install --no-self-update") // i18n: command
 }
 
 /// Runs `cmd`, its output lines into the log, and fails on a non-zero exit.
 fn run_logged(mut cmd: Command, lines: &Arc<Mutex<Lines>>, shown: &str) -> Result<(), String> {
     push(lines, format!("> {shown}"));
-    let out = cmd.output().map_err(|e| format!("Could not run {shown}: {e}"))?;
+    let out = cmd.output().map_err(|e| trf("bt.err.run", &[("command", &shown), ("error", &e)]))?;
     for line in BufReader::new(&out.stdout[..]).lines().chain(BufReader::new(&out.stderr[..]).lines()).map_while(Result::ok) {
         push(lines, line);
     }
-    if out.status.success() { Ok(()) } else { Err(format!("{shown} failed: the log shows its lines.")) }
+    if out.status.success() { Ok(()) } else { Err(trf("bt.err.failed", &[("command", &shown)])) }
 }
 
 #[cfg(test)]

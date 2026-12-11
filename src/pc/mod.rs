@@ -4,6 +4,7 @@
 //! read from Windows.
 
 mod check;
+mod dxdiag;
 mod hw;
 mod info;
 mod specs;
@@ -36,6 +37,11 @@ pub fn report(game: Option<&Path>, home: Option<&Path>) -> Report {
 /// The live readings only (CPU clock, the card's temperature, clocks, fan, power).
 pub fn live() -> Vec<Check> {
     info::live().into_iter().map(row).collect()
+}
+
+/// The short DxDiag.txt for PortWatch Lab > My PC, from this PC (no machine name or id in it).
+pub fn dxdiag_text() -> String {
+    dxdiag::text(&dxdiag::facts())
 }
 
 #[cfg(test)]

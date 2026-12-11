@@ -1,10 +1,8 @@
-# 1.3.2
+# 1.3.3
 
-## LarpCity from its own site, LarpCity Neo and German
+## What's new opens once, a DxDiag file for PortWatch Lab, a Refresh button
 
-- LarpCity installs and updates only from its own site git.larpcity.xyz, as its team asks: its GitHub account was suspended. Its card and the Watcher link there too. An installed LarpCity keeps working; its next update comes from the new site.
-- LarpCity has its own entry in the sidebar, with LarpCity, LarpCity Neo and AMD optimized (a fork of LarpCity) under Version. CNF keeps CNF Original. Your chosen build, saves and playtime stay as they were.
-- LarpCity Neo, the LarpCity team's experimental rewrite in C++, can be installed under LarpCity (NVIDIA or AMD package, checked against its own checksum files). It is marked Experimental: for testers, keep LarpCity installed beside it.
-- Kira speaks German: choose the language in the setup window or in Settings > Launcher; the first start follows Windows. Some messages (errors, PC check rows, crash explanations, the tray menu) stay English until 1.4.0.
-- PLAY's news row is now "Updates": PortWatch's news and Kira's own releases together, newest first. A Kira card opens "What's new".
-- Mods, Watcher, Stats and Crash say "Work in progress": some things there are still missing or change.
+- After Kira updated, the notes of the new version open once at the first start (not after a fresh install). Close the window and it stays closed; "What's new" in Settings > Updates still opens it. Settings > Updates has a switch "Show What's new after an update" to turn this off.
+- Stats > PC details: "Save as DxDiag.txt" saves a short DxDiag.txt that PortWatch Lab > My PC can read with "Fill in from DxDiag". Kira writes it from its own PC details, so nothing is started and no machine name or ID is in the file.
+- Watcher: a "Refresh" button fetches the lists again now (once per 30 seconds for each list) and links to PortWatch and BuildWatch. The kept copies of the lists are replaced more safely, and a site that refuses the download says so in plain words.
+- LarpCity and LarpCity Neo show LarpCity's own logo in the sidebar, on their cards and on PLAY.

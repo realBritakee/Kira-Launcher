@@ -4,6 +4,8 @@
 //! and darner-shader's `hardware_adapter` (P0): only what the PC check uses, same rules and
 //! tests. No D3D12 device is made and no maker library is loaded.
 
+use crate::lang::{tr, trf};
+
 /// The card the game runs on.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Gpu {
@@ -47,11 +49,11 @@ pub fn bar_of(types: &[(u32, u64)], vram_mb: u64) -> (ResizableBar, String) {
     match window_mb {
         Some(mb) if mb > BAR_SMALL_MB => {
             let full = vram_mb > 0 && mb * 10 >= vram_mb * 9;
-            let size = if full { "full" } else { "partial" };
-            (ResizableBar::On, format!("CPU window into video memory {mb} MB ({size}; Vulkan)"))
+            let key = if full { "pc.bar.full" } else { "pc.bar.partial" };
+            (ResizableBar::On, trf(key, &[("mb", &mb)]))
         }
-        Some(mb) => (ResizableBar::Off, format!("CPU window into video memory {mb} MB, the old size (Vulkan)")),
-        None => (ResizableBar::Off, "no video memory the CPU can write to (Vulkan)".to_owned()),
+        Some(mb) => (ResizableBar::Off, trf("pc.bar.small", &[("mb", &mb)])),
+        None => (ResizableBar::Off, tr("pc.bar.none")),
     }
 }
 
@@ -77,7 +79,7 @@ pub fn detect() -> Hardware {
     let gpu = gpu();
     let (rebar, rebar_why) = match &gpu {
         Some(g) => bar_check(g),
-        None => (ResizableBar::Unknown, "no card found".to_owned()),
+        None => (ResizableBar::Unknown, tr("pc.bar.nocard")),
     };
     Hardware { gpu, rebar, rebar_why, windows_build: windows_build(), ram_mb: ram_mb(), hags: hags() }
 }
@@ -129,8 +131,31 @@ fn gpu() -> Option<Gpu> {
     Some(Gpu { name: name.trim().to_owned(), vendor_id: desc.VendorId, device_id: desc.DeviceId, dedicated_mb: own >> 20 })
 }
 
+/// The names of the graphics cards (software adapters left out), the card the game runs on first.
+pub(super) fn card_names() -> Vec<String> {
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIFactory1};
+    let mut names = Vec::new();
+    // SAFETY: plain DXGI queries.
+    unsafe {
+        let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else { return names };
+        for i in 0.. {
+            let Ok(adapter) = factory.EnumAdapters1(i) else { break };
+            let Ok(desc) = adapter.GetDesc1() else { continue };
+            if desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 {
+                continue;
+            }
+            let len = desc.Description.iter().position(|&c| c == 0).unwrap_or(desc.Description.len());
+            names.push(String::from_utf16_lossy(&desc.Description[..len]).trim().to_owned());
+        }
+    }
+    if let Some(main) = gpu() {
+        names.sort_by_key(|n| *n != main.name);
+    }
+    names
+}
+
 /// The PC's memory in MB.
-fn ram_mb() -> u64 {
+pub(super) fn ram_mb() -> u64 {
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     // SAFETY: plain data the call fills in.
     let mut m: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
@@ -232,7 +257,7 @@ fn vulkan_memory_types(vendor: u32, device: u32) -> Result<Vec<(u32, u64)>, Stri
     // SAFETY: a bare name, searched only in System32, where the Vulkan loader is installed.
     // It stays loaded (unloading drivers' DLLs early has crashed other programs).
     let module = unsafe { LoadLibraryExW(w!("vulkan-1.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32) }
-        .map_err(|_| "no Vulkan loader (vulkan-1.dll)".to_owned())?;
+        .map_err(|_| tr("pc.vk.loader"))?;
     // SAFETY: Vulkan 1.0 core functions, which the loader exports, cast to their C signatures.
     let (create, destroy, enumerate, properties, memory) = unsafe {
         match (
@@ -249,7 +274,7 @@ fn vulkan_memory_types(vendor: u32, device: u32) -> Result<Vec<(u32, u64)>, Stri
                 std::mem::transmute::<Proc, GetProperties>(d),
                 std::mem::transmute::<Proc, GetMemory>(e),
             ),
-            _ => return Err("the Vulkan loader lacks a core function".to_owned()),
+            _ => return Err(tr("pc.vk.core")),
         }
     };
     let app = AppInfo {
@@ -275,19 +300,19 @@ fn vulkan_memory_types(vendor: u32, device: u32) -> Result<Vec<(u32, u64)>, Stri
     // SAFETY: valid create info that outlives the call, no allocator, room for the handle.
     let result = unsafe { create(&info, null(), &mut instance) };
     if result != 0 || instance.is_null() {
-        return Err(format!("Vulkan did not start (VkResult {result})"));
+        return Err(trf("pc.vk.start", &[("result", &result)]));
     }
     let found = 'found: {
         let mut count = 0u32;
         // SAFETY: the instance made above; first the count, then that many handles.
         if unsafe { enumerate(instance, &mut count, null_mut()) } < 0 {
-            break 'found Err("Vulkan did not list its cards".to_owned());
+            break 'found Err(tr("pc.vk.list"));
         }
         let mut cards: Vec<Physical> = vec![null_mut(); count as usize];
         // (VK_INCOMPLETE, 5, still fills what fits.)
         // SAFETY: room for `count` handles.
         if unsafe { enumerate(instance, &mut count, cards.as_mut_ptr()) } < 0 {
-            break 'found Err("Vulkan did not list its cards".to_owned());
+            break 'found Err(tr("pc.vk.list"));
         }
         cards.truncate(count as usize);
         for card in cards {
@@ -308,7 +333,7 @@ fn vulkan_memory_types(vendor: u32, device: u32) -> Result<Vec<(u32, u64)>, Stri
                 .filter_map(|t| heaps.get(t.heap as usize).map(|h| (t.flags, h.size)))
                 .collect());
         }
-        Err(format!("Vulkan does not list this card ({vendor:#06x}:{device:#06x})"))
+        Err(trf("pc.vk.card", &[("id", &format!("{vendor:#06x}:{device:#06x}"))]))
     };
     // SAFETY: the instance made above, no longer used.
     unsafe { destroy(instance, null()) };

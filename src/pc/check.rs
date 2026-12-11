@@ -11,6 +11,7 @@ use std::path::{Component, Path, Prefix};
 
 use super::hw::{Hardware, ResizableBar};
 use super::specs::{self, RamSpeed};
+use crate::lang::{tr, trf};
 
 /// How a check came out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,14 +70,9 @@ fn bar(hw: &Hardware) -> Check {
 
 pub(crate) fn bar_check(state: ResizableBar, why: &str) -> Check {
     match state {
-        ResizableBar::On => Check::new("rebar", Verdict::Ok, "Resizable BAR is on", why),
-        ResizableBar::Off => Check::new(
-            "rebar",
-            Verdict::Bad,
-            "Resizable BAR is off",
-            format!("{why}. Turn on Smart Access Memory (Resizable BAR, Above 4G Decoding) in the BIOS."),
-        ),
-        ResizableBar::Unknown => Check::new("rebar", Verdict::Warn, "Resizable BAR is not known", why),
+        ResizableBar::On => Check::new("rebar", Verdict::Ok, tr("pc.chk.rebar.on"), why),
+        ResizableBar::Off => Check::new("rebar", Verdict::Bad, tr("pc.chk.rebar.off"), trf("pc.chk.rebar.off.fix", &[("why", &why)])),
+        ResizableBar::Unknown => Check::new("rebar", Verdict::Warn, tr("pc.chk.rebar.unknown"), why),
     }
 }
 
@@ -94,28 +90,27 @@ pub(crate) struct Driver {
 
 fn driver(hw: &Hardware) -> Check {
     let Some(gpu) = &hw.gpu else {
-        return Check::new("driver", Verdict::Warn, "No graphics card found", "Windows lists no card the game can use.");
+        return Check::new("driver", Verdict::Warn, tr("pc.chk.gpu.none"), tr("pc.chk.gpu.none.why"));
     };
     driver_check(&gpu.name, read_driver(&gpu.name).as_ref(), today())
 }
 
 pub(crate) fn driver_check(card: &str, driver: Option<&Driver>, today: i64) -> Check {
     let Some(d) = driver else {
-        return Check::new("driver", Verdict::Warn, format!("{card}: driver not found"), "The card's driver entry was not found in the registry.");
+        return Check::new("driver", Verdict::Warn, trf("pc.chk.driver.missing", &[("card", &card)]), tr("pc.chk.driver.missing.why"));
     };
     let title = match &d.software {
-        Some(v) => format!("AMD Software {v}"),
-        None => format!("Driver {}", d.version),
+        Some(v) => trf("pc.chk.driver.amd", &[("software", v)]),
+        None => trf("pc.chk.driver", &[("version", &d.version)]),
     };
-    let dated = d.date_text.as_deref().map_or_else(String::new, |t| format!(", from {t}"));
-    let detail = format!("{card}, driver {}{dated}", d.version);
+    let detail = match d.date_text.as_deref() {
+        Some(date) => trf("pc.chk.driver.detail.dated", &[("card", &card), ("version", &d.version), ("date", &date)]),
+        None => trf("pc.chk.driver.detail", &[("card", &card), ("version", &d.version)]),
+    };
     match d.date.map(|day| today - day) {
-        Some(age) if age > DRIVER_OLD_DAYS => Check::new(
-            "driver",
-            Verdict::Warn,
-            title,
-            format!("{detail}. It is {} months old: a newer driver may run the game better.", age / 30),
-        ),
+        Some(age) if age > DRIVER_OLD_DAYS => {
+            Check::new("driver", Verdict::Warn, title, trf("pc.chk.driver.old", &[("detail", &detail), ("count", &(age / 30))]))
+        }
         _ => Check::new("driver", Verdict::Ok, title, detail),
     }
 }
@@ -124,27 +119,30 @@ pub(crate) fn driver_check(card: &str, driver: Option<&Driver>, today: i64) -> C
 /// XMP/EXPO left off in the BIOS cost players about 2-3 fps).
 pub(crate) fn ram_check(speed: &RamSpeed) -> Check {
     match *speed {
-        RamSpeed::Unknown => Check::new("ram", Verdict::Warn, "RAM speed not known", "The firmware lists no memory sticks."),
+        RamSpeed::Unknown => Check::new("ram", Verdict::Warn, tr("pc.chk.ram.unknown"), tr("pc.chk.ram.unknown.why")),
         RamSpeed::NotChecked { running, sticks } => {
-            let at = running.map_or_else(String::new, |v| format!(" at {v} MT/s"));
-            Check::new(
-                "ram",
-                Verdict::Ok,
-                format!("RAM: {sticks} {}{at}", if sticks == 1 { "stick" } else { "sticks" }),
-                "Laptop memory or memory of another type: its speed is fixed, so it is not checked.",
-            )
+            let title = match running {
+                Some(speed) => trf("pc.chk.ram.fixed.at", &[("count", &sticks), ("speed", &speed)]),
+                None => trf("pc.chk.ram.fixed", &[("count", &sticks)]),
+            };
+            Check::new("ram", Verdict::Ok, title, tr("pc.chk.ram.fixed.why"))
         }
         RamSpeed::Desktop { ddr, running, made_for, sticks } => {
-            let kit = format!("DDR{ddr}, {sticks} {}", if sticks == 1 { "stick" } else { "sticks" });
+            let kit = trf("pc.chk.ram.kit", &[("ddr", &ddr), ("count", &sticks)]);
             if speed.slow() {
                 Check::new(
                     "ram",
                     Verdict::Warn,
-                    format!("RAM runs at {running} MT/s, made for {made_for}"),
-                    format!("{kit}. Turn on EXPO (AMD) or XMP (Intel) in the BIOS: players saw 2-3 fps more."),
+                    trf("pc.chk.ram.slow", &[("running", &running), ("made", &made_for)]),
+                    trf("pc.chk.ram.slow.fix", &[("kit", &kit)]),
                 )
             } else {
-                Check::new("ram", Verdict::Ok, format!("RAM runs at {running} MT/s"), format!("{kit}, made for {made_for} MT/s."))
+                Check::new(
+                    "ram",
+                    Verdict::Ok,
+                    trf("pc.chk.ram.ok", &[("running", &running)]),
+                    trf("pc.chk.ram.ok.detail", &[("kit", &kit), ("made", &made_for)]),
+                )
             }
         }
     }
@@ -189,32 +187,56 @@ pub(crate) fn drive_of(path: &Path) -> Option<char> {
     }
 }
 
-/// The game's drive and Kira's drive, each once.
-fn space(game: Option<&Path>, home: Option<&Path>) -> Vec<Check> {
-    let mut drives: Vec<(char, &'static str)> = Vec::new();
-    for (path, what) in [(game, "the game"), (home, "Kira's folder")] {
-        let Some(letter) = path.and_then(drive_of) else { continue };
-        match drives.iter_mut().find(|(l, _)| *l == letter) {
-            Some(entry) => entry.1 = "the game and Kira's folder",
-            None => drives.push((letter, what)),
+/// What a drive holds, as the key of its sentence ("Holds the game.").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Holds {
+    Game,
+    Home,
+    Both,
+}
+
+impl Holds {
+    /// `game` and `home` are whether the drive holds the game and Kira's folder.
+    pub(crate) fn of(game: bool, home: bool) -> Option<Holds> {
+        match (game, home) {
+            (true, true) => Some(Holds::Both),
+            (true, false) => Some(Holds::Game),
+            (false, true) => Some(Holds::Home),
+            (false, false) => None,
         }
     }
-    drives
+
+    pub(crate) fn text(self) -> String {
+        tr(match self {
+            Holds::Game => "pc.holds.game",
+            Holds::Home => "pc.holds.home",
+            Holds::Both => "pc.holds.both",
+        })
+    }
+}
+
+/// The game's drive and Kira's drive, each once.
+fn space(game: Option<&Path>, home: Option<&Path>) -> Vec<Check> {
+    let (game, home) = (game.and_then(drive_of), home.and_then(drive_of));
+    let mut letters: Vec<char> = game.into_iter().chain(home).collect();
+    letters.dedup();
+    letters
         .into_iter()
-        .map(|(letter, what)| space_check(letter, what, free_space(letter)))
+        .filter_map(|letter| Some((letter, Holds::of(game == Some(letter), home == Some(letter))?)))
+        .map(|(letter, holds)| space_check(letter, holds, free_space(letter)))
         .collect()
 }
 
-pub(crate) fn space_check(letter: char, what: &str, free: Option<(u64, u64)>) -> Check {
+pub(crate) fn space_check(letter: char, holds: Holds, free: Option<(u64, u64)>) -> Check {
+    let holds = holds.text();
     let Some((free, total)) = free else {
-        return Check::new("space", Verdict::Warn, format!("{letter}: free space not known"), format!("Drive {letter}: holds {what}."));
+        return Check::new("space", Verdict::Warn, trf("pc.chk.space.unknown", &[("letter", &letter)]), holds);
     };
     let gb = |b: u64| b / (1 << 30);
-    let title = format!("{letter}: {} GB free of {} GB", gb(free), gb(total));
-    let holds = format!("Holds {what}.");
+    let title = trf("pc.chk.space", &[("letter", &letter), ("free", &gb(free)), ("total", &gb(total))]);
     match gb(free) {
-        g if g < SPACE_BAD_GB => Check::new("space", Verdict::Bad, title, format!("{holds} Under {SPACE_BAD_GB} GB: the pipeline cache, saves and updates can fail. Free some space.")),
-        g if g < SPACE_WARN_GB => Check::new("space", Verdict::Warn, title, format!("{holds} Under {SPACE_WARN_GB} GB: frame captures and updates need room.")),
+        g if g < SPACE_BAD_GB => Check::new("space", Verdict::Bad, title, trf("pc.chk.space.bad", &[("holds", &holds), ("gb", &SPACE_BAD_GB)])),
+        g if g < SPACE_WARN_GB => Check::new("space", Verdict::Warn, title, trf("pc.chk.space.warn", &[("holds", &holds), ("gb", &SPACE_WARN_GB)])),
         _ => Check::new("space", Verdict::Ok, title, holds),
     }
 }
@@ -229,25 +251,21 @@ pub(crate) enum Drive {
 
 fn ssd(game: Option<&Path>) -> Check {
     let Some(game) = game else {
-        return Check::new("ssd", Verdict::Warn, "Game drive not checked", "No game program given.");
+        return Check::new("ssd", Verdict::Warn, tr("pc.chk.ssd.none"), tr("pc.chk.ssd.none.why"));
     };
     let Some(letter) = drive_of(game) else {
-        return Check::new("ssd", Verdict::Warn, "Game drive not known", format!("{} is not on a drive letter.", game.display()));
+        return Check::new("ssd", Verdict::Warn, tr("pc.chk.ssd.noletter"), trf("pc.chk.ssd.noletter.why", &[("path", &game.display())]));
     };
     ssd_check(letter, &drive_kind(letter))
 }
 
 pub(crate) fn ssd_check(letter: char, drive: &Drive) -> Check {
+    let at = [("letter", &letter as &dyn std::fmt::Display)];
     match drive {
-        Drive::Ssd { nvme: true } => Check::new("ssd", Verdict::Ok, format!("The game is on an NVMe SSD ({letter}:)"), "Fast reads: textures arrive in time."),
-        Drive::Ssd { nvme: false } => Check::new("ssd", Verdict::Ok, format!("The game is on an SSD ({letter}:)"), "Fast reads: textures arrive in time."),
-        Drive::HardDisk => Check::new(
-            "ssd",
-            Verdict::Bad,
-            format!("The game is on a hard disk ({letter}:)"),
-            "Reads take ~40x longer than on an SSD: late, blurry textures and freezes of 2-3 s. Move the game to an SSD.",
-        ),
-        Drive::Unknown(why) => Check::new("ssd", Verdict::Warn, format!("Drive {letter}: kind not known"), why.clone()),
+        Drive::Ssd { nvme: true } => Check::new("ssd", Verdict::Ok, trf("pc.chk.ssd.nvme", &at), tr("pc.chk.ssd.fast")),
+        Drive::Ssd { nvme: false } => Check::new("ssd", Verdict::Ok, trf("pc.chk.ssd.ssd", &at), tr("pc.chk.ssd.fast")),
+        Drive::HardDisk => Check::new("ssd", Verdict::Bad, trf("pc.chk.ssd.hdd", &at), tr("pc.chk.ssd.hdd.fix")),
+        Drive::Unknown(why) => Check::new("ssd", Verdict::Warn, trf("pc.chk.ssd.unknown", &at), why.clone()),
     }
 }
 
@@ -323,7 +341,7 @@ fn storage_query(letter: char, property: i32, out: &mut [u8]) -> Result<u32, Str
         CreateFileW(name.as_ptr(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, std::ptr::null(), OPEN_EXISTING, 0, std::ptr::null_mut())
     };
     if handle == INVALID_HANDLE_VALUE {
-        return Err(format!("drive {letter}: could not be opened ({})", std::io::Error::last_os_error()));
+        return Err(trf("pc.drive.open", &[("letter", &letter), ("error", &std::io::Error::last_os_error())]));
     }
     let query = STORAGE_PROPERTY_QUERY { PropertyId: property, QueryType: PropertyStandardQuery, AdditionalParameters: [0] };
     let mut got = 0u32;
@@ -344,7 +362,7 @@ fn storage_query(letter: char, property: i32, out: &mut [u8]) -> Result<u32, Str
     // SAFETY: the handle opened above, closed once.
     unsafe { CloseHandle(handle) };
     if ok == 0 {
-        return Err(format!("drive {letter}: Windows did not say its kind ({failed})"));
+        return Err(trf("pc.drive.kind.failed", &[("letter", &letter), ("error", &failed)]));
     }
     Ok(got)
 }
@@ -358,7 +376,7 @@ pub(crate) fn drive_kind(letter: char) -> Drive {
     let mut penalty = [0u8; size_of::<DEVICE_SEEK_PENALTY_DESCRIPTOR>()];
     let seeks = match storage_query(letter, StorageDeviceSeekPenaltyProperty, &mut penalty) {
         Ok(got) if got as usize >= penalty.len() => penalty[8] != 0,
-        Ok(_) => return Drive::Unknown(format!("drive {letter}: a short answer about its kind")),
+        Ok(_) => return Drive::Unknown(trf("pc.drive.kind.short", &[("letter", &letter)])),
         Err(why) => return Drive::Unknown(why),
     };
     if seeks {
@@ -442,11 +460,33 @@ mod tests {
     #[test]
     fn free_space_is_bad_under_ten_and_a_warning_under_thirty_gigabytes() {
         let gb = 1u64 << 30;
-        assert_eq!(space_check('C', "the game", Some((5 * gb, 900 * gb))).verdict, Verdict::Bad);
-        assert_eq!(space_check('C', "the game", Some((20 * gb, 900 * gb))).verdict, Verdict::Warn);
-        let ok = space_check('C', "the game", Some((216 * gb, 931 * gb)));
+        assert_eq!(space_check('C', Holds::Game, Some((5 * gb, 900 * gb))).verdict, Verdict::Bad);
+        assert_eq!(space_check('C', Holds::Game, Some((20 * gb, 900 * gb))).verdict, Verdict::Warn);
+        let ok = space_check('C', Holds::Both, Some((216 * gb, 931 * gb)));
         assert_eq!((ok.verdict, ok.title.as_str()), (Verdict::Ok, "C: 216 GB free of 931 GB"));
-        assert_eq!(space_check('C', "the game", None).verdict, Verdict::Warn);
+        assert_eq!(ok.detail, "Holds the game and Kira's folder.");
+        assert_eq!(space_check('C', Holds::Home, None).verdict, Verdict::Warn);
+    }
+
+    #[test]
+    fn checks_come_in_kiras_language() {
+        let gb = 1u64 << 30;
+        let (space, ssd, ram) = crate::lang::within("de", || {
+            let space = space_check('C', Holds::Both, Some((216 * gb, 931 * gb)));
+            let ram = ram_check(&RamSpeed::Desktop { ddr: 5, running: 4800, made_for: 6000, sticks: 2 });
+            (space, ssd_check('E', &Drive::HardDisk), ram)
+        });
+        assert_eq!((space.title.as_str(), space.detail.as_str()), ("C: 216 GB frei von 931 GB", "Enthält das Spiel und Kiras Ordner."));
+        assert_eq!(ssd.title, "Das Spiel liegt auf einer Festplatte (E:)");
+        assert_eq!(ram.title, "RAM läuft mit 4800 MT/s, gemacht für 6000");
+        assert!(ram.detail.starts_with("DDR5, 2 Riegel. Schalte EXPO"), "{}", ram.detail);
+    }
+
+    #[test]
+    fn a_drive_holds_the_game_kiras_folder_or_both() {
+        assert_eq!(Holds::of(true, true), Some(Holds::Both));
+        assert_eq!(Holds::of(false, true), Some(Holds::Home));
+        assert_eq!(Holds::of(false, false), None);
     }
 
     #[test]

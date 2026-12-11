@@ -3,6 +3,7 @@
 //! named by kira.exe's process id, play.rs `log_file`) go into one list of
 //! lines that the page asks for by index.
 
+use crate::lang::{file_error, trf};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::os::windows::process::CommandExt;
@@ -99,7 +100,7 @@ pub fn start(
         Some(path) => Some(Arc::new(Mutex::new(open_log(path)?))),
         None => None,
     };
-    let mut child = cmd.spawn().map_err(|e| format!("Could not start {}: {e}", exe.display()))?;
+    let mut child = cmd.spawn().map_err(|e| file_error("err.start", exe, e))?;
     let pid = child.id();
     if let Some(out) = child.stdout.take() {
         follow_pipe(out, lines.clone(), file.clone());
@@ -134,11 +135,11 @@ impl Run {
             .stderr(Stdio::null())
             .creation_flags(CREATE_NO_WINDOW)
             .status()
-            .map_err(|e| format!("Could not run taskkill: {e}"))?;
+            .map_err(|e| trf("err.taskkill", &[("error", &e)]))?;
         if status.success() || self.ended().is_some() {
             return Ok(());
         }
-        Err(format!("taskkill could not end process {}", self.pid))
+        Err(trf("err.taskkill.end", &[("pid", &self.pid)]))
     }
 }
 
@@ -155,9 +156,9 @@ fn follow_pipe(pipe: impl Read + Send + 'static, lines: Arc<Mutex<Lines>>, save:
 
 fn open_log(path: &Path) -> Result<File, String> {
     if let Some(folder) = path.parent() {
-        std::fs::create_dir_all(folder).map_err(|e| format!("Could not create {}: {e}", folder.display()))?;
+        std::fs::create_dir_all(folder).map_err(|e| file_error("err.create", folder, e))?;
     }
-    File::create(path).map_err(|e| format!("Could not create {}: {e}", path.display()))
+    File::create(path).map_err(|e| file_error("err.create", path, e))
 }
 
 /// A new log file in `%LOCALAPPDATA%\kira\logs`: `<prefix><seconds since 1970>.log`.
@@ -178,7 +179,7 @@ pub fn open_in_explorer(folder: &Path) -> Result<(), String> {
         .arg(folder)
         .spawn()
         .map(drop)
-        .map_err(|e| format!("Could not open {}: {e}", folder.display()))
+        .map_err(|e| file_error("err.open", folder, e))
 }
 
 /// The log among `files` (name, made at): by process id, or the newest made after the start.
@@ -260,7 +261,7 @@ fn read_from(path: &Path, offset: &mut u64, rest: &mut String) -> Vec<String> {
 
 fn alive(pid: u32) -> bool {
     let out = Command::new("tasklist")
-        .args(["/FI", &format!("PID eq {pid}"), "/NH", "/FO", "CSV"])
+        .args(["/FI", &format!("PID eq {pid}"), "/NH", "/FO", "CSV"]) // i18n: command
         .stdin(Stdio::null())
         .creation_flags(CREATE_NO_WINDOW)
         .output();

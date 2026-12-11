@@ -22,6 +22,7 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 
 use crate::gpu::Maker;
+use crate::lang::{file_error, tr, trf};
 use crate::runtimes::{self, Release, Shared, Status};
 use crate::update::Phase;
 
@@ -76,12 +77,12 @@ fn store(change: impl FnOnce(&mut Vec<Added>)) -> Result<(), String> {
     let mut guard = LIST.lock().unwrap_or_else(|e| e.into_inner());
     let list = guard.get_or_insert_with(|| file().map(|f| read(&f)).unwrap_or_default());
     change(list);
-    let file = file().ok_or("LOCALAPPDATA is not set.")?;
+    let file = file().ok_or_else(|| tr("err.localappdata"))?;
     let text = serde_json::to_string_pretty(&Stored { added: list.clone() }).map_err(|e| e.to_string())?;
     if let Some(dir) = file.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
+        std::fs::create_dir_all(dir).map_err(|e| file_error("err.create", dir, e))?;
     }
-    std::fs::write(&file, text).map_err(|e| format!("Could not save {}: {e}", file.display()))
+    std::fs::write(&file, text).map_err(|e| file_error("err.save", &file, e))
 }
 
 /// The runtime id of an added build: `owner-name` in lower case, also its folder's name.
@@ -256,7 +257,7 @@ pub struct FileInfo {
 /// The newest usable release in `json` (no draft; test releases only with `test`) that has a
 /// Windows file.
 fn newest(json: &str, test: bool) -> Result<Option<Answer>, String> {
-    let list: Vec<Answer> = serde_json::from_str(json).map_err(|e| format!("GitHub's answer was not understood: {e}"))?;
+    let list: Vec<Answer> = serde_json::from_str(json).map_err(|e| trf("gh.err.parse", &[("error", &e)]))?;
     let mut usable: Vec<Answer> = list
         .into_iter()
         .filter(|r| !r.draft && (test || !r.prerelease) && r.assets.iter().any(|a| windows_file(&a.name)))
@@ -271,7 +272,7 @@ pub fn preview_from(repo: &str, json: &str, maker: Option<Maker>) -> Result<Prev
         Some(r) => (r, false),
         None => match newest(json, true)? {
             Some(r) => (r, true),
-            None => return Err(format!("{repo} has no release with a Windows download (zip or exe).")),
+            None => return Err(trf("add.err.no.download", &[("repo", &repo)])),
         },
     };
     let files: Vec<&Asset> = release.assets.iter().filter(|a| windows_file(&a.name)).collect();
@@ -299,16 +300,16 @@ fn ask(repo: &str, fresh: bool) -> crate::github::Fetched {
 fn limit_note(until: Option<u64>) -> Option<String> {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let minutes = until?.saturating_sub(now).div_ceil(60).max(1);
-    Some(format!("GitHub's limit for this PC is used up: try again in {minutes} minutes."))
+    Some(trf("add.err.limit", &[("count", &minutes)]))
 }
 
 /// The first install's prompt for `repo` (asks GitHub).
 pub fn preview(repo: &str) -> Result<Preview, String> {
     if !valid_repo(repo) {
-        return Err(format!("\"{repo}\" is no GitHub repository."));
+        return Err(trf("add.err.not.repo", &[("repo", &repo)]));
     }
     if runtimes::source(&id_of(repo)).is_some() {
-        return Err(format!("{repo} is one of Kira's own runtimes: install it on the Runtimes page."));
+        return Err(trf("add.err.own", &[("repo", &repo)]));
     }
     let fetched = ask(repo, false);
     let json = fetched.json.map_err(|e| limit_note(fetched.limited_until).unwrap_or(e))?;
@@ -346,19 +347,16 @@ pub fn check_from(json: &str, a: &Added, maker: Option<Maker>) -> Checked {
     };
     let Some(answer) = found else {
         let only_test = !a.test_releases && matches!(newest(json, true), Ok(Some(_)));
-        let said = if only_test {
-            format!("{} comes only as test releases: turn on Test releases to get it.", a.repo)
-        } else {
-            format!("{} has no release with a Windows download.", a.repo)
-        };
+        let key = if only_test { "add.err.only.test" } else { "add.err.no.windows" };
+        let said = trf(key, &[("repo", &a.repo)]);
         return Checked { release: Err(said), only_test };
     };
     let files: Vec<&Asset> = answer.assets.iter().filter(|f| windows_file(&f.name)).collect();
     let release = match pick(&files, Some(&a.asset), maker) {
-        Some(name) => release_of(&answer, &name).ok_or_else(|| "The release's file went missing.".to_owned()),
+        Some(name) => release_of(&answer, &name).ok_or_else(|| tr("add.err.file.gone")),
         None => {
             let names: Vec<&str> = files.iter().map(|f| f.name.as_str()).collect();
-            Err(format!("Release {} has several Windows files ({}); Kira cannot tell which one: remove the build and add it again.", answer.tag_name, names.join(", ")))
+            Err(trf("add.err.several", &[("tag", &answer.tag_name), ("names", &names.join(", "))]))
         }
     };
     Checked { release, only_test: false }
@@ -422,7 +420,7 @@ pub fn check_one(shared: &Shared, id: &str, fresh: bool) {
 
 /// The player's Test releases switch of added build `id`.
 pub fn set_test_releases(id: &str, on: bool) -> Result<(), String> {
-    let repo = find(id).ok_or_else(|| format!("There is no added build \"{id}\"."))?.repo;
+    let repo = find(id).ok_or_else(|| no_build(id))?.repo;
     store(|list| list.iter_mut().filter(|a| a.repo == repo).for_each(|a| a.test_releases = on))
 }
 
@@ -430,12 +428,12 @@ pub fn set_test_releases(id: &str, on: bool) -> Result<(), String> {
 pub fn add(shared: &Shared, repo: &str, name: &str, asset: &str) -> Result<String, String> {
     let preview = preview(repo)?;
     if !preview.files.iter().any(|f| f.name == asset) {
-        return Err(format!("{asset} is not a Windows file of {repo}'s release {}.", preview.tag));
+        return Err(trf("add.err.not.file", &[("asset", &asset), ("repo", &repo), ("tag", &preview.tag)]));
     }
     let fetched = ask(repo, false);
     let json = fetched.json.map_err(|e| limit_note(fetched.limited_until).unwrap_or(e))?;
-    let answer = newest(&json, preview.test)?.ok_or("The release went missing.")?;
-    let release = release_of(&answer, asset).ok_or("The release's file went missing.")?;
+    let answer = newest(&json, preview.test)?.ok_or_else(|| tr("add.err.release.gone"))?;
+    let release = release_of(&answer, asset).ok_or_else(|| tr("add.err.file.gone"))?;
     let id = preview.id.clone();
     let name: String = name.trim().chars().take(60).collect();
     let entry = Added { repo: repo.to_owned(), name, asset: asset.to_owned(), test_releases: preview.test, ..Added::default() };
@@ -459,9 +457,9 @@ pub fn add(shared: &Shared, repo: &str, name: &str, asset: &str) -> Result<Strin
 
 /// Downloads, checks, scans and installs the release the last check found for added build `id`.
 pub fn install(shared: &Shared, id: &str) -> Result<(), String> {
-    let i = slot(shared, id).ok_or_else(|| format!("There is no added build \"{id}\"."))?;
+    let i = slot(shared, id).ok_or_else(|| no_build(id))?;
     let release = shared.lock().unwrap_or_else(|e| e.into_inner())[i].release.clone();
-    let release = release.ok_or("Check for new versions first.")?;
+    let release = release.ok_or_else(|| tr("rt.err.check.first"))?;
     runtimes::set(shared, i, |s| {
         s.phase = Phase::Downloading;
         s.done = 0;
@@ -494,23 +492,23 @@ pub fn install(shared: &Shared, id: &str) -> Result<(), String> {
 }
 
 fn install_now(shared: &Shared, id: &str, release: &Release) -> Result<(), String> {
-    let target = dir(id).ok_or("LOCALAPPDATA is not set.")?;
+    let target = dir(id).ok_or_else(|| tr("err.localappdata"))?;
     let work = target.with_file_name(format!(".download-{id}"));
     let _ = std::fs::remove_dir_all(&work);
-    std::fs::create_dir_all(&work).map_err(|e| format!("Could not create {}: {e}", work.display()))?;
+    std::fs::create_dir_all(&work).map_err(|e| file_error("err.create", &work, e))?;
     let result = stage_and_place(shared, id, release, &work, &target);
     let _ = std::fs::remove_dir_all(&work);
     result
 }
 
 fn stage_and_place(shared: &Shared, id: &str, release: &Release, work: &Path, target: &Path) -> Result<(), String> {
-    let name = Path::new(&release.name).file_name().ok_or("The release's file has no name.")?;
+    let name = Path::new(&release.name).file_name().ok_or_else(|| tr("add.err.no.name"))?;
     let download = work.join(name);
-    let i = slot(shared, id).ok_or("The build was removed.")?;
+    let i = slot(shared, id).ok_or_else(|| tr("add.err.removed"))?;
     runtimes::download(shared, i, &release.url, &download)?;
     set(shared, id, |s| {
         s.phase = Phase::Installing;
-        s.note = Some("Checking the download".into());
+        s.note = Some(tr("rt.p.check.download"));
     });
     runtimes::check_download(&download, release)?;
     let staged = work.join("build");
@@ -518,17 +516,18 @@ fn stage_and_place(shared: &Shared, id: &str, release: &Release, work: &Path, ta
         runtimes::untar(&download, &[], &staged)?;
         let _ = std::fs::remove_file(&download);
     } else {
-        std::fs::create_dir_all(&staged).map_err(|e| format!("Could not create {}: {e}", staged.display()))?;
-        std::fs::rename(&download, staged.join(name)).map_err(|e| format!("Could not move the download: {e}"))?;
+        std::fs::create_dir_all(&staged).map_err(|e| file_error("err.create", &staged, e))?;
+        std::fs::rename(&download, staged.join(name)).map_err(|e| trf("add.err.move", &[("error", &e)]))?;
     }
     let root = single_folder(&staged);
-    set(shared, id, |s| s.note = Some("Windows Defender is scanning it".into()));
+    set(shared, id, |s| s.note = Some(tr("rt.p.defender")));
     defender_scan(&root)?;
-    let entry = find(id).ok_or("The build was removed.")?;
+    let entry = find(id).ok_or_else(|| tr("add.err.removed"))?;
     let program = program_in(&root, &entry)?;
     runtimes::is_program(&root.join(&program))?;
-    std::fs::write(root.join("version.txt"), &release.tag).map_err(|e| format!("Could not write version.txt: {e}"))?;
-    set(shared, id, |s| s.note = Some("Putting it in place".into()));
+    let version = root.join("version.txt");
+    std::fs::write(&version, &release.tag).map_err(|e| file_error("err.write", &version, e))?;
+    set(shared, id, |s| s.note = Some(tr("rt.p.place")));
     place(&root, target)?;
     let program = program.to_string_lossy().into_owned();
     let asset = release.name.clone();
@@ -555,7 +554,7 @@ pub(crate) fn defender_scan(path: &Path) -> Result<(), String> {
     let files = std::env::var_os("ProgramFiles").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Program Files"));
     let tool = files.join("Windows Defender").join("MpCmdRun.exe");
     if !tool.is_file() {
-        return Err("Windows Defender's scanner (MpCmdRun.exe) was not found, so the build was not installed.".into());
+        return Err(tr("def.err.missing"));
     }
     let out = Command::new(&tool)
         .args(["-Scan", "-ScanType", "3", "-File"])
@@ -564,18 +563,15 @@ pub(crate) fn defender_scan(path: &Path) -> Result<(), String> {
         .stdin(std::process::Stdio::null())
         .creation_flags(crate::launch::CREATE_NO_WINDOW)
         .output()
-        .map_err(|e| format!("Could not run Windows Defender's scan: {e}"))?;
+        .map_err(|e| trf("def.err.run", &[("error", &e)]))?;
     scan_result(out.status.code())
 }
 
 fn scan_result(code: Option<i32>) -> Result<(), String> {
     match code {
         Some(0) => Ok(()),
-        Some(2) => Err("Windows Defender found a threat in this build: it was not installed.".into()),
-        other => Err(format!(
-            "Windows Defender's scan did not finish (code {}), so the build was not installed.",
-            other.map_or_else(|| "none".to_owned(), |c| c.to_string())
-        )),
+        Some(2) => Err(tr("def.err.threat")),
+        other => Err(trf("def.err.unfinished", &[("code", &crate::build_tools::code_text(other))])),
     }
 }
 
@@ -624,7 +620,7 @@ fn program_in(root: &Path, entry: &Added) -> Result<PathBuf, String> {
         .iter()
         .min_by_key(|p| (p.components().count(), p.as_os_str().len()))
         .cloned()
-        .ok_or_else(|| "The release has no Windows program (.exe) in it.".to_owned())
+        .ok_or_else(|| tr("add.err.no.program"))
 }
 
 /// The new version in place: a first install moves in whole; an update copies its files over the
@@ -632,33 +628,38 @@ fn program_in(root: &Path, entry: &Added) -> Result<PathBuf, String> {
 fn place(staged: &Path, target: &Path) -> Result<(), String> {
     if !target.exists() {
         if let Some(parent) = target.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| format!("Could not create {}: {e}", parent.display()))?;
+            std::fs::create_dir_all(parent).map_err(|e| file_error("err.create", parent, e))?;
         }
-        return std::fs::rename(staged, target).map_err(|e| format!("Could not put the build in place: {e}"));
+        return std::fs::rename(staged, target).map_err(|e| trf("add.err.place", &[("error", &e)]));
     }
     copy_over(staged, target)
 }
 
 fn copy_over(from: &Path, to: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(to).map_err(|e| format!("Could not create {}: {e}", to.display()))?;
-    let entries = std::fs::read_dir(from).map_err(|e| format!("Could not read {}: {e}", from.display()))?;
+    std::fs::create_dir_all(to).map_err(|e| file_error("err.create", to, e))?;
+    let entries = std::fs::read_dir(from).map_err(|e| file_error("err.read", from, e))?;
     for path in entries.flatten().map(|e| e.path()) {
         let Some(name) = path.file_name() else { continue };
         if path.is_dir() {
             copy_over(&path, &to.join(name))?;
             continue;
         }
-        std::fs::copy(&path, to.join(name)).map_err(|e| format!("Could not copy {}: {e}", path.display()))?;
+        std::fs::copy(&path, to.join(name)).map_err(|e| file_error("err.copy", &path, e))?;
     }
     Ok(())
 }
 
+/// "There is no added build" in Kira's language.
+fn no_build(id: &str) -> String {
+    trf("add.err.none", &[("id", &id)])
+}
+
 /// Removes added build `id`: its whole folder and its entry.
 pub fn remove(shared: &Shared, id: &str) -> Result<(), String> {
-    let entry = find(id).ok_or_else(|| format!("There is no added build \"{id}\"."))?;
-    let target = dir(id).ok_or("LOCALAPPDATA is not set.")?;
+    let entry = find(id).ok_or_else(|| no_build(id))?;
+    let target = dir(id).ok_or_else(|| tr("err.localappdata"))?;
     if target.exists() {
-        std::fs::remove_dir_all(&target).map_err(|e| format!("Could not remove {}: {e}", target.display()))?;
+        std::fs::remove_dir_all(&target).map_err(|e| file_error("err.remove", &target, e))?;
     }
     store(|list| list.retain(|a| a.repo != entry.repo))?;
     shared.lock().unwrap_or_else(|e| e.into_inner()).retain(|s| !(s.added && s.id == id));
@@ -703,7 +704,7 @@ const SCRIPT_PARAMS: [(&str, &str); 6] = [
     ("GameFolder", "\"{game_dir}\""),
     ("GamePath", "\"{game}\""),
     ("GameExe", "\"{game}\""),
-    ("Console", "{console}"),
+    ("Console", "{console}"), // i18n: a script's parameter name
 ];
 
 /// The arguments for a PowerShell script by the parameters its `param(...)` block names (only one
@@ -790,21 +791,21 @@ fn fill(word: &str, game: &Path, console: &str) -> String {
 /// package's own play scripts expect).
 pub fn command(folder: &Path, line: &str, game: &Path, console: &str) -> Result<(PathBuf, Vec<String>), String> {
     let mut words = words(line).into_iter();
-    let first = words.next().ok_or("The start command is empty.")?;
-    let program = inside(&first).ok_or_else(|| format!("The start command's program \"{first}\" must be a file inside the build's folder."))?;
+    let first = words.next().ok_or_else(|| tr("add.err.start.empty"))?;
+    let program = inside(&first).ok_or_else(|| trf("add.err.start.outside", &[("program", &first)]))?;
     let lower = first.to_lowercase();
     if ![".exe", ".cmd", ".bat", ".ps1"].iter().any(|e| lower.ends_with(e)) {
-        return Err(format!("The start command's program \"{first}\" must be an .exe, .cmd, .bat or .ps1 file."));
+        return Err(trf("add.err.start.kind", &[("program", &first)]));
     }
     let exe = folder.join(program);
     if !exe.is_file() {
-        return Err(format!("The start command's program {} is not there.", exe.display()));
+        return Err(trf("add.err.start.missing", &[("path", &exe.display())]));
     }
     let args: Vec<String> = words.map(|w| fill(&w, game, console)).collect();
     if !lower.ends_with(".ps1") {
         return Ok((exe, args));
     }
-    let mut ps = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"].map(str::to_owned).to_vec();
+    let mut ps = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"].map(str::to_owned).to_vec(); // i18n: command
     ps.push(exe.display().to_string());
     ps.extend(args);
     Ok((crate::package::powershell(), ps))
@@ -825,13 +826,13 @@ fn adopt_guess(shared: &Shared, id: &str) -> Option<String> {
     let entry = find(id)?;
     let line = to_adopt(entry.start.as_deref(), installed_tag(id).is_some(), guess(id, &entry.program))?;
     save_start(shared, id, &line).ok()?;
-    Some(format!("Start command set to Kira's guess {line}: change it on the Runtimes page if the build does not start."))
+    Some(trf("add.note.guess", &[("line", &line)]))
 }
 
 /// Saves added build `id`'s start command after checking that its program is there.
 pub fn save_start(shared: &Shared, id: &str, line: &str) -> Result<(), String> {
-    let entry = find(id).ok_or_else(|| format!("There is no added build \"{id}\"."))?;
-    let folder = dir(id).ok_or("LOCALAPPDATA is not set.")?;
+    let entry = find(id).ok_or_else(|| no_build(id))?;
+    let folder = dir(id).ok_or_else(|| tr("err.localappdata"))?;
     let line = line.trim().to_owned();
     command(&folder, &line, Path::new(r"C:\game\game.exe"), "series-x")?;
     store(|list| list.iter_mut().filter(|a| a.repo == entry.repo).for_each(|a| a.start = Some(line.clone())))?;
@@ -1026,8 +1027,23 @@ mod tests {
     fn a_defender_finding_or_a_failed_scan_stops_the_install() {
         assert!(scan_result(Some(0)).is_ok());
         assert!(scan_result(Some(2)).unwrap_err().contains("found a threat"));
+        let unfinished = crate::lang::within("de", || scan_result(None).unwrap_err());
+        assert_eq!(unfinished, "Der Scan von Windows Defender wurde nicht fertig (Code keiner), daher wurde der Build nicht installiert.");
         assert!(scan_result(Some(1)).unwrap_err().contains("did not finish"));
         assert!(scan_result(None).is_err());
+    }
+
+    #[test]
+    fn added_build_errors_come_in_kiras_language() {
+        use crate::lang::within;
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        let soon = within("de", || limit_note(Some(now + 30)).unwrap());
+        assert_eq!(soon, "GitHubs Limit für diesen PC ist aufgebraucht: Versuche es in 1 Minute erneut.");
+        let later = within("en", || limit_note(Some(now + 600)).unwrap());
+        assert!(later.ends_with("try again in 10 minutes."), "{later}");
+        let empty = within("de", || command(Path::new(r"C:\b"), "  ", Path::new(r"C:\g\g.exe"), "series-x").unwrap_err());
+        assert_eq!(empty, "Der Startbefehl ist leer.");
+        assert_eq!(within("de", || preview("not a repo").unwrap_err()), "„not a repo“ ist kein GitHub-Repository.");
     }
 
     #[test]

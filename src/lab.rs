@@ -9,6 +9,7 @@
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::lang::{tr, trf};
 use crate::portwatch::{text, web_link};
 
 pub const SOURCE: &str = "https://portwatch-vi.xyz/data/community.json";
@@ -20,13 +21,13 @@ pub const SOURCE: &str = "https://portwatch-vi.xyz/data/community.json";
 const KIRA_BUILDS: [(&str, &str, &str); 7] = [
     // A build with LarpCity's repo is LarpCity, whatever its name; "cnf" without a repo is the author's
     // own CNF (Fluxer posts only), which Kira builds from its source.
-    ("larpcity/larp", "LarpCity, a fork of CNF, on Runtimes", "larp"),
-    ("gamingwithhomie/larp", "LarpCity, a fork of CNF, on Runtimes", "larp"),
-    ("git.larpcity.xyz/larpcity/larp", "LarpCity, a fork of CNF, on Runtimes", "larp"),
-    ("cnf", "CNF Original, built by Kira", "cnf"),
-    ("iceboerg00/larp-amd", "CNF AMD optimized, on Runtimes", "cnf-amd"),
-    ("darner", "Darner, on Runtimes", "darner"),
-    ("reterrydavis/revictory", "On Runtimes", "revictory"),
+    ("larpcity/larp", "kira.mark.larp", "larp"),
+    ("gamingwithhomie/larp", "kira.mark.larp", "larp"),
+    ("git.larpcity.xyz/larpcity/larp", "kira.mark.larp", "larp"),
+    ("cnf", "kira.mark.cnf.original", "cnf"),
+    ("iceboerg00/larp-amd", "kira.mark.cnf.amd", "cnf-amd"),
+    ("darner", "kira.mark.darner", "darner"),
+    ("reterrydavis/revictory", "kira.mark.on.runtimes", "revictory"),
 ];
 
 /// Own websites of Kira's runtimes (by runtime id), shown as a button beside the code link on both
@@ -39,15 +40,8 @@ pub fn site(runtime: &str) -> Option<crate::buildwatch::Link> {
     crate::buildwatch::link(url, false)
 }
 
-const STEPS:[(&str, &str); 7] = [
-    ("groundwork", "Groundwork"),
-    ("loads", "Exe runs"),
-    ("boots", "First frame"),
-    ("menu", "Main menu"),
-    ("world", "In the world"),
-    ("playable", "Playable"),
-    ("complete", "Complete"),
-];
+/// The Lab's step names in its data, in the order of PortWatch's milestones (`portwatch::MILESTONES`).
+const STEPS: [&str; 7] = ["groundwork", "loads", "boots", "menu", "world", "playable", "complete"];
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Lab {
@@ -78,6 +72,8 @@ pub struct Build {
 pub struct Mode {
     pub score: f64,
     pub reached: String,
+    /// The step reached: 0 groundwork or none, 1 to 5 the ladder up to Playable, 6 complete.
+    pub step: usize,
     pub playable: bool,
     pub testers: u64,
     pub reports: u64,
@@ -116,8 +112,12 @@ fn count(v: &Value, key: &str) -> u64 {
     v.get(key).and_then(Value::as_u64).unwrap_or(0)
 }
 
-fn step_label(key: &str) -> String {
-    STEPS.iter().find(|(k, _)| *k == key).map_or("Not reached yet", |(_, label)| label).to_owned()
+/// The step's place and its name in Kira's language.
+fn step_of(key: &str) -> (usize, String) {
+    match STEPS.iter().position(|k| *k == key) {
+        Some(at) => (at, tr(crate::portwatch::MILESTONES[at])),
+        None => (0, tr("lab.step.none")),
+    }
 }
 
 fn makers(v: &Value) -> Vec<Maker> {
@@ -144,12 +144,14 @@ fn mode(v: &Value) -> Option<Mode> {
     let lab = v.get("lab").unwrap_or(&empty);
     let score = num(lab, "score").or_else(|| num(v, "score"))?;
     let reached = text(lab, "reached");
+    let (step, reached_name) = step_of(&reached);
     let range = v.get("fpsRange").and_then(Value::as_array).filter(|r| r.len() == 2);
     let at_least = v.get("memoryAtLeast").unwrap_or(&empty);
     Some(Mode {
         score: score.clamp(0.0, 100.0),
         playable: lab.get("playable") == Some(&Value::Bool(true)) || reached == "playable" || reached == "complete",
-        reached: step_label(&reached),
+        reached: reached_name,
+        step,
         testers: count(v, "testers"),
         reports: count(v, "reports"),
         with_evidence: v.get("withEvidence").and_then(Value::as_u64),
@@ -185,7 +187,7 @@ fn mode_of(b: &Value, best: &str, want: &str) -> Option<Mode> {
 pub fn kira_build(id: &str, repo: Option<&str>) -> Option<(String, Option<String>)> {
     let key = repo.map_or_else(|| id.to_lowercase(), str::to_lowercase);
     let (_, said, runtime) = KIRA_BUILDS.iter().find(|(k, _, _)| *k == key)?;
-    Some(((*said).to_owned(), Some((*runtime).to_owned()).filter(|r| !r.is_empty())))
+    Some((tr(said), Some((*runtime).to_owned()).filter(|r| !r.is_empty())))
 }
 
 /// The web link of a repo that is not on GitHub, written as `host/owner/name` (LarpCity's
@@ -237,8 +239,8 @@ fn build(id: &str, b: &Value, gone: &[String]) -> Option<Build> {
 /// The Lab from `community.json`'s text; builds taken off GitHub (`gone`, tracker.json's
 /// `nukedBuilds`) are left out. Best score first.
 pub fn parse(json: &str, gone: &[String]) -> Result<Lab, String> {
-    let root: Value = serde_json::from_str(json).map_err(|e| format!("PortWatch Lab's file was not understood: {e}"))?;
-    let builds = root.get("builds").and_then(Value::as_object).ok_or("PortWatch Lab's file has no builds.")?;
+    let root: Value = serde_json::from_str(json).map_err(|e| trf("lab.err.parse", &[("error", &e)]))?;
+    let builds = root.get("builds").and_then(Value::as_object).ok_or_else(|| tr("lab.err.no.builds"))?;
     let mut list: Vec<Build> = builds.iter().filter_map(|(id, b)| build(id, b, gone)).collect();
     let best_score = |b: &Build| if b.best == "on" { &b.on } else { &b.off }.as_ref().map_or(0.0, |m| m.score);
     list.sort_by(|a, b| best_score(b).total_cmp(&best_score(a)));
@@ -317,7 +319,25 @@ mod tests {
         let rtonly = by_id(&lab, "rtonly");
         assert_eq!((rtonly.best.as_str(), rtonly.name.as_str()), ("on", "rtonly"));
         assert!(rtonly.off.is_none());
-        assert_eq!(rtonly.on.as_ref().unwrap().reached, "First frame");
+        assert_eq!((rtonly.on.as_ref().unwrap().reached.as_str(), rtonly.on.as_ref().unwrap().step), ("First frame", 2));
+    }
+
+    #[test]
+    fn steps_and_kira_marks_come_in_kiras_language() {
+        let keys = crate::portwatch::MILESTONES.iter().chain(KIRA_BUILDS.iter().map(|(_, key, _)| key)).chain(&["lab.step.none"]);
+        for key in keys {
+            for code in crate::lang::CODES {
+                crate::lang::within(code, || assert!(tr(key) != *key, "{key} is missing in {code}.json"));
+            }
+        }
+        let de = |f: fn() -> (usize, String)| crate::lang::within("de", f);
+        assert_eq!(de(|| step_of("menu")), (3, "Hauptmenü".to_owned()));
+        assert_eq!(de(|| step_of("someday")), (0, "Noch nicht erreicht".to_owned()));
+        assert_eq!(crate::lang::english(|| step_of("complete")), (6, "Complete".to_owned()));
+        let (said, runtime) = crate::lang::within("de", || kira_build("x", Some("iceboerg00/larp-amd"))).unwrap();
+        assert_eq!((said.as_str(), runtime.as_deref()), ("CNF AMD-optimiert, unter Runtimes", Some("cnf-amd")));
+        let bad = crate::lang::within("de", || parse("{}", &[])).unwrap_err();
+        assert_eq!(bad, "Die Datei von PortWatch Lab enthält keine Builds.");
     }
 
     #[test]

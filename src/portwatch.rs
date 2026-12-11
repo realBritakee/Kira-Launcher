@@ -16,25 +16,27 @@
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::Serialize;
 use serde_json::Value;
+
+use crate::lang::{tr, trf};
 
 const SOURCE: &str = "https://portwatch-vi.xyz/data/tracker.json";
 /// The site refreshes every 3 hours, so a younger copy is never fetched again.
 const MAX_AGE: Duration = Duration::from_secs(3 * 60 * 60);
 /// The Lab's scores are rewritten about every 15 minutes.
 const LAB_MAX_AGE: Duration = Duration::from_secs(15 * 60);
+/// The least time between two refreshes the player asks for (the WATCHER page's button).
+pub const REFRESH_GAP: Duration = Duration::from_secs(30);
+/// The sites the WATCHER page links to under its refresh button; `open_link` opens these too.
+pub const SITES: [&str; 2] = ["https://portwatch-vi.xyz", "https://buildwatch.online"];
+/// When the player last refreshed the board.
+static LAST_REFRESH: Mutex<Option<Instant>> = Mutex::new(None);
 
-/// The ladder to Playable: (key in `gta`, its mark in %, our label).
-const LADDER: [(&str, f64, &str); 5] = [
-    ("loads", 10.0, "Exe runs"),
-    ("boots", 20.0, "First frame"),
-    ("menu", 30.0, "Main menu"),
-    ("world", 40.0, "In the world"),
-    ("playable", 50.0, "Playable"),
-];
+/// The ladder to Playable: (key in `gta`, its mark in %); the names are `MILESTONES` 1 to 5.
+const LADDER: [(&str, f64); 5] = [("loads", 10.0), ("boots", 20.0), ("menu", 30.0), ("world", 40.0), ("playable", 50.0)];
 /// The groundwork parts that fill the first 10 %, and their weights.
 const GROUNDWORK: [(&str, f64); 4] = [("loader", 0.20), ("shaders", 0.28), ("graphics", 0.32), ("proven", 0.20)];
 /// The four tracks past Playable and their weights: story, rendering, performance, stability.
@@ -48,10 +50,10 @@ const STABILITY_WORDS: [(&str, f64); 6] =
 /// Kira's runtimes and where they come from, marked on the board (repo in lower case).
 /// Darner continues VIctory-NVIDIA (same author; Darner's docs cite its pull requests).
 const KIRA_MARKS: [(&str, &str); 4] = [
-    ("trustno1-coder/victory-nvidia", "Darner, on Runtimes"),
-    ("reterrydavis/revictory", "ReVIctory, on Runtimes"),
-    ("larpcity/larp", "CNF, the main runtime"),
-    ("gamingwithhomie/larp", "CNF, the main runtime"),
+    ("trustno1-coder/victory-nvidia", "kira.mark.darner"),
+    ("reterrydavis/revictory", "kira.mark.revictory"),
+    ("larpcity/larp", "kira.mark.cnf.main"),
+    ("gamingwithhomie/larp", "kira.mark.cnf.main"),
 ];
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -95,6 +97,9 @@ pub struct Port {
     pub stars: Option<u64>,
     pub score: f64,
     pub reached: String,
+    /// Index into the milestones (as `Score::step`).
+    #[serde(skip)]
+    pub step: usize,
     /// Story, rendering, performance and stability (0..1), shown once a build is playable.
     pub tracks: Option<[f64; 4]>,
     pub fps: Option<f64>,
@@ -147,7 +152,8 @@ pub struct Score {
     pub tracks: [f64; 4],
 }
 
-const MILESTONES: [&str; 7] = ["Groundwork", "Exe runs", "First frame", "Main menu", "In the world", "Playable", "Complete"];
+/// The milestones' names (keys): groundwork, the ladder, complete. The Lab (lab.rs) names its steps the same.
+pub const MILESTONES: [&str; 7] = ["scale.s0", "ladder.exe", "scale.s2", "scale.s3", "scale.s4", "scale.s5", "lab.step.complete"];
 
 pub fn text(v: &Value, key: &str) -> String {
     v.get(key).and_then(Value::as_str).map(str::trim).unwrap_or_default().to_owned()
@@ -219,7 +225,7 @@ pub fn score(gta: &Value, groundwork: &Value, manual: Option<f64>) -> Score {
     let mut score = LADDER[0].1 * gw;
     let mut mark = score;
     let mut step = 0;
-    for (i, (key, at, _)) in LADDER.iter().enumerate() {
+    for (i, (key, at)) in LADDER.iter().enumerate() {
         let v = share(gta.get(*key));
         if v >= 1.0 {
             (score, mark, step) = (*at, *at, i + 1);
@@ -248,7 +254,7 @@ fn kira_mark(repo: Option<&str>, related: &[String]) -> Option<String> {
     let mut repos = repo.into_iter().chain(related.iter().map(String::as_str));
     repos.find_map(|r| {
         let r = r.to_lowercase();
-        KIRA_MARKS.iter().find(|(m, _)| *m == r).map(|(_, said)| (*said).to_owned())
+        KIRA_MARKS.iter().find(|(m, _)| *m == r).map(|(_, said)| tr(said))
     })
 }
 
@@ -256,7 +262,7 @@ fn gone(e: &Value) -> Option<(String, bool)> {
     let nuked = e.get("nuked").filter(|n| n.is_object())?;
     let said = [text(nuked, "at"), text(nuked, "note")].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>();
     let keep = nuked.get("keepScore") == Some(&Value::Bool(true));
-    Some((if said.is_empty() { "Taken offline.".to_owned() } else { said.join(": ") }, keep))
+    Some((if said.is_empty() { tr("pw.gone.offline") } else { said.join(": ") }, keep))
 }
 
 fn port(e: &Value) -> Option<Port> {
@@ -282,7 +288,8 @@ fn port(e: &Value) -> Option<Port> {
         blockers: texts(e, "blockers"),
         stars: e.get("stats").and_then(|s| s.get("stars")).and_then(Value::as_u64),
         score: s.score,
-        reached: MILESTONES[s.step].to_owned(),
+        reached: tr(MILESTONES[s.step]),
+        step: s.step,
         tracks: playable.then_some(s.tracks),
         fps: gta.get("fps").and_then(Value::as_f64).filter(|f| *f > 0.0 && playable),
         counts: gone.as_ref().is_none_or(|(_, keep)| *keep),
@@ -337,15 +344,15 @@ fn headline(board: &mut Board) {
     board.leader = counted.first().map(|p| Leader { name: p.name.clone(), score: p.score });
     let top: Vec<f64> = counted.iter().take(3).map(|p| p.score).collect();
     board.top3 = if top.is_empty() { 0.0 } else { (top.iter().sum::<f64>() / top.len() as f64 * 10.0).round() / 10.0 };
-    let furthest = counted.iter().filter_map(|p| MILESTONES.iter().position(|m| *m == p.reached)).max().unwrap_or(0);
-    board.furthest = MILESTONES[furthest].to_owned();
+    let furthest = counted.iter().map(|p| p.step).max().unwrap_or(0);
+    board.furthest = tr(MILESTONES[furthest]);
 }
 
 /// The board from `tracker.json`'s text; an error only when it is no JSON object at all.
 pub fn parse(json: &str) -> Result<Board, String> {
-    let root: Value = serde_json::from_str(json).map_err(|e| format!("PortWatch's file was not understood: {e}"))?;
+    let root: Value = serde_json::from_str(json).map_err(|e| trf("pw.err.parse", &[("error", &e)]))?;
     if !root.is_object() {
-        return Err("PortWatch's file was not understood: no object.".into());
+        return Err(tr("pw.err.no.object"));
     }
     let mut ports = list(&root, "efforts", port);
     ports.sort_by(|a, b| b.score.total_cmp(&a.score).then(b.stars.unwrap_or(0).cmp(&a.stars.unwrap_or(0))));
@@ -362,7 +369,7 @@ pub fn parse(json: &str) -> Result<Board, String> {
 
 /// `%LOCALAPPDATA%\kira\<name>`: `portwatch.json` (tracker) and `portwatch-lab.json` (the Lab).
 fn cache_file(name: &str) -> Result<PathBuf, String> {
-    Ok(crate::config::kira_home().ok_or("LOCALAPPDATA is not set.")?.join(name))
+    Ok(crate::config::kira_home().ok_or_else(|| tr("err.localappdata"))?.join(name))
 }
 
 fn made_at(file: &Path) -> Option<SystemTime> {
@@ -370,31 +377,44 @@ fn made_at(file: &Path) -> Option<SystemTime> {
 }
 
 /// A copy made at `made` is still fresh at `now` (a clock that went back counts as fresh).
+/// A `max_age` of zero means "fetch again": no copy is fresh.
 pub fn fresh(made: Option<SystemTime>, now: SystemTime, max_age: Duration) -> bool {
-    made.is_some_and(|m| now.duration_since(m).map_or(true, |age| age < max_age))
+    !max_age.is_zero() && made.is_some_and(|m| now.duration_since(m).map_or(true, |age| age < max_age))
+}
+
+/// A refresh asked at `now` may run when none ran in the last [`REFRESH_GAP`]; a run is noted in
+/// `last`. A second ask inside the gap is refused and the page shows the kept copy.
+pub fn refresh_allowed(last: &Mutex<Option<Instant>>, now: Instant) -> bool {
+    let mut last = last.lock().unwrap_or_else(|e| e.into_inner());
+    if last.is_some_and(|at| now.saturating_duration_since(at) < REFRESH_GAP) {
+        return false;
+    }
+    *last = Some(now);
+    true
 }
 
 /// Fetches `source` to `<file>.new` and keeps it only when `check` can read it.
 fn fetch(file: &Path, source: &str, check: fn(&str) -> Result<(), String>) -> Result<(), String> {
-    let folder = file.parent().ok_or("No folder for portwatch.json.")?;
-    std::fs::create_dir_all(folder).map_err(|e| format!("Could not create {}: {e}", folder.display()))?;
+    let folder = file.parent().ok_or_else(|| trf("err.no.folder", &[("path", &file.display())]))?;
+    std::fs::create_dir_all(folder).map_err(|e| crate::lang::file_error("err.create", folder, e))?;
     let new = file.with_extension("json.new");
     let out = crate::runtimes::curl()
         .args(["--max-time", "30", "--max-filesize", "20000000", "--output"])
         .arg(&new)
         .arg(source)
         .output()
-        .map_err(|e| format!("Could not run curl: {e}"))?;
+        .map_err(|e| trf("err.curl", &[("error", &e)]))?;
     if !out.status.success() {
         let _ = std::fs::remove_file(&new); // a half file is worthless; the kept copy stays
-        return Err(format!("{source} did not answer ({}).", String::from_utf8_lossy(&out.stderr).trim()));
+        let said = String::from_utf8_lossy(&out.stderr);
+        return Err(crate::runtimes::curl_failed(&said, |said| trf("gh.err.no.answer", &[("page", &source), ("said", &said)])));
     }
     let checked = std::fs::read_to_string(&new).map_err(|e| e.to_string()).and_then(|t| check(&t));
     if let Err(e) = checked {
         let _ = std::fs::remove_file(&new);
         return Err(e);
     }
-    std::fs::rename(&new, file).map_err(|e| format!("Could not keep {}: {e}", file.display()))
+    crate::config::rename_soon(&new, file).map_err(|e| crate::lang::file_error("err.keep", file, e))
 }
 
 /// One fetch at a time: the PLAY page's cards and the PORTWATCH page ask at the same start.
@@ -406,23 +426,26 @@ static SHOWN: Mutex<Option<Board>> = Mutex::new(None);
 /// The kept copy `name` (fetched first from `source` when older than `max_age` or missing) and
 /// the fetch error, when there was one. BuildWatch (buildwatch.rs) keeps its copy the same way.
 pub fn kept(name: &str, source: &str, max_age: Duration, check: fn(&str) -> Result<(), String>) -> (Option<String>, Option<String>, u64) {
-    let Ok(file) = cache_file(name) else { return (None, Some("LOCALAPPDATA is not set.".into()), 0) };
+    let Ok(file) = cache_file(name) else { return (None, Some(tr("err.localappdata")), 0) };
     let note = if fresh(made_at(&file), SystemTime::now(), max_age) { None } else { fetch(&file, source, check).err() };
     let made = made_at(&file).and_then(|m| m.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
     (std::fs::read_to_string(&file).ok(), note, made)
 }
 
 /// The board: the tracker (3 hours) and the Lab (15 minutes), each fetched again only when its
-/// kept copy is that old; a failed fetch keeps the old copy and says why.
-pub fn board() -> Result<Board, String> {
+/// kept copy is that old; a failed fetch keeps the old copy and says why. `refresh` (the player's
+/// button) fetches both now, at most once per [`REFRESH_GAP`].
+pub fn board(refresh: bool) -> Result<Board, String> {
     let _one = FETCHING.lock().unwrap_or_else(|e| e.into_inner());
-    let (tracker, note, fetched) = kept("portwatch.json", SOURCE, MAX_AGE, |t| parse(t).map(drop));
-    let tracker = tracker.ok_or_else(|| note.clone().unwrap_or_else(|| "PortWatch's board has not been fetched yet.".into()))?;
+    let now = refresh && refresh_allowed(&LAST_REFRESH, Instant::now());
+    let (max_age, lab_max_age) = if now { (Duration::ZERO, Duration::ZERO) } else { (MAX_AGE, LAB_MAX_AGE) };
+    let (tracker, note, fetched) = kept("portwatch.json", SOURCE, max_age, |t| parse(t).map(drop));
+    let tracker = tracker.ok_or_else(|| note.clone().unwrap_or_else(|| tr("pw.not.fetched")))?;
     let mut board = parse(&tracker)?;
     board.fetched = fetched;
     board.note = note;
     let gone = serde_json::from_str::<Value>(&tracker).map(|t| crate::lab::gone(&t)).unwrap_or_default();
-    let (lab, lab_note, _) = kept("portwatch-lab.json", crate::lab::SOURCE, LAB_MAX_AGE, |t| crate::lab::parse(t, &[]).map(drop));
+    let (lab, lab_note, _) = kept("portwatch-lab.json", crate::lab::SOURCE, lab_max_age, |t| crate::lab::parse(t, &[]).map(drop));
     board.lab_note = lab_note;
     match lab.map(|text| crate::lab::parse(&text, &gone)) {
         Some(Ok(lab)) => board.lab = Some(lab),
@@ -447,11 +470,12 @@ pub fn on_board(board: &Board, url: &str) -> bool {
 }
 
 /// Opens `url` in the default browser, when it is one of the links the WATCHER page shows
-/// (PortWatch's board or BuildWatch's list).
+/// (PortWatch's board, BuildWatch's list or the two sites under the refresh button).
 pub fn open_link(url: &str) -> Result<(), String> {
     let on_pw = SHOWN.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|b| on_board(b, url));
-    if web_link(url).is_none() || !(on_pw || crate::buildwatch::shown(url) || crate::runtimes::project_link(url)) {
-        return Err("That link is not on the Watcher or CNF page.".into());
+    let known = on_pw || SITES.contains(&url) || crate::buildwatch::shown(url) || crate::runtimes::project_link(url);
+    if web_link(url).is_none() || !known {
+        return Err(tr("pw.err.link"));
     }
     shell_open(url)
 }
@@ -472,7 +496,7 @@ pub fn shell_open(url: &str) -> Result<(), String> {
         )
     };
     // ShellExecuteW answers a number above 32 when it worked.
-    if done as usize > 32 { Ok(()) } else { Err(format!("Windows could not open {url}.")) }
+    if done as usize > 32 { Ok(()) } else { Err(trf("err.open.url", &[("url", &url)])) }
 }
 
 #[cfg(test)]
@@ -610,6 +634,35 @@ mod tests {
         assert!(fresh(Some(now + Duration::from_secs(60)), now, MAX_AGE));
         assert!(!fresh(None, now, MAX_AGE));
         assert!(!fresh(Some(now - Duration::from_secs(16 * 60)), now, LAB_MAX_AGE));
+    }
+
+    #[test]
+    fn a_refresh_makes_every_copy_old() {
+        let now = SystemTime::now();
+        assert!(!fresh(Some(now), now, Duration::ZERO));
+        assert!(!fresh(Some(now + Duration::from_secs(60)), now, Duration::ZERO));
+    }
+
+    #[test]
+    fn a_refresh_runs_once_per_thirty_seconds() {
+        let last = Mutex::new(None);
+        let start = Instant::now();
+        assert!(refresh_allowed(&last, start));
+        assert!(!refresh_allowed(&last, start + Duration::from_secs(10)));
+        assert!(!refresh_allowed(&last, start + REFRESH_GAP - Duration::from_secs(1)));
+        assert!(refresh_allowed(&last, start + REFRESH_GAP));
+        assert!(!refresh_allowed(&last, start + REFRESH_GAP + Duration::from_secs(5)));
+    }
+
+    #[test]
+    fn the_two_site_links_are_web_links_the_page_may_open() {
+        for site in SITES {
+            assert!(web_link(site).is_some(), "{site}");
+        }
+        let app = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/ui/app.js")).unwrap();
+        for site in SITES {
+            assert!(app.contains(&format!("'{site}'")), "app.js must open {site}");
+        }
     }
 
     /// The whole real file, when `KIRA_PORTWATCH_SAMPLE` names a copy (never committed):

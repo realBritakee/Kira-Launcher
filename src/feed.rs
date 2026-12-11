@@ -63,7 +63,7 @@ pub fn merge(news: &[News], releases: &[Entry]) -> Vec<Item> {
 
 /// The feed from the kept copies. A source that fails adds nothing: the other one still shows.
 pub fn feed() -> Vec<Item> {
-    let news = match crate::portwatch::board() {
+    let news = match crate::portwatch::board(false) {
         Ok(board) => board.news,
         Err(e) => {
             eprintln!("Update feed without PortWatch: {e}");

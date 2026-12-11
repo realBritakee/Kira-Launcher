@@ -13,10 +13,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
+use crate::lang::{file_error, tr, trf};
 use crate::runtimes;
 
 /// The protected profile: it cannot be renamed or deleted.
-pub const DEFAULT: &str = "Default";
+pub const DEFAULT: &str = "Default"; // i18n: a folder name (data)
 /// GTA VI's title id: larp keeps a title's data in `<data>\<title>\` (`saves`, `settings.ini`).
 const TITLE: &str = "7952987A";
 /// The default save library folder; changeable on the profiles page.
@@ -81,24 +82,24 @@ pub fn take_old_larp(root: &Path, old: &Path, build: &Path) -> Result<Vec<String
     let mut did = Vec::new();
     if is_real_dir(old) {
         if copy_missing(old, &data.join(TITLE), &["saves", "temp"])? > 0 {
-            did.push(format!("LarpCity's settings were copied from {} into its own folder.", old.display()));
+            did.push(trf("prof.line.larp.settings", &[("path", &old.display())]));
         }
         if has_files(&old.join("saves")) {
-            let name = unique(root, "LarpCity saves");
+            let name = unique(root, "LarpCity saves"); // i18n: a folder name (data)
             copy_tree(&old.join("saves"), &root.join(&name).join("saves"))?;
-            did.push(format!("LarpCity's saves from {} were copied into the profile \"{name}\".", old.display()));
+            did.push(trf("prof.line.larp.saves", &[("path", &old.display()), ("name", &name)]));
         }
     }
-    std::fs::create_dir_all(&data).map_err(|e| format!("Could not create {}: {e}", data.display()))?;
-    std::fs::write(&mark, "LarpCity's old data folder was taken over by Kira.\n")
-        .map_err(|e| format!("Could not write {}: {e}", mark.display()))?;
+    std::fs::create_dir_all(&data).map_err(|e| file_error("err.create", &data, e))?;
+    std::fs::write(&mark, "LarpCity's old data folder was taken over by Kira.\n") // i18n: a mark file's content
+        .map_err(|e| file_error("err.write", &mark, e))?;
     Ok(did)
 }
 
 /// Copies every file under `from` that `to` lacks; links are skipped, and so are the top-level
 /// entries named in `skip`. The number of files copied.
 fn copy_missing(from: &Path, to: &Path, skip: &[&str]) -> Result<usize, String> {
-    let entries = std::fs::read_dir(from).map_err(|e| format!("Could not read {}: {e}", from.display()))?;
+    let entries = std::fs::read_dir(from).map_err(|e| file_error("err.read", from, e))?;
     let mut copied = 0;
     for entry in entries.flatten() {
         let Ok(kind) = entry.file_type() else { continue };
@@ -130,21 +131,21 @@ pub fn is_default(name: &str) -> bool {
 pub fn check_name(name: &str) -> Result<String, String> {
     let name = name.trim();
     if name.is_empty() {
-        return Err("Give the profile a name.".into());
+        return Err(tr("prof.err.name.empty"));
     }
     if name.chars().count() > MAX_NAME {
-        return Err(format!("A profile name has at most {MAX_NAME} characters."));
+        return Err(trf("prof.err.name.long", &[("max", &MAX_NAME)]));
     }
     if let Some(c) = name.chars().find(|c| r#"<>:"/\|?*"#.contains(*c) || c.is_control()) {
-        return Err(format!("A profile name cannot contain \"{c}\"."));
+        return Err(trf("prof.err.name.char", &[("char", &c)]));
     }
     if name.starts_with('.') || name.ends_with('.') {
-        return Err("A profile name cannot start or end with a dot.".into());
+        return Err(tr("prof.err.name.dot"));
     }
     let stem = name.split('.').next().unwrap_or(name).trim_end().to_ascii_uppercase();
     let numbered = (stem.starts_with("COM") || stem.starts_with("LPT")) && stem.len() == 4;
     if ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str()) || (numbered && stem.as_bytes()[3].is_ascii_digit()) {
-        return Err(format!("Windows does not allow \"{name}\" as a folder name."));
+        return Err(trf("prof.err.name.windows", &[("name", &name)]));
     }
     Ok(name.to_owned())
 }
@@ -242,7 +243,7 @@ fn unique(root: &Path, base: &str) -> String {
 /// Zips `<parent>\saves` as `out`, in the library's layout (`saves/...`).
 fn zip(parent: &Path, out: &Path) -> Result<(), String> {
     if let Some(dir) = out.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
+        std::fs::create_dir_all(dir).map_err(|e| file_error("err.create", dir, e))?;
     }
     let status = runtimes::tar()
         .arg("-a")
@@ -254,10 +255,10 @@ fn zip(parent: &Path, out: &Path) -> Result<(), String> {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
-        .map_err(|e| format!("Could not run tar: {e}"))?;
+        .map_err(|e| trf("err.tar", &[("error", &e)]))?;
     if !status.success() {
         let _ = std::fs::remove_file(out); // a half-written zip is of no use
-        return Err(format!("Could not write {}.", out.display()));
+        return Err(trf("err.write.short", &[("path", &out.display())]));
     }
     Ok(())
 }
@@ -279,7 +280,7 @@ fn remove_empty(dir: &Path) -> Result<(), String> {
             }
         }
     }
-    std::fs::remove_dir(dir).map_err(|e| format!("Could not remove the empty folder {}: {e}", dir.display()))
+    std::fs::remove_dir(dir).map_err(|e| file_error("err.remove.empty", dir, e))
 }
 
 /// Moves a build's own save folder (not a link) into a new profile named after `base`, after a
@@ -289,19 +290,19 @@ fn adopt(root: &Path, saves: &Path, base: &str) -> Result<Option<String>, String
         remove_empty(saves)?;
         return Ok(None);
     }
-    let parent = saves.parent().ok_or("The save folder has no parent folder.")?;
+    let parent = saves.parent().ok_or_else(|| tr("prof.err.no.parent"))?;
     let name = unique(root, base);
     backup(root, parent, &name)?;
     let to = root.join(&name);
-    std::fs::create_dir_all(&to).map_err(|e| format!("Could not create {}: {e}", to.display()))?;
+    std::fs::create_dir_all(&to).map_err(|e| file_error("err.create", &to, e))?;
     std::fs::rename(saves, to.join("saves"))
-        .map_err(|e| format!("Could not move {} into the profile \"{name}\": {e}", saves.display()))?;
+        .map_err(|e| trf("prof.err.move", &[("path", &saves.display()), ("name", &name), ("error", &e)]))?;
     Ok(Some(name))
 }
 
 fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(to).map_err(|e| format!("Could not create {}: {e}", to.display()))?;
-    let entries = std::fs::read_dir(from).map_err(|e| format!("Could not read {}: {e}", from.display()))?;
+    std::fs::create_dir_all(to).map_err(|e| file_error("err.create", to, e))?;
+    let entries = std::fs::read_dir(from).map_err(|e| file_error("err.read", from, e))?;
     for entry in entries.flatten() {
         let Ok(kind) = entry.file_type() else { continue };
         let (src, dst) = (entry.path(), to.join(entry.file_name()));
@@ -311,7 +312,7 @@ fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
         if kind.is_dir() {
             copy_tree(&src, &dst)?;
         } else {
-            std::fs::copy(&src, &dst).map_err(|e| format!("Could not copy {}: {e}", src.display()))?;
+            std::fs::copy(&src, &dst).map_err(|e| file_error("err.copy", &src, e))?;
         }
     }
     Ok(())
@@ -324,7 +325,7 @@ pub fn first_use(root: &Path, builds: &[(&str, PathBuf)], old_kira: Option<&Path
     if root.join(DEFAULT).is_dir() {
         return Ok(Vec::new());
     }
-    std::fs::create_dir_all(root).map_err(|e| format!("Could not create {}: {e}", root.display()))?;
+    std::fs::create_dir_all(root).map_err(|e| file_error("err.create", root, e))?;
     let mut did = Vec::new();
     for (i, (label, folder)) in builds.iter().enumerate() {
         let saves = saves_of(folder);
@@ -333,16 +334,16 @@ pub fn first_use(root: &Path, builds: &[(&str, PathBuf)], old_kira: Option<&Path
         }
         let base = if i == 0 { DEFAULT.to_owned() } else { format!("{label} saves") };
         if let Some(name) = adopt(root, &saves, &base)? {
-            did.push(format!("{label}'s saves are now the profile \"{name}\"."));
+            did.push(trf("prof.line.adopted", &[("label", label), ("name", &name)]));
         }
     }
     if let Some(old) = old_kira.filter(|o| has_files(o)) {
-        let name = unique(root, "Old Kira saves");
+        let name = unique(root, "Old Kira saves"); // i18n: a folder name (data)
         copy_tree(old, &root.join(&name).join("saves"))?;
-        did.push(format!("The old Kira runtime's saves were copied into the profile \"{name}\"."));
+        did.push(trf("prof.line.old.kira", &[("name", &name)]));
     }
     let default = root.join(DEFAULT).join("saves");
-    std::fs::create_dir_all(&default).map_err(|e| format!("Could not create {}: {e}", default.display()))?;
+    std::fs::create_dir_all(&default).map_err(|e| file_error("err.create", &default, e))?;
     Ok(did)
 }
 
@@ -357,10 +358,10 @@ fn same_folder(a: &Path, b: &Path) -> bool {
 /// with files first becomes a profile of its own, so nothing is lost; the line says so.
 pub fn link(root: &Path, name: &str, build: &Path, label: &str) -> Result<Option<String>, String> {
     if !root.join(name).is_dir() {
-        return Err(format!("There is no save profile \"{name}\"."));
+        return Err(trf("prof.err.none", &[("name", &name)]));
     }
     let target = root.join(name).join("saves");
-    std::fs::create_dir_all(&target).map_err(|e| format!("Could not create {}: {e}", target.display()))?;
+    std::fs::create_dir_all(&target).map_err(|e| file_error("err.create", &target, e))?;
     let saves = saves_of(build);
     let mut note = None;
     match std::fs::symlink_metadata(&saves) {
@@ -370,18 +371,18 @@ pub fn link(root: &Path, name: &str, build: &Path, label: &str) -> Result<Option
             }
             // Removes the link only, never what it points at.
             std::fs::remove_dir(&saves)
-                .map_err(|e| format!("Could not remove the old save link {}: {e}", saves.display()))?;
+                .map_err(|e| file_error("prof.err.old.link", &saves, e))?;
         }
         Ok(meta) if meta.is_dir() => {
             if let Some(own) = adopt(root, &saves, &format!("{label} saves {}", stamp()))? {
-                note = Some(format!("{label} had saves of its own: they are now the profile \"{own}\"."));
+                note = Some(trf("prof.line.own.saves", &[("label", &label), ("name", &own)]));
             }
         }
-        Ok(_) => return Err(format!("{} is a file, not a folder.", saves.display())),
+        Ok(_) => return Err(trf("err.file.not.folder", &[("path", &saves.display())])),
         Err(_) => {}
     }
-    let parent = saves.parent().ok_or("The save folder has no parent folder.")?;
-    std::fs::create_dir_all(parent).map_err(|e| format!("Could not create {}: {e}", parent.display()))?;
+    let parent = saves.parent().ok_or_else(|| tr("prof.err.no.parent"))?;
+    std::fs::create_dir_all(parent).map_err(|e| file_error("err.create", parent, e))?;
     junction(&saves, &target)?;
     Ok(note)
 }
@@ -393,7 +394,7 @@ fn mount_point_data(target: &Path) -> Result<Vec<u8>, String> {
     let subst: Vec<u16> = r"\??\".encode_utf16().chain(print.iter().copied()).collect();
     let (sub_bytes, print_bytes) = (subst.len() * 2, print.len() * 2);
     let data_len = 8 + sub_bytes + 2 + print_bytes + 2;
-    let short = |n: usize| u16::try_from(n).map_err(|_| format!("The path {} is too long.", target.display()));
+    let short = |n: usize| u16::try_from(n).map_err(|_| trf("err.path.long", &[("path", &target.display())]));
     let mut buf = Vec::with_capacity(8 + data_len);
     buf.extend(IO_REPARSE_TAG_MOUNT_POINT.to_le_bytes());
     buf.extend(short(data_len)?.to_le_bytes());
@@ -416,9 +417,9 @@ fn junction(link: &Path, target: &Path) -> Result<(), String> {
     };
     use windows_sys::Win32::System::IO::DeviceIoControl;
     const FSCTL_SET_REPARSE_POINT: u32 = 0x0009_00A4;
-    let target = std::path::absolute(target).map_err(|e| format!("Could not read the path {}: {e}", target.display()))?;
+    let target = std::path::absolute(target).map_err(|e| file_error("err.path.read", target, e))?;
     let data = mount_point_data(&target)?;
-    std::fs::create_dir(link).map_err(|e| format!("Could not create {}: {e}", link.display()))?;
+    std::fs::create_dir(link).map_err(|e| file_error("err.create", link, e))?;
     let wide: Vec<u16> = link.as_os_str().encode_wide().chain([0]).collect();
     let flags = FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT;
     // SAFETY: `wide` is a null-terminated path that lives for the call; the other pointers are null.
@@ -428,7 +429,7 @@ fn junction(link: &Path, target: &Path) -> Result<(), String> {
     if handle == INVALID_HANDLE_VALUE {
         let error = std::io::Error::last_os_error();
         let _ = std::fs::remove_dir(link); // the empty folder just made
-        return Err(format!("Could not open {}: {error}", link.display()));
+        return Err(file_error("err.open", link, error));
     }
     let mut returned = 0u32;
     // SAFETY: `data` is a complete reparse buffer of `data.len()` bytes; `handle` is open.
@@ -449,7 +450,7 @@ fn junction(link: &Path, target: &Path) -> Result<(), String> {
     unsafe { CloseHandle(handle) };
     if ok == 0 {
         let _ = std::fs::remove_dir(link); // the empty folder just made
-        return Err(format!("Could not link {} to {}: {error}", link.display(), target.display()));
+        return Err(trf("err.link", &[("path", &link.display()), ("target", &target.display()), ("error", &error)]));
     }
     Ok(())
 }
@@ -495,9 +496,9 @@ pub fn undo_dir(root: &Path, name: &str, id: &str) -> PathBuf {
 
 fn copy_file(from: &Path, to: &Path) -> Result<(), String> {
     if let Some(dir) = to.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
+        std::fs::create_dir_all(dir).map_err(|e| file_error("err.create", dir, e))?;
     }
-    std::fs::copy(from, to).map(|_| ()).map_err(|e| format!("Could not copy {}: {e}", from.display()))
+    std::fs::copy(from, to).map(|_| ()).map_err(|e| file_error("err.copy", from, e))
 }
 
 /// Copies the build's settings files the profile has no copy of yet into it (a profile made before
@@ -525,7 +526,7 @@ pub fn fill_settings(root: &Path, name: &str, id: &str, build: &Path) -> Result<
 /// its copy) is removed and the game writes a new one.
 pub fn settings_in(root: &Path, name: &str, id: &str, label: &str, build: &Path) -> Result<Option<String>, String> {
     if !root.join(name).is_dir() {
-        return Err(format!("There is no save profile \"{name}\"."));
+        return Err(trf("prof.err.none", &[("name", &name)]));
     }
     let filled = fill_settings(root, name, id, build)?;
     let dir = settings_dir(root, name, id);
@@ -534,7 +535,7 @@ pub fn settings_in(root: &Path, name: &str, id: &str, label: &str, build: &Path)
         let (mine, theirs) = (dir.join(&rel), build.join(&rel));
         if !mine.is_file() {
             if rel == game_settings() && theirs.is_file() {
-                std::fs::remove_file(&theirs).map_err(|e| format!("Could not remove {}: {e}", theirs.display()))?;
+                std::fs::remove_file(&theirs).map_err(|e| file_error("err.remove", &theirs, e))?;
                 fresh = true;
             }
             continue;
@@ -542,30 +543,28 @@ pub fn settings_in(root: &Path, name: &str, id: &str, label: &str, build: &Path)
         let options = rel.as_os_str() == crate::package::OPTIONS;
         match std::fs::read_to_string(&theirs) {
             Ok(given) if options => {
-                let kept = std::fs::read_to_string(&mine).map_err(|e| format!("Could not read {}: {e}", mine.display()))?;
+                let kept = std::fs::read_to_string(&mine).map_err(|e| file_error("err.read", &mine, e))?;
                 write_file(&theirs, &crate::package::merge_options(&given, &kept))?;
             }
             _ => copy_file(&mine, &theirs)?,
         }
     }
     if fresh {
-        return Ok(Some(format!(
-            "The profile \"{name}\" has no game settings for {label} yet: the game starts with its defaults (F10 changes are kept in it)."
-        )));
+        return Ok(Some(trf("prof.line.fresh", &[("name", &name), ("label", &label)])));
     }
-    Ok(filled.then(|| format!("The profile \"{name}\" had no settings for {label} yet: it took the current ones.")))
+    Ok(filled.then(|| trf("prof.line.filled", &[("name", &name), ("label", &label)])))
 }
 
 fn write_file(path: &Path, text: &str) -> Result<(), String> {
     let tmp = path.with_extension("kira-new");
-    std::fs::write(&tmp, text).map_err(|e| format!("Could not write {}: {e}", tmp.display()))?;
-    std::fs::rename(&tmp, path).map_err(|e| format!("Could not replace {}: {e}", path.display()))
+    std::fs::write(&tmp, text).map_err(|e| file_error("err.write", &tmp, e))?;
+    std::fs::rename(&tmp, path).map_err(|e| file_error("err.replace", path, e))
 }
 
 /// After the game ended: the build's settings files go back into the profile.
 pub fn settings_out(root: &Path, name: &str, id: &str, build: &Path) -> Result<(), String> {
     if !root.join(name).is_dir() {
-        return Err(format!("The save profile \"{name}\" is gone, so the game's settings were not kept."));
+        return Err(trf("prof.err.gone", &[("name", &name)]));
     }
     let dir = settings_dir(root, name, id);
     for rel in settings_files() {
@@ -592,7 +591,7 @@ pub fn copy_settings(root: &Path, from: &str, to: &str) -> Result<(), String> {
 const PLAYING: &str = ".playing";
 
 pub fn mark_playing(root: &Path, id: &str, name: &str) -> Result<(), String> {
-    std::fs::write(root.join(PLAYING), format!("{id}\n{name}\n")).map_err(|e| format!("Could not write {}: {e}", root.join(PLAYING).display()))
+    std::fs::write(root.join(PLAYING), format!("{id}\n{name}\n")).map_err(|e| file_error("err.write", &root.join(PLAYING), e))
 }
 
 /// The build id and profile of the last start whose settings were not copied back yet.
@@ -604,7 +603,7 @@ pub fn playing(root: &Path) -> Option<(String, String)> {
 
 pub fn done_playing(root: &Path) -> Result<(), String> {
     match std::fs::remove_file(root.join(PLAYING)) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("Could not remove {}: {e}", root.join(PLAYING).display())),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(file_error("err.remove", &root.join(PLAYING), e)),
         _ => Ok(()),
     }
 }
@@ -624,7 +623,7 @@ fn recycle(path: &Path) -> Result<(), String> {
     // SAFETY: `from` is double-null-terminated and lives for the call.
     let code = unsafe { SHFileOperationW(&mut op) };
     if code != 0 || op.fAnyOperationsAborted != 0 || path.exists() {
-        return Err(format!("Could not move {} to the Recycle Bin (code {code}).", path.display()));
+        return Err(trf("err.recycle", &[("path", &path.display()), ("code", &code)]));
     }
     Ok(())
 }
@@ -632,7 +631,7 @@ fn recycle(path: &Path) -> Result<(), String> {
 fn existing(root: &Path, name: &str) -> Result<PathBuf, String> {
     let dir = root.join(name);
     if name.starts_with('.') || name.contains(['/', '\\']) || !dir.is_dir() {
-        return Err(format!("There is no save profile \"{name}\"."));
+        return Err(trf("prof.err.none", &[("name", &name)]));
     }
     Ok(dir)
 }
@@ -640,7 +639,7 @@ fn existing(root: &Path, name: &str) -> Result<PathBuf, String> {
 fn free(root: &Path, name: &str) -> Result<String, String> {
     let name = check_name(name)?;
     if root.join(&name).exists() {
-        return Err(format!("A profile named \"{name}\" already exists."));
+        return Err(trf("prof.err.exists", &[("name", &name)]));
     }
     Ok(name)
 }
@@ -648,7 +647,7 @@ fn free(root: &Path, name: &str) -> Result<String, String> {
 pub fn create(root: &Path, name: &str) -> Result<String, String> {
     let name = free(root, name)?;
     let saves = root.join(&name).join("saves");
-    std::fs::create_dir_all(&saves).map_err(|e| format!("Could not create {}: {e}", saves.display()))?;
+    std::fs::create_dir_all(&saves).map_err(|e| file_error("err.create", &saves, e))?;
     Ok(name)
 }
 
@@ -665,7 +664,7 @@ pub fn copy(root: &Path, from: &str, to: &str) -> Result<String, String> {
 /// The settings analyzer's own profile (L1c-3): its Apply writes only there, so the player's own
 /// profiles are never changed by it. Its folder holds this mark; a profile the player named
 /// "Analyzer" has none and is left alone (the analyzer then uses "Analyzer 2", ...).
-pub const ANALYZER: &str = "Analyzer";
+pub const ANALYZER: &str = "Analyzer"; // i18n: a folder name (data)
 const ANALYZER_MARK: &str = ".analyzer";
 
 fn is_analyzer(root: &Path, name: &str) -> bool {
@@ -685,27 +684,27 @@ pub fn analyzer_profile(root: &Path, from: &str) -> Result<(String, bool), Strin
         }
         let name = copy(root, from, &name)?;
         let mark = root.join(&name).join(ANALYZER_MARK);
-        std::fs::write(&mark, "Made by Kira's settings analyzer: its Apply writes only into this profile.\n")
-            .map_err(|e| format!("Could not write {}: {e}", mark.display()))?;
+        std::fs::write(&mark, "Made by Kira's settings analyzer: its Apply writes only into this profile.\n") // i18n: a mark file's content
+            .map_err(|e| file_error("err.write", &mark, e))?;
         return Ok((name, true));
     }
-    Err("No free name for the analyzer's profile (Analyzer to Analyzer 99 are taken).".into())
+    Err(tr("prof.err.analyzer.full"))
 }
 
 pub fn rename(root: &Path, from: &str, to: &str) -> Result<String, String> {
     let src = existing(root, from)?;
     if is_default(from) {
-        return Err("The Default profile keeps its name.".into());
+        return Err(tr("prof.err.default.name"));
     }
     let name = check_name(to)?;
     if is_default(&name) || (!name.eq_ignore_ascii_case(from) && root.join(&name).exists()) {
-        return Err(format!("A profile named \"{name}\" already exists."));
+        return Err(trf("prof.err.exists", &[("name", &name)]));
     }
-    std::fs::rename(&src, root.join(&name)).map_err(|e| format!("Could not rename \"{from}\": {e}"))?;
+    std::fs::rename(&src, root.join(&name)).map_err(|e| trf("prof.err.rename", &[("name", &from), ("error", &e)]))?;
     // A renamed analyzer profile is the player's own from now on.
     let mark = root.join(&name).join(ANALYZER_MARK);
     if mark.is_file() {
-        std::fs::remove_file(&mark).map_err(|e| format!("Could not remove {}: {e}", mark.display()))?;
+        std::fs::remove_file(&mark).map_err(|e| file_error("err.remove", &mark, e))?;
     }
     Ok(name)
 }
@@ -714,7 +713,7 @@ pub fn rename(root: &Path, from: &str, to: &str) -> Result<String, String> {
 pub fn delete(root: &Path, name: &str) -> Result<(), String> {
     let dir = existing(root, name)?;
     if is_default(name) {
-        return Err("The Default profile cannot be deleted.".into());
+        return Err(tr("prof.err.default.delete"));
     }
     recycle(&dir)
 }
@@ -745,9 +744,9 @@ fn zip_entries(zip: &Path) -> Result<Vec<String>, String> {
         .arg(zip)
         .stderr(Stdio::null())
         .output()
-        .map_err(|e| format!("Could not run tar: {e}"))?;
+        .map_err(|e| trf("err.tar", &[("error", &e)]))?;
     if !out.status.success() {
-        return Err(format!("{} could not be read as a zip.", zip.display()));
+        return Err(trf("err.zip.read", &[("path", &zip.display())]));
     }
     Ok(String::from_utf8_lossy(&out.stdout).lines().map(str::to_owned).collect())
 }
@@ -760,14 +759,14 @@ pub fn check_entries(entries: &[String]) -> Result<usize, String> {
         let path = entry.replace('\\', "/");
         let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty() && *p != ".").collect();
         if path.starts_with('/') || path.contains(':') || parts.contains(&"..") {
-            return Err(format!("The zip was not loaded: its entry \"{entry}\" points outside the profile folder."));
+            return Err(trf("prof.err.zip.outside", &[("entry", &entry)]));
         }
         if parts.len() > 1 && parts[0] == "saves" {
             saves += 1;
         }
     }
     if saves == 0 {
-        return Err("The zip has no saves folder (it must hold saves\\0009000000000001\\...).".into());
+        return Err(tr("prof.err.zip.no.saves"));
     }
     Ok(saves)
 }
@@ -778,21 +777,21 @@ pub fn check_entries(entries: &[String]) -> Result<usize, String> {
 pub fn load(root: &Path, library: &Path, file: &str, replace: bool) -> Result<String, String> {
     let lower = file.to_lowercase();
     if file.contains(['/', '\\', ':']) || !lower.ends_with(".zip") {
-        return Err(format!("\"{file}\" is not a zip in the save library."));
+        return Err(trf("prof.err.not.zip", &[("file", &file)]));
     }
     let zip = library.join(file);
     if !zip.is_file() {
-        return Err(format!("{} was not found.", zip.display()));
+        return Err(trf("err.not.found", &[("path", &zip.display())]));
     }
     let name = check_name(&file[..file.len() - 4])?;
     check_entries(&zip_entries(&zip)?)?;
     let target = root.join(&name);
     if target.exists() && !replace {
-        return Err(format!("A profile named \"{name}\" already exists."));
+        return Err(trf("prof.err.exists", &[("name", &name)]));
     }
     let incoming = root.join(INCOMING);
     if incoming.exists() {
-        std::fs::remove_dir_all(&incoming).map_err(|e| format!("Could not clear {}: {e}", incoming.display()))?;
+        std::fs::remove_dir_all(&incoming).map_err(|e| file_error("err.clear", &incoming, e))?;
     }
     let result = unpack(root, &zip, &incoming, &target, &name);
     let _ = std::fs::remove_dir_all(&incoming); // only Kira's own unpack folder
@@ -805,7 +804,7 @@ fn unpack(root: &Path, zip: &Path, incoming: &Path, target: &Path, name: &str) -
     let (mut found, mut links) = (Vec::new(), 0);
     walk(&unpacked, &mut found, &mut links);
     if found.is_empty() || links > 0 {
-        return Err(format!("{} held no usable saves.", zip.display()));
+        return Err(trf("prof.err.zip.empty", &[("path", &zip.display())]));
     }
     // A replaced profile keeps its settings copies: the zip brings saves only.
     let kept = incoming.join("settings");
@@ -816,27 +815,12 @@ fn unpack(root: &Path, zip: &Path, incoming: &Path, target: &Path, name: &str) -
         }
         recycle(target)?;
     }
-    std::fs::create_dir_all(target).map_err(|e| format!("Could not create {}: {e}", target.display()))?;
-    rename_soon(&unpacked, &target.join("saves")).map_err(|e| format!("Could not put the saves in place: {e}"))?;
+    std::fs::create_dir_all(target).map_err(|e| file_error("err.create", target, e))?;
+    crate::config::rename_soon(&unpacked, &target.join("saves")).map_err(|e| trf("prof.err.place", &[("error", &e)]))?;
     if kept.is_dir() {
-        std::fs::rename(&kept, target.join("settings")).map_err(|e| format!("Could not keep the profile's settings: {e}"))?;
+        std::fs::rename(&kept, target.join("settings")).map_err(|e| trf("prof.err.keep.settings", &[("error", &e)]))?;
     }
     Ok(())
-}
-
-/// A rename that tries again for about a second: a virus scanner reading files just unpacked
-/// refuses it for a moment (seen once in the tests on 2026-12-07, "access denied").
-fn rename_soon(from: &Path, to: &Path) -> std::io::Result<()> {
-    let mut tries = 0;
-    loop {
-        match std::fs::rename(from, to) {
-            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && tries < 5 => {
-                tries += 1;
-                std::thread::sleep(std::time::Duration::from_millis(200));
-            }
-            result => return result,
-        }
-    }
 }
 
 /// Zips profile `name` into the library as `<name>.zip`; an existing zip of that name goes to the
@@ -844,12 +828,12 @@ fn rename_soon(from: &Path, to: &Path) -> std::io::Result<()> {
 pub fn save_to_library(root: &Path, library: &Path, name: &str, replace: bool) -> Result<PathBuf, String> {
     let dir = existing(root, name)?;
     if !has_files(&dir.join("saves")) {
-        return Err(format!("The profile \"{name}\" has no saves yet."));
+        return Err(trf("prof.err.no.saves", &[("name", &name)]));
     }
     let out = library.join(format!("{name}.zip"));
     if out.exists() {
         if !replace {
-            return Err(format!("{} already exists.", out.display()));
+            return Err(trf("err.exists", &[("path", &out.display())]));
         }
         recycle(&out)?;
     }
@@ -1146,5 +1130,21 @@ mod tests {
         assert_eq!(std::fs::read_to_string(loaded).unwrap(), "progress");
         assert!(!root.join(INCOMING).exists(), "the unpack folder is gone");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn profile_errors_come_in_kiras_language() {
+        use crate::lang::{english, file_error, within};
+        assert_eq!(english(|| check_name(" ").unwrap_err()), "Give the profile a name.");
+        assert_eq!(
+            within("de", || check_name("a.").unwrap_err()),
+            "Ein Profilname darf nicht mit einem Punkt beginnen oder enden."
+        );
+        assert_eq!(within("de", || check_name("CON").unwrap_err()), "Windows erlaubt „CON“ nicht als Ordnernamen.");
+        let write = |code| within(code, || file_error("err.write", Path::new(r"C:\x.ini"), "denied"));
+        assert_eq!(write("en"), r"Could not write C:\x.ini: denied");
+        assert_eq!(write("de"), r"C:\x.ini konnte nicht geschrieben werden: denied");
+        let missing = within("de", || existing(Path::new(r"C:\no-such-kira-root"), "Nope").unwrap_err());
+        assert_eq!(missing, "Es gibt kein Speicherprofil „Nope“.");
     }
 }

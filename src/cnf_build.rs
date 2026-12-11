@@ -10,6 +10,7 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 
 use crate::build_tools::Rust;
+use crate::lang::{file_error, tr, trf};
 use crate::launch::Lines;
 use crate::runtimes::{Shared, set};
 use crate::update::Phase;
@@ -38,7 +39,7 @@ pub struct Entry {
 pub fn entries(bytes: &[u8]) -> Result<Vec<Entry>, String> {
     const END: &[u8] = b"PK\x05\x06";
     const FILE: &[u8] = b"PK\x01\x02";
-    let bad = || "This file is no zip archive.".to_owned();
+    let bad = || tr("cnf.err.no.zip");
     let end = (0..bytes.len().saturating_sub(21)).rev().find(|&p| bytes[p..].starts_with(END)).ok_or_else(bad)?;
     let u16_at = |p: usize| bytes.get(p..p + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
     let u32_at = |p: usize| bytes.get(p..p + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
@@ -106,9 +107,9 @@ pub fn unreviewed(found: &[(String, String)]) -> Vec<String> {
 
 /// The build scripts of `zip` not read before; empty: every one is a reviewed one.
 pub fn changed_scripts(zip: &Path) -> Result<Vec<String>, String> {
-    let bytes = std::fs::read(zip).map_err(|e| format!("Could not read {}: {e}", zip.display()))?;
+    let bytes = std::fs::read(zip).map_err(|e| file_error("err.read", zip, e))?;
     let list = entries(&bytes)?;
-    let prefix = source_prefix(&list).ok_or("This zip is no CNF source.")?;
+    let prefix = source_prefix(&list).ok_or_else(|| tr("cnf.err.no.source"))?;
     let names = script_names(&list, &prefix);
     let temp = std::env::temp_dir().join(format!("kira-cnf-scripts-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&temp);
@@ -125,40 +126,40 @@ pub fn changed_scripts(zip: &Path) -> Result<Vec<String>, String> {
 
 /// Kira's build folder for CNF: `%LOCALAPPDATA%\kira\build\cnf` (`downloads\` is kept between builds).
 fn home() -> Result<PathBuf, String> {
-    Ok(crate::config::kira_home().ok_or("LOCALAPPDATA is not set.")?.join("build").join("cnf"))
+    Ok(crate::config::kira_home().ok_or_else(|| tr("err.localappdata"))?.join("build").join("cnf"))
 }
 
 /// Builds `zip` into a package folder and returns it with the job folder to remove after the install.
 pub fn build(shared: &Shared, i: usize, zip: &Path, lines: &Arc<Mutex<Lines>>) -> Result<(PathBuf, PathBuf), String> {
-    let bytes = std::fs::read(zip).map_err(|e| format!("Could not read {}: {e}", zip.display()))?;
+    let bytes = std::fs::read(zip).map_err(|e| file_error("err.read", zip, e))?;
     let list = entries(&bytes)?;
-    let prefix = source_prefix(&list).ok_or("This zip is no CNF source.")?;
+    let prefix = source_prefix(&list).ok_or_else(|| tr("cnf.err.no.source"))?;
     let version = version_name(&list);
     let hash = crate::update::sha256(zip)?;
     let job = home()?.join(&hash[..12]);
     let tools = crate::build_tools::ensure(shared, i, lines)?;
-    let (Some(rust), Some(dxc)) = (tools.rust, tools.dxc) else { return Err("A build tool is missing.".into()) };
+    let (Some(rust), Some(dxc)) = (tools.rust, tools.dxc) else { return Err(tr("cnf.err.tool")) };
     let src = job.join("src");
-    note(shared, i, "Unpacking the source");
+    note(shared, i, &tr("rt.p.unpack.src"));
     if !src.join(&prefix).join(".larp-root").is_file() {
         let _ = std::fs::remove_dir_all(&src);
         crate::runtimes::untar(zip, &[], &src)?;
     }
     let dir = src.join(&prefix);
-    note(shared, i, "Getting the Rust version the source asks for (the first time only)");
+    note(shared, i, &tr("rt.p.rust.version"));
     crate::build_tools::toolchain(&rust, &dir, lines)?;
     let downloads = home()?.join("downloads");
     let sdl = downloads.join(format!("SDL3-{SDL_VERSION}-win32-x64.zip"));
     pinned(shared, i, &format!("SDL {SDL_VERSION}"), SDL_URL, &sdl, SDL_SHA256, crate::update::sha256)?;
     let nupkg = downloads.join(format!("microsoft.direct3d.d3d12.{}.nupkg", crate::runtimes::D3D12_VERSION));
-    let what = format!("Microsoft's Direct3D 12 runtime {}", crate::runtimes::D3D12_VERSION);
+    let what = trf("rt.p.d3d12", &[("version", &crate::runtimes::D3D12_VERSION)]);
     pinned(shared, i, &what, crate::runtimes::D3D12_PACKAGE, &nupkg, crate::runtimes::D3D12_PACKAGE_SHA512, crate::update::sha512)?;
     cargo_build(shared, i, &dir, &dxc, &rust, lines)?;
     let stage = job.join("package");
     let shaders = new_package(&dir, &stage, &sdl, &nupkg)?;
     let scripts = script_names(&list, &prefix);
     write_notes(&dir, &stage, &rust, &version, &hash, &scripts, shaders)?;
-    note(shared, i, "Windows Defender scans the build");
+    note(shared, i, &tr("rt.p.defender.build"));
     crate::added::defender_scan(&stage)?;
     Ok((stage, job))
 }
@@ -182,8 +183,8 @@ fn pinned(shared: &Shared, i: usize, what: &str, url: &str, to: &Path, want: &st
 /// Its lines go into the log panel; the card counts the parts compiled.
 fn cargo_build(shared: &Shared, i: usize, dir: &Path, dxc: &Path, rust: &Rust, lines: &Arc<Mutex<Lines>>) -> Result<(), String> {
     let parts = std::fs::read_to_string(dir.join("Cargo.lock")).map(|t| t.matches("[[package]]").count()).unwrap_or(0);
-    note(shared, i, "Building CNF Original: starting cargo (5-15 minutes the first time)");
-    push(lines, format!("> cargo build --release --locked -p larp (in {})", dir.display()));
+    note(shared, i, &tr("rt.p.cargo.start"));
+    push(lines, format!("> cargo build --release --locked -p larp (in {})", dir.display())); // i18n: command
     // Nothing of the shell Kira was started from steers this build (a cargo run of Kira sets such variables).
     let mut child = crate::build_tools::rust_command(rust, "cargo")
         .args(["build", "--release", "--locked", "-p", "larp"])
@@ -193,16 +194,16 @@ fn cargo_build(shared: &Shared, i: usize, dir: &Path, dxc: &Path, rust: &Rust, l
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("Could not start cargo (Rust is needed to build CNF): {e}"))?;
+        .map_err(|e| trf("cnf.err.cargo.start", &[("error", &e)]))?;
     let out = child.stdout.take().map(|o| follow(o, lines.clone(), None));
     let progress = (shared.clone(), i, parts);
     let err = child.stderr.take().map(|e| follow(e, lines.clone(), Some(progress)));
-    let status = child.wait().map_err(|e| format!("Lost cargo: {e}"))?;
+    let status = child.wait().map_err(|e| trf("cnf.err.cargo.lost", &[("error", &e)]))?;
     for reader in [out, err].into_iter().flatten() {
         let _ = reader.join();
     }
     if !status.success() {
-        return Err("The CNF build failed: the log shows cargo's last lines.".into());
+        return Err(tr("cnf.err.failed"));
     }
     Ok(())
 }
@@ -213,12 +214,12 @@ fn follow(pipe: impl Read + Send + 'static, lines: Arc<Mutex<Lines>>, progress: 
         let mut done = 0usize;
         for line in BufReader::new(pipe).lines().map_while(Result::ok) {
             if let Some((shared, i, parts)) = &progress
-                && line.trim_start().starts_with("Compiling ")
+                && line.trim_start().starts_with("Compiling ") // i18n: cargo's own word
             {
                 done += 1;
                 let text = match *parts {
-                    0 => format!("Building CNF Original: {done} parts compiled"),
-                    total => format!("Building CNF Original: {done} of about {total} parts"),
+                    0 => trf("rt.p.cargo.parts", &[("count", &done)]),
+                    total => trf("rt.p.cargo.of", &[("done", &done), ("total", &total)]),
                 };
                 note(shared, *i, &text);
             }
@@ -236,13 +237,13 @@ fn push(lines: &Arc<Mutex<Lines>>, line: String) {
 fn new_package(dir: &Path, stage: &Path, sdl: &Path, nupkg: &Path) -> Result<usize, String> {
     let _ = std::fs::remove_dir_all(stage);
     let bin = stage.join("bin");
-    std::fs::create_dir_all(bin.join("D3D12")).map_err(|e| format!("Could not create {}: {e}", bin.display()))?;
+    std::fs::create_dir_all(bin.join("D3D12")).map_err(|e| file_error("err.create", &bin, e))?;
     copy(&dir.join(r"target\release\larp.exe"), &bin.join("larp.exe"))?;
     let sources = count(&dir.join(r"shaders\replace"), "hlsl");
     let built = dir.join(r"target\shader-replace");
     let compiled = count(&built, "dxil");
     if compiled == 0 || compiled != sources {
-        return Err(format!("{compiled} compiled shaders for {sources} sources in {}.", built.display()));
+        return Err(trf("cnf.err.shaders", &[("compiled", &compiled), ("sources", &sources), ("path", &built.display())]));
     }
     copy_tree(&built, &bin.join("shader-replace"))?;
     let unpacked = stage.with_file_name("extras");
@@ -261,12 +262,12 @@ fn count(folder: &Path, ext: &str) -> usize {
 }
 
 fn copy(from: &Path, to: &Path) -> Result<(), String> {
-    std::fs::copy(from, to).map(drop).map_err(|e| format!("Could not copy {}: {e}", from.display()))
+    std::fs::copy(from, to).map(drop).map_err(|e| file_error("err.copy", from, e))
 }
 
 fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(to).map_err(|e| format!("Could not create {}: {e}", to.display()))?;
-    for entry in std::fs::read_dir(from).map_err(|e| format!("Could not read {}: {e}", from.display()))?.flatten() {
+    std::fs::create_dir_all(to).map_err(|e| file_error("err.create", to, e))?;
+    for entry in std::fs::read_dir(from).map_err(|e| file_error("err.read", from, e))?.flatten() {
         let path = entry.path();
         if path.is_dir() {
             copy_tree(&path, &to.join(entry.file_name()))?;
@@ -280,7 +281,8 @@ fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
 /// version.txt (the name, then the source's checksum) and BUILD.txt (how it was made).
 fn write_notes(dir: &Path, stage: &Path, rust: &Rust, version: &str, hash: &str, scripts: &[String], shaders: usize) -> Result<(), String> {
     let write = |name: &str, text: String| {
-        std::fs::write(stage.join(name), text).map_err(|e| format!("Could not write {name}: {e}"))
+        let file = stage.join(name);
+        std::fs::write(&file, text).map_err(|e| file_error("err.write", &file, e))
     };
     write("version.txt", format!("{version}\r\nsrc.zip sha256 {hash}\r\n"))?;
     let rust = crate::build_tools::rust_command(rust, "rustc")
@@ -290,20 +292,21 @@ fn write_notes(dir: &Path, stage: &Path, rust: &Rust, version: &str, hash: &str,
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
         .unwrap_or_default();
     let larp = crate::update::sha256(&stage.join(r"bin\larp.exe"))?;
+    // BUILD.txt stays English in every language, as the package's other notes.
     let mut lines = vec![
-        "CNF (larp) built by Kira from its author's src.zip.".to_owned(),
-        format!("Version: {version} (the newest file in the source)"),
+        "CNF (larp) built by Kira from its author's src.zip.".to_owned(), // i18n: data
+        format!("Version: {version} (the newest file in the source)"), // i18n: data
         format!("src.zip sha256: {hash}"),
-        format!("Built: {} UTC with {rust}, cargo build --release --locked -p larp, static C runtime", crate::profiles::stamp()),
+        format!("Built: {} UTC with {rust}, cargo build --release --locked -p larp, static C runtime", crate::profiles::stamp()), // i18n: data
         format!("larp.exe sha256: {larp}"),
-        format!("Replacement shaders: {shaders} (compiled by Microsoft's dxc)"),
+        format!("Replacement shaders: {shaders} (compiled by Microsoft's dxc)"), // i18n: data
         format!("SDL3.dll: SDL {SDL_VERSION}, {SDL_URL}"),
         format!("D3D12\\D3D12Core.dll: Agility SDK {}, {}", crate::runtimes::D3D12_VERSION, crate::runtimes::D3D12_PACKAGE),
-        "Build scripts:".to_owned(),
+        "Build scripts:".to_owned(), // i18n: data
     ];
     lines.extend(scripts.iter().map(|s| format!("  {s}")));
-    lines.push("Nothing of the author's prebuilt larp.zip is in this package.".to_owned());
-    lines.push("License: GPL-3.0-or-later (LICENSE); the source is the src.zip named above.".to_owned());
+    lines.push("Nothing of the author's prebuilt larp.zip is in this package.".to_owned()); // i18n: data
+    lines.push("License: GPL-3.0-or-later (LICENSE); the source is the src.zip named above.".to_owned()); // i18n: data
     write("BUILD.txt", lines.join("\r\n") + "\r\n")
 }
 

@@ -2,8 +2,11 @@
 //! the game ends. Only a window Kira hid itself is brought back to the front, so a window the player opened
 //! from the tray is left as it is.
 
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+
+use crate::lang::{tr, trf};
 
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -28,13 +31,16 @@ pub enum Action {
     Quit,
 }
 
-/// The tray menu: entry id, text and action, in the order shown.
+/// The tray menu: entry id, text key and action, in the order shown.
 const MENU: [(&str, &str, Action); 4] = [
-    ("show", "Show Kira", Action::Show),
-    ("console", "Show console", Action::Console),
-    ("stop", "Stop the game", Action::Stop),
-    ("quit", "Quit Kira", Action::Quit),
+    ("show", "tray.show", Action::Show),
+    ("console", "tray.console", Action::Console),
+    ("stop", "tray.stop", Action::Stop),
+    ("quit", "tray.quit", Action::Quit),
 ];
+
+/// The running game's name, for the tooltip when the language changes during a run.
+static RUNNING: Mutex<String> = Mutex::new(String::new());
 
 /// What the tray asks of the launcher: whether the game still runs, stop it, open the console window.
 pub struct Hooks {
@@ -59,7 +65,28 @@ fn first_menu_handler() -> bool {
 }
 
 fn text(e: tauri::Error) -> String {
-    format!("The tray icon could not be made: {e}")
+    trf("tray.failed", &[("error", &e)])
+}
+
+/// The tray menu in Kira's language.
+fn menu(app: &AppHandle) -> Result<Menu<tauri::Wry>, String> {
+    let mut items = Vec::new();
+    for (id, key, _) in MENU {
+        items.push(MenuItem::with_id(app, id, tr(key), true, None::<&str>).map_err(text)?);
+    }
+    let refs: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> = items.iter().map(|i| i as _).collect();
+    Menu::with_items(app, &refs).map_err(text)
+}
+
+fn tooltip() -> String {
+    trf("tray.running", &[("name", &*RUNNING.lock().unwrap_or_else(|e| e.into_inner()))])
+}
+
+/// After a language switch: the tray icon of a running game gets its menu and tooltip in the new language.
+pub fn relabel(app: &AppHandle) -> Result<(), String> {
+    let Some(tray) = app.tray_by_id(TRAY) else { return Ok(()) };
+    tray.set_menu(Some(menu(app)?)).map_err(text)?;
+    tray.set_tooltip(Some(tooltip())).map_err(text)
 }
 
 /// Shows Kira's main window in front; the player has it now, so the game's end leaves it alone.
@@ -76,12 +103,8 @@ pub fn show_window(app: &AppHandle) {
 pub fn hide_for_run(app: &AppHandle, label: &str, hooks: Hooks) -> Result<(), String> {
     let Hooks { running, stop, console } = hooks;
     drop(app.remove_tray_by_id(TRAY)); // one left by an earlier run
-    let mut items = Vec::new();
-    for (id, name, _) in MENU {
-        items.push(MenuItem::with_id(app, id, name, true, None::<&str>).map_err(text)?);
-    }
-    let refs: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> = items.iter().map(|i| i as _).collect();
-    let menu = Menu::with_items(app, &refs).map_err(text)?;
+    *RUNNING.lock().unwrap_or_else(|e| e.into_inner()) = label.to_owned();
+    let menu = menu(app)?;
     if first_menu_handler() {
         app.on_menu_event(move |app, event| match action(event.id().as_ref()) {
             Some(Action::Show) => show_window(app),
@@ -94,7 +117,7 @@ pub fn hide_for_run(app: &AppHandle, label: &str, hooks: Hooks) -> Result<(), St
     let mut builder = TrayIconBuilder::with_id(TRAY)
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .tooltip(format!("Kira: {label} is running"))
+        .tooltip(tooltip())
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
                 show_window(tray.app_handle());
@@ -104,8 +127,8 @@ pub fn hide_for_run(app: &AppHandle, label: &str, hooks: Hooks) -> Result<(), St
         builder = builder.icon(icon.clone());
     }
     builder.build(app).map_err(text)?;
-    let window = app.get_webview_window("main").ok_or("Kira's window was not found.")?;
-    window.hide().map_err(|e| format!("Kira's window could not be hidden: {e}"))?;
+    let window = app.get_webview_window("main").ok_or_else(|| tr("tray.no.window"))?;
+    window.hide().map_err(|e| trf("tray.not.hidden", &[("error", &e)]))?;
     HIDDEN.store(true, Ordering::SeqCst);
     let app = app.clone();
     std::thread::spawn(move || {
@@ -135,6 +158,13 @@ mod tests {
         assert_eq!(action("stop"), Some(Action::Stop));
         assert_eq!(action("quit"), Some(Action::Quit));
         assert_eq!(action("other"), None);
+    }
+
+    #[test]
+    fn menu_texts_come_from_the_language_files() {
+        for (id, key, _) in MENU {
+            assert_ne!(tr(key), key, "the {id} entry's text {key} is not in en.json");
+        }
     }
 
     #[test]

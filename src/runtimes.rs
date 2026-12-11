@@ -16,13 +16,17 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::Choices;
 use crate::gpu::Maker;
+use crate::lang::{file_error, tr, trf};
 use crate::launch::CREATE_NO_WINDOW;
 use crate::update::Phase;
 
 /// Where one runtime comes from and how it is started.
 pub struct Source {
     pub id: &'static str,
+    /// Its English name: Kira's own lines, crashes.log and playtime.json keep this one.
     pub name: &'static str,
+    /// The key of its name as the pages show it, the same as PLAY's ([`shown_name`]).
+    pub key: &'static str,
     /// The release list (Forgejo and GitHub answer with the same fields).
     pub api: &'static str,
     /// The program's file name in the runtime's folder.
@@ -62,6 +66,7 @@ pub const SOURCES: [Source; 6] = [
     Source {
         id: "darner",
         name: "Darner (official)",
+        key: "run.darner",
         api: "https://git.gtahub.st/api/v1/repos/TrustNo1/Darner/releases?limit=10",
         exe: "darner.exe",
         asset: "darner.exe",
@@ -74,6 +79,7 @@ pub const SOURCES: [Source; 6] = [
     Source {
         id: "revictory",
         name: "ReVIctory",
+        key: "run.revictory",
         api: "https://api.github.com/repos/ReTerryDavis/ReVIctory/releases?per_page=10",
         exe: "victory.exe",
         asset: "victory.exe",
@@ -94,6 +100,7 @@ pub const SOURCES: [Source; 6] = [
     Source {
         id: "larp",
         name: "LarpCity",
+        key: "cnf.v.larp",
         api: "https://git.larpcity.xyz/api/v1/repos/larpcity/larp/releases?limit=50",
         exe: "larp.exe",
         // larp's Radeon build (from its release/amd-v<version> branches; amd-test is no longer used,
@@ -112,8 +119,8 @@ pub const SOURCES: [Source; 6] = [
         package: false,
         links: &[
             ("LarpCity", "https://larpcity.xyz"),
-            ("Releases", "https://git.larpcity.xyz/larpcity/larp/releases"),
-            ("Wiki", "https://larpcity.xyz/wiki/"),
+            ("Releases", "https://git.larpcity.xyz/larpcity/larp/releases"), // i18n: name
+            ("Wiki", "https://larpcity.xyz/wiki/"),                            // i18n: name
         ],
     },
     // CNF AMD optimized: iceboerg00/larp-amd, a fork for Radeon cards. Its release has the whole
@@ -123,6 +130,7 @@ pub const SOURCES: [Source; 6] = [
     Source {
         id: "cnf-amd",
         name: "CNF AMD",
+        key: "cnf.v.amd.name",
         api: "https://api.github.com/repos/iceboerg00/larp-amd/releases?per_page=10",
         exe: r"bin\larp.exe",
         asset: "larp-amd-*.zip",
@@ -141,6 +149,7 @@ pub const SOURCES: [Source; 6] = [
     Source {
         id: "larp-neo",
         name: "LarpCity Neo",
+        key: "cnf.v.neo",
         api: "https://git.larpcity.xyz/api/v1/repos/larpcity/larpcity-neo/releases?limit=20",
         exe: r"bin\larp.exe",
         asset: "larpcity-neo-*-windows-amd-FULL.zip",
@@ -150,8 +159,8 @@ pub const SOURCES: [Source; 6] = [
         package: true,
         links: &[
             ("LarpCity", "https://larpcity.xyz"),
-            ("Releases", "https://git.larpcity.xyz/larpcity/larpcity-neo/releases"),
-            ("Wiki", "https://larpcity.xyz/wiki/"),
+            ("Releases", "https://git.larpcity.xyz/larpcity/larpcity-neo/releases"), // i18n: name
+            ("Wiki", "https://larpcity.xyz/wiki/"),                                   // i18n: name
         ],
     },
     // CNF Original: the author ("cnf" on Fluxer) has no repository and no release feed, only posts
@@ -161,6 +170,7 @@ pub const SOURCES: [Source; 6] = [
     Source {
         id: "cnf",
         name: "CNF Original",
+        key: "cnf.v.original.name",
         api: "",
         exe: r"bin\larp.exe",
         asset: "cnf-*.zip",
@@ -253,12 +263,35 @@ fn is_test_release(json: &str, asset: &str, tag: &str) -> bool {
 
 /// The card's sentence when the chosen build comes only as test releases.
 fn only_test_note(src: &Source, picked: Option<Maker>) -> String {
-    let what = match picked {
-        Some(Maker::Amd) => format!("{}'s AMD build", src.name),
-        Some(_) => format!("{}'s NVIDIA build", src.name),
-        None => src.name.to_owned(),
+    let key = match picked {
+        Some(Maker::Amd) => "rt.p.only.amd",
+        Some(_) => "rt.p.only.nvidia",
+        None => "rt.p.only.test",
     };
-    format!("{what} comes only as test releases: turn on Test releases to get it.")
+    trf(key, &[("name", &shown_name(src))])
+}
+
+/// Runtime `src`'s name in Kira's language, as PLAY shows it ("CNF AMD optimized").
+pub fn shown_name(src: &Source) -> String {
+    tr(src.key)
+}
+
+/// A run's stored name in Kira's language: crashes.log and playtime.json keep the English start name
+/// (or PLAY's English name); an added build's repository and any other name stay as stored.
+pub fn shown_run(stored: &str) -> String {
+    SOURCES
+        .iter()
+        .find(|s| s.name == stored || crate::lang::english(|| tr(s.key)) == stored)
+        .map_or_else(|| stored.to_owned(), shown_name)
+}
+
+/// The statuses for the pages: the built-in runtimes named in Kira's language (the kept list stays English).
+pub fn shown(shared: &Shared) -> Vec<Status> {
+    let mut list = shared.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    for (status, src) in list.iter_mut().zip(SOURCES.iter()) {
+        status.name = shown_name(src);
+    }
+    list
 }
 
 /// Microsoft's D3D12 runtime (Agility SDK) 1.620.2: larp.exe asks Windows for SDK version 620
@@ -348,15 +381,15 @@ fn fill_digest(release: &mut Release) -> Result<(), String> {
     }
     let mut texts = Vec::new();
     for url in &release.sums {
-        let out = curl().args(["--max-time", "30"]).arg(url).output().map_err(|e| format!("Could not run curl: {e}"))?;
+        let out = curl().args(["--max-time", "30"]).arg(url).output().map_err(|e| trf("err.curl", &[("error", &e)]))?;
         if !out.status.success() {
-            let said = String::from_utf8_lossy(&out.stderr).trim().to_owned();
-            return Err(format!("The release's checksum file could not be read ({said})."));
+            let said = String::from_utf8_lossy(&out.stderr);
+            return Err(curl_failed(&said, |said| trf("rt.err.sums.read", &[("said", &said)])));
         }
         texts.push(String::from_utf8_lossy(&out.stdout).into_owned());
     }
     let sum = texts.iter().find_map(|text| sum_for(text, &release.name));
-    release.digest = Some(sum.ok_or_else(|| format!("The release's checksum files do not list {}, so Kira does not install it.", release.name))?);
+    release.digest = Some(sum.ok_or_else(|| trf("rt.err.sums.missing", &[("name", &release.name)]))?);
     Ok(())
 }
 
@@ -378,7 +411,7 @@ fn asset_fits(name: &str, asset: &str) -> bool {
 /// `prereleases`) and has an asset that fits `asset`.
 pub fn parse_newest(json: &str, asset: &str, prereleases: bool) -> Result<Release, String> {
     let exe = asset.trim_start_matches('*');
-    let list: Vec<Answer> = serde_json::from_str(json).map_err(|e| format!("The release page's answer was not understood: {e}"))?;
+    let list: Vec<Answer> = serde_json::from_str(json).map_err(|e| trf("rt.err.page.parse", &[("error", &e)]))?;
     let usable = list.into_iter().filter(|r| !r.draft && (prereleases || !r.prerelease));
     let found = usable.filter_map(|r| {
         let is_sums = |a: &&AssetAnswer| SUMS_FILES.iter().any(|f| a.name.eq_ignore_ascii_case(f));
@@ -396,13 +429,26 @@ pub fn parse_newest(json: &str, asset: &str, prereleases: bool) -> Result<Releas
     });
     let mut found: Vec<Release> = found.collect();
     found.sort_by(|a, b| b.published.cmp(&a.published));
-    found.into_iter().next().ok_or_else(|| format!("No release with {exe} was found."))
+    found.into_iter().next().ok_or_else(|| trf("rt.err.no.release", &[("exe", &exe)]))
 }
 
 pub fn curl() -> Command {
     let mut cmd = curl_any();
     cmd.arg("--fail");
     cmd
+}
+
+/// The error for a failed curl call that `said` this on stderr: in plain words when the site
+/// refused the download for a while (403 or 429, as Cloudflare answers for a moment), else
+/// `otherwise` with curl's own words.
+pub fn curl_failed(said: &str, otherwise: impl FnOnce(&str) -> String) -> String {
+    let said = said.trim();
+    if refused(said) { tr("dl.refused") } else { otherwise(said) }
+}
+
+/// curl `--fail` says "The requested URL returned error: 403" (older versions add the reason).
+fn refused(said: &str) -> bool {
+    ["error: 403", "error: 429"].iter().any(|code| said.contains(code))
 }
 
 /// curl without `--fail`: the caller reads the answer's status itself (github.rs).
@@ -518,7 +564,7 @@ pub fn set(shared: &Shared, i: usize, change: impl FnOnce(&mut Status)) {
 }
 
 fn index(id: &str) -> Result<usize, String> {
-    SOURCES.iter().position(|s| s.id == id).ok_or_else(|| format!("There is no runtime \"{id}\"."))
+    SOURCES.iter().position(|s| s.id == id).ok_or_else(|| trf("err.no.runtime", &[("id", &id)]))
 }
 
 pub fn working(shared: &Shared) -> bool {
@@ -550,7 +596,7 @@ pub fn check_runtime(shared: &Shared, id: &str, choices: &Arc<Mutex<Choices>>) -
     }
     let i = index(id)?;
     if from_file(&SOURCES[i]) {
-        return Err(format!("{} has no release page.", SOURCES[i].name));
+        return Err(trf("err.no.release.page", &[("name", &shown_name(&SOURCES[i]))]));
     }
     check_one(shared, i, choices, false);
     Ok(())
@@ -633,10 +679,10 @@ pub fn install(shared: &Shared, id: &str) -> Result<(), String> {
     }
     let i = index(id)?;
     if from_file(&SOURCES[i]) {
-        return Err(format!("{} has no release page: install it from a file.", SOURCES[i].name));
+        return Err(trf("rt.err.from.file", &[("name", &shown_name(&SOURCES[i]))]));
     }
     let release = shared.lock().unwrap_or_else(|e| e.into_inner())[i].release.clone();
-    let release = release.ok_or("Check for new versions first.")?;
+    let release = release.ok_or_else(|| tr("rt.err.check.first"))?;
     set(shared, i, |s| {
         s.phase = Phase::Downloading;
         s.done = 0;
@@ -664,10 +710,10 @@ pub fn install(shared: &Shared, id: &str) -> Result<(), String> {
 }
 
 fn install_now(shared: &Shared, i: usize, src: &Source, release: &Release) -> Result<(), String> {
-    let target = dir(src).ok_or("LOCALAPPDATA is not set.")?;
+    let target = dir(src).ok_or_else(|| tr("err.localappdata"))?;
     let work = target.with_file_name(format!(".download-{}", src.id));
     let _ = std::fs::remove_dir_all(&work);
-    std::fs::create_dir_all(&work).map_err(|e| format!("Could not create {}: {e}", work.display()))?;
+    std::fs::create_dir_all(&work).map_err(|e| file_error("err.create", &work, e))?;
     if src.package {
         let result = install_package(shared, i, src, release, &work, &target);
         let _ = std::fs::remove_dir_all(&work);
@@ -695,7 +741,8 @@ fn install_now(shared: &Shared, i: usize, src: &Source, release: &Release) -> Re
         });
     }
     crate::update::swap(&work, &target, &[src.exe])?;
-    std::fs::write(target.join("version.txt"), &release.tag).map_err(|e| format!("Could not write version.txt: {e}"))?;
+    let version = target.join("version.txt");
+    std::fs::write(&version, &release.tag).map_err(|e| file_error("err.write", &version, e))?;
     let _ = std::fs::remove_file(target.join(format!("{}.old", src.exe))); // still running: removed at the next install
     let _ = std::fs::remove_dir_all(&work);
     Ok(())
@@ -712,9 +759,10 @@ fn install_package(shared: &Shared, i: usize, src: &Source, release: &Release, w
     untar(&zip, &[], &unpacked)?;
     let _ = std::fs::remove_file(&zip);
     let root = crate::package::package_root(&unpacked, src.exe)
-        .ok_or_else(|| format!("The release's package has no {}.", src.exe))?;
+        .ok_or_else(|| trf("rt.err.package.no.exe", &[("exe", &src.exe)]))?;
     is_program(&root.join(src.exe))?;
-    std::fs::write(root.join("version.txt"), &release.tag).map_err(|e| format!("Could not write version.txt: {e}"))?;
+    let version = root.join("version.txt");
+    std::fs::write(&version, &release.tag).map_err(|e| file_error("err.write", &version, e))?;
     crate::package::put_in_place(&root, target)
 }
 
@@ -723,13 +771,13 @@ fn install_package(shared: &Shared, i: usize, src: &Source, release: &Release, w
 pub fn install_file(shared: &Shared, id: &str, zip: PathBuf, lines: &Arc<Mutex<crate::launch::Lines>>) -> Result<(), String> {
     let i = index(id)?;
     if !from_file(&SOURCES[i]) {
-        return Err(format!("{} is installed from its release page.", SOURCES[i].name));
+        return Err(trf("rt.err.from.page", &[("name", &shown_name(&SOURCES[i]))]));
     }
     set(shared, i, |s| {
         s.phase = Phase::Installing;
         s.done = 0;
         s.total = 0;
-        s.note = Some("Unpacking the package".into());
+        s.note = Some(tr("rt.p.unpack"));
     });
     let shared = shared.clone();
     let lines = lines.clone();
@@ -757,14 +805,14 @@ pub fn install_file(shared: &Shared, id: &str, zip: PathBuf, lines: &Arc<Mutex<c
 }
 
 fn install_file_now(shared: &Shared, i: usize, src: &Source, zip: &Path) -> Result<(), String> {
-    let target = dir(src).ok_or("LOCALAPPDATA is not set.")?;
+    let target = dir(src).ok_or_else(|| tr("err.localappdata"))?;
     let work = target.with_file_name(format!(".download-{}", src.id));
     let _ = std::fs::remove_dir_all(&work);
     let result = (|| {
         let unpacked = work.join("package");
         untar(zip, &[], &unpacked)?;
         let root = crate::package::package_root(&unpacked, src.exe)
-            .ok_or_else(|| format!("This file is neither CNF's src.zip nor a CNF package: it has no {}.", src.exe))?;
+            .ok_or_else(|| trf("rt.err.not.cnf", &[("exe", &src.exe)]))?;
         install_root(shared, i, src, &root, &target)
     })();
     let _ = std::fs::remove_dir_all(&work);
@@ -773,11 +821,11 @@ fn install_file_now(shared: &Shared, i: usize, src: &Source, zip: &Path) -> Resu
 
 /// Builds the author's src.zip, installs the result and removes the build's work folder (its downloads stay).
 fn build_and_install(shared: &Shared, i: usize, src: &Source, zip: &Path, lines: &Arc<Mutex<crate::launch::Lines>>) -> Result<(), String> {
-    let target = dir(src).ok_or("LOCALAPPDATA is not set.")?;
+    let target = dir(src).ok_or_else(|| tr("err.localappdata"))?;
     let (stage, job) = crate::cnf_build::build(shared, i, zip, lines)?;
     // A first install: `runtimes\` may not exist yet (a zip install makes it with its unpack folder).
     if let Some(parent) = target.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("Could not create {}: {e}", parent.display()))?;
+        std::fs::create_dir_all(parent).map_err(|e| file_error("err.create", parent, e))?;
     }
     install_root(shared, i, src, &stage, &target)?;
     let _ = std::fs::remove_dir_all(&job); // the next build of another source starts clean anyway
@@ -792,7 +840,7 @@ fn install_root(shared: &Shared, i: usize, src: &Source, root: &Path, target: &P
     fsr_files(shared, i, &root.join("bin").join("fsr"), &target.join("bin").join("fsr"))?;
     set(shared, i, |s| {
         s.phase = Phase::Installing;
-        s.note = Some("Putting it in place".into());
+        s.note = Some(tr("rt.p.place"));
     });
     crate::package::put_in_place(root, target)
 }
@@ -800,13 +848,13 @@ fn install_root(shared: &Shared, i: usize, src: &Source, root: &Path, target: &P
 /// AMD's FSR files into `into`: taken from `old` (the version installed before) when their checksum
 /// fits, else downloaded (the files and checksums CNF's own libraries.ps1 names, FidelityFX 2.4.0).
 fn fsr_files(shared: &Shared, i: usize, into: &Path, old: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(into).map_err(|e| format!("Could not create {}: {e}", into.display()))?;
+    std::fs::create_dir_all(into).map_err(|e| file_error("err.create", into, e))?;
     for (name, want) in FSR_FILES {
         let (file, before) = (into.join(name), old.join(name));
         if has_hash(&before, want, crate::update::sha256) && std::fs::copy(&before, &file).is_ok() {
             continue;
         }
-        let what = format!("AMD's {name}");
+        let what = trf("rt.p.amd.file", &[("name", &name)]);
         fetch(shared, i, &what, &format!("{FSR_BASE}/{name}"), &file, 0, Some((want, crate::update::sha256)))?;
     }
     Ok(())
@@ -821,14 +869,14 @@ pub fn download(shared: &Shared, i: usize, url: &str, to: &Path) -> Result<(), S
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("Could not run curl: {e}"))?;
+        .map_err(|e| trf("err.curl", &[("error", &e)]))?;
     let ended = loop {
         let size = std::fs::metadata(to).map(|m| m.len()).unwrap_or(0);
         set(shared, i, |s| s.done = size);
         match child.try_wait() {
             Ok(Some(code)) => break code,
             Ok(None) => std::thread::sleep(Duration::from_millis(200)),
-            Err(e) => return Err(format!("Lost the download: {e}")),
+            Err(e) => return Err(trf("dl.lost", &[("error", &e)])),
         }
     };
     if ended.success() {
@@ -838,19 +886,19 @@ pub fn download(shared: &Shared, i: usize, url: &str, to: &Path) -> Result<(), S
     if let Some(mut err) = child.stderr.take() {
         let _ = std::io::Read::read_to_string(&mut err, &mut said);
     }
-    Err(format!("The download failed: {}", said.trim()))
+    Err(curl_failed(&said, |said| trf("dl.failed", &[("error", &said)])))
 }
 
 /// The download has the release's size and its SHA-256 when the page gives one.
 pub fn check_download(file: &Path, release: &Release) -> Result<(), String> {
-    let size = std::fs::metadata(file).map_err(|e| format!("The download is missing: {e}"))?.len();
+    let size = std::fs::metadata(file).map_err(|e| trf("dl.missing", &[("error", &e)]))?.len();
     if size != release.size {
-        return Err(format!("The download has {size} bytes, the release {} bytes.", release.size));
+        return Err(trf("dl.size", &[("size", &size), ("want", &release.size)]));
     }
     if let Some(want) = release.digest.as_deref().and_then(|d| d.strip_prefix("sha256:")) {
         let got = crate::update::sha256(file)?;
         if !got.eq_ignore_ascii_case(want) {
-            return Err("The download does not match the release's checksum.".into());
+            return Err(tr("dl.checksum"));
         }
     }
     Ok(())
@@ -861,7 +909,7 @@ pub fn is_program(file: &Path) -> Result<(), String> {
     let mut head = [0u8; 2];
     let read = std::fs::File::open(file).and_then(|mut f| std::io::Read::read_exact(&mut f, &mut head));
     if read.is_err() || &head != b"MZ" {
-        return Err("The download is not a Windows program.".into());
+        return Err(tr("rt.err.not.program"));
     }
     Ok(())
 }
@@ -875,14 +923,14 @@ fn unzip_program(archive: &Path, exe: &str, to: &Path) -> Result<(), String> {
     // when nothing fits; the zip's checksum was already right, so that means `exe` is not in it.
     if untar(archive, &[&format!("*{exe}")], &unpacked).is_err() {
         let _ = std::fs::remove_dir_all(&unpacked);
-        return Err(format!("The release's zip has no {exe}."));
+        return Err(trf("rt.err.zip.no.exe", &[("exe", &exe)]));
     }
     let mut found = Vec::new();
     files_named(&unpacked, exe, &mut found);
     let result = match found.as_slice() {
-        [one] => std::fs::rename(one, to).map_err(|e| format!("Could not put {exe} in place: {e}")),
-        [] => Err(format!("The release's zip has no {exe}.")),
-        _ => Err(format!("The release's zip has more than one {exe}.")),
+        [one] => std::fs::rename(one, to).map_err(|e| file_error("err.place", Path::new(exe), e)),
+        [] => Err(trf("rt.err.zip.no.exe", &[("exe", &exe)])),
+        _ => Err(trf("rt.err.zip.many", &[("exe", &exe)])),
     };
     let _ = std::fs::remove_dir_all(&unpacked);
     result
@@ -944,7 +992,7 @@ fn layer_files(shared: &Shared, i: usize, target: &Path, tag: &str) -> Result<()
     for (name, want) in FSR_FILES {
         let file = fsr.join(name);
         if !has_hash(&file, want, crate::update::sha256) {
-            let what = format!("AMD's {name}");
+            let what = trf("rt.p.amd.file", &[("name", &name)]);
             fetch(shared, i, &what, &format!("{FSR_BASE}/{name}"), &file, 0, Some((want, crate::update::sha256)))?;
         }
     }
@@ -961,18 +1009,18 @@ fn d3d12_runtime(shared: &Shared, i: usize, target: &Path) -> Result<(), String>
         return Ok(());
     }
     let package = target.join(".d3d12.nupkg");
-    let what = format!("Microsoft's Direct3D 12 runtime {D3D12_VERSION}");
+    let what = trf("rt.p.d3d12", &[("version", &D3D12_VERSION)]);
     let want = Some((D3D12_PACKAGE_SHA512, crate::update::sha512 as Hasher));
     fetch(shared, i, &what, D3D12_PACKAGE, &package, D3D12_PACKAGE_SIZE, want)?;
     let unpacked = target.join(".d3d12");
     let result = untar(&package, &[D3D12_CORE], &unpacked).and_then(|()| {
         if !unpacked.join(D3D12_CORE).is_file() {
-            return Err(format!("{D3D12_CORE} is not in the package."));
+            return Err(trf("rt.err.not.in.package", &[("file", &D3D12_CORE)]));
         }
-        std::fs::create_dir_all(&d3d12).map_err(|e| format!("Could not create {}: {e}", d3d12.display()))?;
-        std::fs::rename(unpacked.join(D3D12_CORE), d3d12.join("D3D12Core.dll"))
-            .map_err(|e| format!("Could not put D3D12Core.dll in place: {e}"))?;
-        std::fs::write(&marker, D3D12_VERSION).map_err(|e| format!("Could not write {}: {e}", marker.display()))
+        std::fs::create_dir_all(&d3d12).map_err(|e| file_error("err.create", &d3d12, e))?;
+        let core = d3d12.join("D3D12Core.dll");
+        std::fs::rename(unpacked.join(D3D12_CORE), &core).map_err(|e| file_error("err.place", &core, e))?;
+        std::fs::write(&marker, D3D12_VERSION).map_err(|e| file_error("err.write", &marker, e))
     });
     let _ = std::fs::remove_file(&package);
     let _ = std::fs::remove_dir_all(&unpacked);
@@ -988,17 +1036,17 @@ fn shader_replace(shared: &Shared, i: usize, target: &Path, tag: &str) -> Result
     if out.is_dir() && std::fs::read_to_string(&marker).is_ok_and(|t| t.trim() == tag) {
         return Ok(());
     }
-    let dxc = dxc().ok_or("larp's shaders need Microsoft's shader compiler dxc.exe from the Windows SDK, which was not found.")?;
+    let dxc = dxc().ok_or_else(|| tr("rt.err.no.dxc"))?;
     let zip = target.join(".larp-source.zip");
-    fetch(shared, i, &format!("larp's shader sources ({tag})"), &format!("{LARP_SOURCE}{tag}.zip"), &zip, 0, None)?;
+    fetch(shared, i, &trf("rt.p.larp.src", &[("tag", &tag)]), &format!("{LARP_SOURCE}{tag}.zip"), &zip, 0, None)?;
     let unpacked = target.join(".larp-source");
     let _ = std::fs::remove_dir_all(&unpacked);
     let result = untar(&zip, &["*/shaders/*"], &unpacked).and_then(|()| {
         let top = std::fs::read_dir(&unpacked).ok().and_then(|mut d| d.next()).and_then(Result::ok);
-        let sources = top.ok_or("The source package was empty.")?.path().join("shaders").join("replace");
+        let sources = top.ok_or_else(|| tr("rt.err.src.empty"))?.path().join("shaders").join("replace");
         let _ = std::fs::remove_dir_all(&out);
         compile_all(shared, i, &dxc, &sources, &out)?;
-        std::fs::write(&marker, tag).map_err(|e| format!("Could not write {}: {e}", marker.display()))
+        std::fs::write(&marker, tag).map_err(|e| file_error("err.write", &marker, e))
     });
     let _ = std::fs::remove_file(&zip);
     let _ = std::fs::remove_dir_all(&unpacked);
@@ -1033,9 +1081,9 @@ fn shader_profile(name: &str) -> Option<&'static str> {
 
 /// Every `.hlsl` in `sources` compiled into `out` as `.dxil`; `.views` and `.interface` copied.
 fn compile_all(shared: &Shared, i: usize, dxc: &Path, sources: &Path, out: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(out).map_err(|e| format!("Could not create {}: {e}", out.display()))?;
+    std::fs::create_dir_all(out).map_err(|e| file_error("err.create", out, e))?;
     let mut files: Vec<PathBuf> = std::fs::read_dir(sources)
-        .map_err(|e| format!("The shader sources are missing: {e}"))?
+        .map_err(|e| trf("rt.err.shader.src", &[("error", &e)]))?
         .flatten()
         .map(|e| e.path())
         .collect();
@@ -1050,13 +1098,13 @@ fn compile_all(shared: &Shared, i: usize, dxc: &Path, sources: &Path, out: &Path
         let Some(profile) = shader_profile(name) else { continue };
         match kind {
             "views" | "interface" => {
-                std::fs::copy(path, out.join(format!("{name}.{kind}"))).map_err(|e| format!("Could not copy {name}.{kind}: {e}"))?;
+                std::fs::copy(path, out.join(format!("{name}.{kind}"))).map_err(|e| file_error("err.copy", path, e))?;
             }
             "hlsl" => {
                 done += 1;
                 set(shared, i, |s| {
                     s.phase = Phase::Installing;
-                    s.note = Some(format!("Compiling larp's shaders ({done} of {shaders})"));
+                    s.note = Some(trf("rt.p.shaders", &[("done", &done), ("total", &shaders)]));
                 });
                 compile(dxc, path, &out.join(format!("{name}.dxil")), profile)?;
             }
@@ -1064,7 +1112,7 @@ fn compile_all(shared: &Shared, i: usize, dxc: &Path, sources: &Path, out: &Path
         }
     }
     if done == 0 {
-        return Err("larp's source package has no shaders to compile.".into());
+        return Err(tr("rt.err.no.shaders"));
     }
     Ok(())
 }
@@ -1078,19 +1126,20 @@ fn compile(dxc: &Path, from: &Path, to: &Path, profile: &str) -> Result<(), Stri
         .stdin(Stdio::null())
         .creation_flags(CREATE_NO_WINDOW)
         .output()
-        .map_err(|e| format!("Could not run dxc: {e}"))?;
+        .map_err(|e| trf("rt.err.dxc.run", &[("error", &e)]))?;
     if !run.status.success() {
         let name = from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let said = String::from_utf8_lossy(&run.stderr);
-        return Err(format!("dxc could not compile {name}: {}", said.lines().next().unwrap_or("").trim()));
+        let first = said.lines().next().unwrap_or("").trim();
+        return Err(trf("rt.err.dxc.compile", &[("name", &name), ("error", &first)]));
     }
     Ok(())
 }
 
 /// Downloads `url` to `to` (through `<to>.part`); with `want`, keeps it only with that checksum.
 pub(crate) fn fetch(shared: &Shared, i: usize, what: &str, url: &str, to: &Path, size: u64, want: Option<(&str, Hasher)>) -> Result<(), String> {
-    let folder = to.parent().ok_or("The file has no folder.")?;
-    std::fs::create_dir_all(folder).map_err(|e| format!("Could not create {}: {e}", folder.display()))?;
+    let folder = to.parent().ok_or_else(|| tr("rt.err.no.folder"))?;
+    std::fs::create_dir_all(folder).map_err(|e| file_error("err.create", folder, e))?;
     let part = to.with_extension("part");
     set(shared, i, |s| {
         s.phase = Phase::Downloading;
@@ -1103,9 +1152,9 @@ pub(crate) fn fetch(shared: &Shared, i: usize, what: &str, url: &str, to: &Path,
         && !has_hash(&part, want, hash)
     {
         let _ = std::fs::remove_file(&part);
-        return Err(format!("{what} does not match its checksum: not kept."));
+        return Err(trf("rt.err.fetch.sum", &[("what", &what)]));
     }
-    std::fs::rename(&part, to).map_err(|e| format!("Could not put {} in place: {e}", to.display()))
+    std::fs::rename(&part, to).map_err(|e| file_error("err.place", to, e))
 }
 
 /// Unpacks the members of the zip `archive` (a .nupkg is a zip) that match `patterns` (all of
@@ -1120,7 +1169,7 @@ pub fn tar() -> Command {
 }
 
 pub fn untar(archive: &Path, patterns: &[&str], to: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(to).map_err(|e| format!("Could not create {}: {e}", to.display()))?;
+    std::fs::create_dir_all(to).map_err(|e| file_error("err.create", to, e))?;
     let status = tar()
         .arg("-xf")
         .arg(archive)
@@ -1130,10 +1179,12 @@ pub fn untar(archive: &Path, patterns: &[&str], to: &Path) -> Result<(), String>
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
-        .map_err(|e| format!("Could not run tar: {e}"))?;
+        .map_err(|e| trf("err.tar", &[("error", &e)]))?;
     if !status.success() {
-        let what = if patterns.is_empty() { "The package".to_owned() } else { patterns.join(", ") };
-        return Err(format!("{what} could not be unpacked from {}.", archive.display()));
+        if patterns.is_empty() {
+            return Err(trf("rt.err.unpack.package", &[("path", &archive.display())]));
+        }
+        return Err(trf("rt.err.unpack", &[("what", &patterns.join(", ")), ("path", &archive.display())]));
     }
     Ok(())
 }
@@ -1145,7 +1196,7 @@ pub fn remove(shared: &Shared, id: &str) -> Result<(), String> {
     }
     let i = index(id)?;
     let src = &SOURCES[i];
-    let target = dir(src).ok_or("LOCALAPPDATA is not set.")?;
+    let target = dir(src).ok_or_else(|| tr("err.localappdata"))?;
     if src.package {
         crate::package::remove(&target)?;
         forget(shared, i);
@@ -1155,13 +1206,13 @@ pub fn remove(shared: &Shared, id: &str) -> Result<(), String> {
     for name in own.into_iter().chain(neighbours(src)) {
         let path = target.join(&name);
         if path.exists() {
-            std::fs::remove_file(&path).map_err(|e| format!("Could not remove {}: {e}", path.display()))?;
+            std::fs::remove_file(&path).map_err(|e| file_error("err.remove", &path, e))?;
         }
     }
     if src.layer_files {
         let compiled = target.join("shader-replace"); // made by Kira at the install, nothing else in it
         if compiled.exists() {
-            std::fs::remove_dir_all(&compiled).map_err(|e| format!("Could not remove {}: {e}", compiled.display()))?;
+            std::fs::remove_dir_all(&compiled).map_err(|e| file_error("err.remove", &compiled, e))?;
         }
     }
     for folder in ["D3D12", "fidelityfx"] {
@@ -1231,6 +1282,16 @@ pub fn larp_env(exe: &Path) -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refused_download_says_so_in_plain_words() {
+        let plain = |said: &str| curl_failed(said, |said| format!("curl: {said}"));
+        assert_eq!(plain("curl: (22) The requested URL returned error: 403\r\n"), tr("dl.refused"));
+        assert_eq!(plain("curl: (22) The requested URL returned error: 429 Too Many Requests"), tr("dl.refused"));
+        let other = "curl: (22) The requested URL returned error: 404";
+        assert_eq!(plain(other), format!("curl: {other}"), "other errors keep curl's words");
+        assert_eq!(plain(" curl: (6) Could not resolve host \n"), "curl: curl: (6) Could not resolve host");
+    }
 
     // Shapes as the two release pages answered on 2026-12-05 (fields cut to the ones read, plus some others).
     const DARNER: &str = r#"[
@@ -1349,13 +1410,38 @@ mod tests {
     }
 
     #[test]
+    fn run_names_and_notes_come_in_kiras_language() {
+        for code in crate::lang::CODES {
+            crate::lang::within(code, || {
+                for src in &SOURCES {
+                    assert!(tr(src.key) != src.key && !tr(src.key).is_empty(), "{} is missing in {code}.json", src.key);
+                }
+            });
+        }
+        let de = |stored: &str| crate::lang::within("de", || shown_run(stored));
+        assert_eq!(de("Darner (official)"), "Darner (offiziell)");
+        assert_eq!(de("CNF AMD"), "CNF AMD-optimiert", "the start name stored before");
+        assert_eq!(de("CNF AMD optimized"), "CNF AMD-optimiert", "PLAY's English name");
+        assert_eq!(de("someone/larp-fork"), "someone/larp-fork", "an added build keeps its repository");
+        assert_eq!(crate::lang::english(|| shown_run("CNF AMD")), "CNF AMD optimized", "the same name as on PLAY");
+        let larp = source("larp").unwrap();
+        let note = crate::lang::within("de", || only_test_note(larp, Some(Maker::Nvidia)));
+        assert_eq!(note, "Den NVIDIA-Build von LarpCity gibt es nur als Test-Release: Schalte Test-Releases ein, um ihn zu bekommen.");
+        let cnf = source("cnf").unwrap();
+        assert!(crate::lang::english(|| only_test_note(cnf, None)).starts_with("CNF Original comes only"));
+        let shared = Arc::new(Mutex::new(vec![Status { name: "Darner (official)".into(), ..Status::default() }]));
+        assert_eq!(crate::lang::within("de", || shown(&shared))[0].name, "Darner (offiziell)");
+        assert_eq!(shared.lock().unwrap()[0].name, "Darner (official)", "the kept list stays English");
+    }
+
+    #[test]
     fn test_releases_are_off_by_default_and_never_fall_back_to_the_other_build() {
         let larp = source("larp").unwrap();
         let (amd, picked) = asset_for(larp, Build::Amd, None);
         let off = decide(LARP_1112, amd, Some(false), None);
         assert!(off.release.is_err() && off.only_test && !off.test_releases, "AMD build: test releases only");
         assert_eq!(
-            only_test_note(larp, picked),
+            crate::lang::english(|| only_test_note(larp, picked)),
             "LarpCity's AMD build comes only as test releases: turn on Test releases to get it."
         );
         let on = decide(LARP_1112, amd, Some(true), None);

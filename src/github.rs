@@ -7,6 +7,7 @@
 //! Not built: asking again with the list's ETag. Measured 2026-12-08 without a sign-in: a
 //! "304 Not Modified" answer still took one of the 60 (remaining 59 -> 58), so it saves nothing.
 
+use crate::lang::{tr, trf};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -76,23 +77,25 @@ pub fn limit_reset(r: &Response, now: u64) -> Option<u64> {
 /// the second value is a new list to keep.
 pub fn outcome(raw: &str, page: &str, kept: Option<String>, now: u64) -> (Fetched, Option<String>) {
     let Some(r) = split(raw) else {
-        return (Fetched { json: Err(format!("{page} gave an answer Kira could not read.")), limited_until: None }, None);
+        return (Fetched { json: Err(trf("gh.err.unreadable", &[("page", &page)])), limited_until: None }, None);
     };
     if r.status == 200 {
         if serde_json::from_str::<Vec<serde_json::Value>>(r.body).is_err() {
-            return (Fetched { json: Err(format!("{page} sent no release list.")), limited_until: None }, None);
+            return (Fetched { json: Err(trf("gh.err.no.list", &[("page", &page)])), limited_until: None }, None);
         }
         return (Fetched { json: Ok(r.body.to_owned()), limited_until: None }, Some(r.body.to_owned()));
     }
     if let Some(until) = limit_reset(&r, now) {
-        let json = kept.ok_or_else(|| "GitHub's limit for this PC is used up.".to_owned());
+        let json = kept.ok_or_else(|| tr("gh.err.limit"));
         return (Fetched { json, limited_until: Some(until) }, None);
     }
     let said = serde_json::from_str::<serde_json::Value>(r.body)
         .ok()
         .and_then(|v| v.get("message").and_then(|m| m.as_str()).map(|m| format!(": {m}")))
         .unwrap_or_default();
-    (Fetched { json: Err(format!("{page} did not answer (HTTP {}{said}).", r.status)), limited_until: None }, None)
+    // update.rs reads "HTTP 404" back: every language keeps "HTTP {status}".
+    let json = Err(trf("gh.err.http", &[("page", &page), ("status", &r.status), ("said", &said)]));
+    (Fetched { json, limited_until: None }, None)
 }
 
 /// `owner-name.json` for a release list URL `https://api.github.com/repos/<owner>/<name>/releases...`.
@@ -137,9 +140,9 @@ pub fn releases(api: &str, page: &str, ask: bool) -> Fetched {
         Ok(o) if o.status.success() => o,
         Ok(o) => {
             let said = String::from_utf8_lossy(&o.stderr).trim().to_owned();
-            return Fetched { json: Err(format!("{page} did not answer ({said}).")), limited_until: None };
+            return Fetched { json: Err(trf("gh.err.no.answer", &[("page", &page), ("said", &said)])), limited_until: None };
         }
-        Err(e) => return Fetched { json: Err(format!("Could not run curl: {e}")), limited_until: None },
+        Err(e) => return Fetched { json: Err(trf("err.curl", &[("error", &e)])), limited_until: None },
     };
     let (fetched, new) = outcome(&String::from_utf8_lossy(&out.stdout), page, kept, now_secs());
     if let (Some(file), Some(json)) = (file, new) {

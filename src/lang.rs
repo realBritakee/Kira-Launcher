@@ -2,8 +2,20 @@
 //! source; a key missing in another language shows the English text). The first time Kira follows the
 //! Windows display language; the setup window and Settings > Launcher > Language change it.
 
+use std::collections::HashMap;
+use std::fmt::Display;
+use std::sync::{OnceLock, RwLock};
+
+use serde_json::Value;
+
 /// The languages Kira has a text file for, as `ui/lang/<code>.json`. English first.
 pub const CODES: &[&str] = &["en", "de"];
+
+/// The same files, built into the exe for the texts Rust makes (tray, window titles, messages), as `CODES`.
+const FILES: &[(&str, &str)] = &[("en", include_str!("../ui/lang/en.json")), ("de", include_str!("../ui/lang/de.json"))];
+
+/// The language of the texts Rust makes from now on (`set_current`).
+static CURRENT: RwLock<&'static str> = RwLock::new("en");
 
 /// Sent to every window after the language changed; the payload is the new code.
 pub const CHANGED: &str = "language-changed";
@@ -47,7 +59,7 @@ pub fn windows_tags() -> Vec<String> {
     use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_MULTI_SZ, RegGetValueW};
     let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
     let key = wide(r"Control Panel\International\User Profile");
-    let value = wide("Languages");
+    let value = wide("Languages"); // i18n: a registry value name
     let mut buf = vec![0u16; 1024];
     let mut size = (buf.len() * 2) as u32;
     // SAFETY: the key and value names end with 0, and `size` is the byte size of `buf`.
@@ -74,9 +86,153 @@ pub fn windows_tags() -> Vec<String> {
     Vec::new()
 }
 
+/// Every language file, read once. A file that cannot be read counts as empty, so its texts show in English;
+/// the tests read every file, so a shipped one always parses.
+fn files() -> &'static HashMap<&'static str, HashMap<String, Value>> {
+    static ALL: OnceLock<HashMap<&'static str, HashMap<String, Value>>> = OnceLock::new();
+    ALL.get_or_init(|| FILES.iter().map(|(code, text)| (*code, serde_json::from_str(text).unwrap_or_default())).collect())
+}
+
+/// Kira's language for the texts Rust makes from now on (at the start and after `set_language`); an unknown
+/// code changes nothing.
+pub fn set_current(code: &str) {
+    let Some(found) = CODES.iter().find(|c| **c == code) else { return };
+    *CURRENT.write().unwrap_or_else(|e| e.into_inner()) = found;
+}
+
+thread_local! {
+    /// The language `english` sets for the texts made on this thread while it runs.
+    static FORCED: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+}
+
+fn current() -> &'static str {
+    FORCED.get().unwrap_or_else(|| *CURRENT.read().unwrap_or_else(|e| e.into_inner()))
+}
+
+/// Whether the texts Rust makes on this thread are English now.
+pub fn is_english() -> bool {
+    current() == "en"
+}
+
+/// `f`'s result with every text it makes on this thread in English, whatever Kira's language: for text other
+/// code reads back (the analyzer reads the PC details) and for reports meant for whoever fixes a bug.
+pub fn english<T>(f: impl FnOnce() -> T) -> T {
+    within("en", f)
+}
+
+/// `f`'s result with every text it makes on this thread in `code` (one of `CODES`).
+pub(crate) fn within<T>(code: &'static str, f: impl FnOnce() -> T) -> T {
+    struct Restore(Option<&'static str>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            FORCED.set(self.0);
+        }
+    }
+    let _restore = Restore(FORCED.replace(Some(code)));
+    f()
+}
+
+/// `n` with the language's thousands mark (`num.group`: "2,970" in English, "2.970" in German).
+pub fn grouped(n: u64) -> String {
+    let mark = tr("num.group");
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push_str(&mark);
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// `x` with `places` decimals and the language's decimal mark (`num.decimal`: "3.00" in English, "3,00" in German).
+pub fn decimal(x: f64, places: usize) -> String {
+    format!("{x:.places$}").replace('.', &tr("num.decimal"))
+}
+
+/// The text of `key` in Kira's language.
+pub fn tr(key: &str) -> String {
+    text_in(current(), key, &[])
+}
+
+/// The text of `key` in Kira's language with its `{name}` placeholders filled from `vars`; a `count` value
+/// chooses the plural form.
+pub fn trf(key: &str, vars: &[(&str, &dyn Display)]) -> String {
+    text_in(current(), key, vars)
+}
+
+/// A file error in Kira's language: `key` (`err.write` and the like) with `{path}` and `{error}`.
+pub fn file_error(key: &str, path: &std::path::Path, error: impl Display) -> String {
+    trf(key, &[("path", &path.display()), ("error", &error)])
+}
+
+/// The text of `key` in `code`, else in English, else the key itself (as i18n.js).
+fn text_in(code: &str, key: &str, vars: &[(&str, &dyn Display)]) -> String {
+    let all = files();
+    let own = all.get(code).and_then(|texts| texts.get(key)).map(|v| (code, v));
+    let Some((lang, value)) = own.or_else(|| all.get("en").and_then(|texts| texts.get(key)).map(|v| ("en", v))) else {
+        return key.to_owned();
+    };
+    let raw = match value {
+        Value::String(text) => text.as_str(),
+        Value::Object(forms) => {
+            let count = vars.iter().find(|(name, _)| *name == "count").and_then(|(_, v)| v.to_string().parse::<u64>().ok());
+            let form = plural(lang, count.unwrap_or(0));
+            forms.get(form).or_else(|| forms.get("other")).and_then(Value::as_str).unwrap_or(key)
+        }
+        _ => key,
+    };
+    fill(raw, vars)
+}
+
+/// `text` with every `{name}` of `vars` filled in; other braces stay as they are.
+fn fill(text: &str, vars: &[(&str, &dyn Display)]) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        rest = &rest[open..];
+        let found = rest.find('}').and_then(|close| {
+            let name = &rest[1..close];
+            vars.iter().find(|(n, _)| *n == name).map(|(_, v)| (close, v.to_string()))
+        });
+        match found {
+            Some((close, value)) => {
+                out.push_str(&value);
+                rest = &rest[close + 1..];
+            }
+            None => {
+                out.push('{');
+                rest = &rest[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The plural form of the whole number `n` in `code`, as Intl.PluralRules picks it in the windows
+/// (Russian, Ukrainian and Polish have "few" and "many"; French and Brazilian Portuguese count 0 as "one").
+fn plural(code: &str, n: u64) -> &'static str {
+    let few = (2..=4).contains(&(n % 10)) && !(12..=14).contains(&(n % 100));
+    match code {
+        "ru" | "uk" if n % 10 == 1 && n % 100 != 11 => "one",
+        "ru" | "uk" if few => "few",
+        "ru" | "uk" => "many",
+        "pl" if n == 1 => "one",
+        "pl" if few => "few",
+        "pl" => "many",
+        "fr" | "pt-BR" if n <= 1 => "one",
+        "zh-Hans" => "other",
+        _ if n == 1 => "one",
+        _ => "other",
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{CODES, pick};
+    use super::{CODES, FILES, fill, pick, plural, text_in};
     use serde_json::Value;
     use std::collections::{BTreeMap, BTreeSet};
     use std::path::{Path, PathBuf};
@@ -212,7 +368,8 @@ mod tests {
         let unknown: Vec<_> = used.iter().filter(|k| !en.contains_key(*k)).collect();
         assert!(unknown.is_empty(), "keys missing in en.json: {unknown:?}");
         // A key no page or script names is left over (keys built at run time are named in full somewhere).
-        let all: String = PAGES.iter().chain(SCRIPTS).map(|f| read(&ui().join(f))).collect();
+        let mut all: String = PAGES.iter().chain(SCRIPTS).map(|f| read(&ui().join(f))).collect();
+        all.extend(rust_files().iter().map(|f| read(f)));
         let unused: Vec<_> = en.keys().filter(|k| !all.contains(&format!("'{k}'")) && !all.contains(&format!("\"{k}\""))).collect();
         assert!(unused.is_empty(), "keys in en.json that nothing uses: {unused:?}");
     }
@@ -374,6 +531,233 @@ mod tests {
         assert_eq!(english_in_page("p", page), ["p:1: Two words", "p:1: title=\"Open it\""]);
         let script = "x.textContent = 'Install from file';\nb.textContent = 'Play';\n// Not this one\nconst a = t('k.play');\nif (e.key === 'Escape') go();\nconsole.error('Kira failed here');";
         assert_eq!(english_in_script("s", script).len(), 2, "{:?}", english_in_script("s", script));
+    }
+
+    /// Every Rust file of the launcher (`src\` and its folders).
+    fn rust_files() -> Vec<PathBuf> {
+        let mut found = Vec::new();
+        let mut dirs = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
+        while let Some(dir) = dirs.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())).flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    dirs.push(path);
+                } else if path.extension().is_some_and(|x| x == "rs") {
+                    found.push(path);
+                }
+            }
+        }
+        found
+    }
+
+    /// The string literals of Rust code with the line each starts on; comments, char literals and
+    /// lifetimes are skipped, raw strings (`r#"..."#`) read whole.
+    fn rust_literals(text: &str) -> Vec<(usize, String)> {
+        let chars: Vec<char> = text.chars().collect();
+        let at = |k: usize| chars.get(k).copied().unwrap_or('\0');
+        let mut found = Vec::new();
+        let (mut i, mut line) = (0, 1);
+        while i < chars.len() {
+            let (c, next) = (chars[i], at(i + 1));
+            if c == '\n' {
+                line += 1;
+            }
+            if c == '/' && next == '/' {
+                while i < chars.len() && chars[i] != '\n' {
+                    i += 1;
+                }
+                continue;
+            }
+            if c == '/' && next == '*' {
+                i += 2;
+                while i < chars.len() && !(chars[i] == '*' && at(i + 1) == '/') {
+                    line += usize::from(chars[i] == '\n');
+                    i += 1;
+                }
+                i += 2;
+                continue;
+            }
+            if c == '\'' {
+                // A char literal ('"', '\'', 'x'); anything else is a lifetime ('a).
+                i += match (next, at(i + 2)) {
+                    ('\\', _) => chars[i + 3..].iter().position(|&q| q == '\'').map_or(1, |p| p + 4),
+                    (_, '\'') => 3,
+                    _ => 1,
+                };
+                continue;
+            }
+            let ident_before = i > 0 && (chars[i - 1].is_ascii_alphanumeric() || chars[i - 1] == '_');
+            let hashes = chars[i + 1..].iter().take_while(|&&h| h == '#').count();
+            if c == 'r' && !ident_before && at(i + 1 + hashes) == '"' {
+                let start = i + 2 + hashes;
+                let end_mark: Vec<char> = std::iter::once('"').chain(std::iter::repeat_n('#', hashes)).collect();
+                let len = chars[start..].windows(end_mark.len()).position(|w| w == end_mark.as_slice()).unwrap_or(chars.len() - start);
+                let literal: String = chars[start..start + len].iter().collect();
+                found.push((line, literal.clone()));
+                line += literal.matches('\n').count();
+                i = start + len + end_mark.len();
+                continue;
+            }
+            if c == '"' {
+                let (start, mut j) = (line, i + 1);
+                let mut literal = String::new();
+                while j < chars.len() && chars[j] != '"' {
+                    if chars[j] == '\\' {
+                        literal.push(chars[j]);
+                        j += 1;
+                    }
+                    line += usize::from(at(j) == '\n');
+                    literal.push(at(j));
+                    j += 1;
+                }
+                found.push((start, literal));
+                i = j + 1;
+                continue;
+            }
+            i += 1;
+        }
+        found
+    }
+
+    /// A Rust literal that reads as English: a word followed by a lowercase word ("is not", "The game"),
+    /// or one capitalised word ("Music").
+    fn looks_english(text: &str) -> bool {
+        let lone = text.trim();
+        if lone.len() > 2 && lone.starts_with(|c: char| c.is_ascii_uppercase()) && lone[1..].chars().all(|c| c.is_ascii_lowercase()) {
+            return !AS_IS.contains(&lone);
+        }
+        let word = |w: &str| w.len() >= 2 && w.chars().all(|c| c.is_ascii_alphabetic() || c == '\'');
+        let lower = |w: &str| w.chars().take(2).filter(char::is_ascii_lowercase).count() == 2;
+        let words: Vec<&str> = text.split([' ', '\n']).collect();
+        words.windows(2).any(|w| word(w[0]) && lower(w[1]))
+    }
+
+    /// Lines whose English stays (LNc-3): Kira's own log, test-free helpers that print, and texts marked
+    /// `// i18n: <why>` (data, the error report for whoever fixes the bug, commands echoed in the console).
+    const RUST_KEPT: &[&str] = &["i18n:", "log_line(", "eprintln!", "println!"];
+
+    /// Rust texts without a key, outside the test module: "file:line: text".
+    fn english_in_rust(file: &str, text: &str) -> Vec<String> {
+        let tests = text.match_indices("#[cfg(test)]").find(|(at, mark)| text[at + mark.len()..].trim_start().starts_with("mod tests"));
+        let code = tests.map_or(text, |(at, _)| &text[..at]);
+        let lines: Vec<&str> = code.lines().collect();
+        rust_literals(code)
+            .into_iter()
+            .filter(|(n, literal)| looks_english(literal) && !RUST_KEPT.iter().any(|kept| lines.get(n - 1).is_some_and(|l| l.contains(kept))))
+            .map(|(n, literal)| format!("{file}:{n}: {literal}"))
+            .collect()
+    }
+
+    /// Every Rust text a player reads has a key (LNc-3): the list names each one left over.
+    #[test]
+    fn no_rust_text_without_a_key() {
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut found = Vec::new();
+        for file in rust_files() {
+            let name = file.strip_prefix(&src).unwrap_or(&file).to_string_lossy().replace('\\', "/");
+            found.extend(english_in_rust(&name, &read(&file)));
+        }
+        assert!(rust_files().len() > 20, "the scanner read too few files");
+        assert!(found.is_empty(), "{} Rust texts without a key:\n{}", found.len(), found.join("\n"));
+    }
+
+    #[test]
+    fn the_rust_scanner_finds_english_and_passes_keys_and_marks() {
+        let code = r##"fn a<'a>(x: &'a str) -> char {
+    // Not "this comment"
+    let q = '"';
+    let k = tr("err.no.preset");
+    let e = format!("There is no preset {id}.");
+    log_line("Kira started normally");
+    let d = "Darner (official) is data"; // i18n: data
+    let m = r#"Choose your "music" now"#;
+    let t = "Music";
+    let n = "Kira";
+    /* block "Not this one" */ 'x'
+}
+#[cfg(test)]
+mod tests {
+    const A: &str = "Some test text";
+}
+"##;
+        assert_eq!(english_in_rust("f", code), ["f:5: There is no preset {id}.", "f:8: Choose your \"music\" now", "f:9: Music"]);
+    }
+
+    #[test]
+    fn every_key_rust_uses_is_in_english() {
+        let en = texts("en");
+        let mut used = Vec::new();
+        for file in rust_files() {
+            let text = read(&file);
+            for call in ["tr(\"", "trf(\"", "file_error(\""] {
+                used.extend(keys_after(&text, call, '"'));
+            }
+        }
+        assert!(used.len() >= 6, "{used:?}");
+        let unknown: Vec<_> = used.iter().filter(|k| !en.contains_key(*k)).collect();
+        assert!(unknown.is_empty(), "keys Rust uses that en.json lacks: {unknown:?}");
+    }
+
+    #[test]
+    fn the_built_in_files_are_the_languages_kira_lists() {
+        let codes: Vec<&str> = FILES.iter().map(|(code, _)| *code).collect();
+        assert_eq!(codes, CODES);
+        for (code, text) in FILES {
+            assert!(serde_json::from_str::<serde_json::Map<String, Value>>(text).is_ok(), "{code}.json does not parse");
+        }
+    }
+
+    #[test]
+    fn rust_texts_follow_the_language_and_fall_back_to_english() {
+        assert_eq!(text_in("en", "setup.title", &[]), "Set up Kira");
+        assert_eq!(text_in("de", "setup.title", &[]), texts("de")["setup.title"].as_str().unwrap());
+        assert_eq!(text_in("xx", "setup.title", &[]), "Set up Kira", "a language without the key shows English");
+        assert_eq!(text_in("de", "no.such.key", &[]), "no.such.key", "an unknown key shows itself, never nothing");
+        assert_eq!(text_in("en", "unit.mb", &[("count", &61)]), "61 MB");
+    }
+
+    #[test]
+    fn placeholders_are_filled_and_other_braces_stay() {
+        assert_eq!(fill("Kira: {name} is running", &[("name", &"CNF")]), "Kira: CNF is running");
+        assert_eq!(fill("{a}{b} {a}", &[("a", &1), ("b", &"x")]), "1x 1");
+        assert_eq!(fill("{missing} and { and }", &[("a", &1)]), "{missing} and { and }");
+        assert_eq!(fill("ends with {", &[]), "ends with {");
+    }
+
+    #[test]
+    fn plural_forms_match_the_windows() {
+        let forms = |code: &str, list: &[u64]| list.iter().map(|n| plural(code, *n)).collect::<Vec<_>>();
+        assert_eq!(forms("en", &[0, 1, 2, 11]), ["other", "one", "other", "other"]);
+        assert_eq!(forms("de", &[1, 5]), ["one", "other"]);
+        assert_eq!(forms("ru", &[1, 2, 5, 11, 12, 21, 22, 25, 111]), ["one", "few", "many", "many", "many", "one", "few", "many", "many"]);
+        assert_eq!(forms("uk", &[1, 3, 14]), ["one", "few", "many"]);
+        assert_eq!(forms("pl", &[1, 2, 5, 21, 22, 112]), ["one", "few", "many", "many", "few", "many"]);
+        assert_eq!(forms("fr", &[0, 1, 2]), ["one", "one", "other"]);
+        assert_eq!(forms("pt-BR", &[0, 1, 2]), ["one", "one", "other"]);
+        assert_eq!(forms("pt-PT", &[0, 1]), ["other", "one"]);
+        assert_eq!(forms("zh-Hans", &[1, 2]), ["other", "other"]);
+    }
+
+    #[test]
+    fn numbers_follow_the_language() {
+        assert_eq!(super::grouped(2970), "2,970");
+        assert_eq!(super::decimal(5.26, 1), "5.3");
+        super::within("de", || {
+            assert_eq!(super::grouped(1_234_567), "1.234.567");
+            assert_eq!(super::decimal(3.0, 2), "3,00");
+        });
+        assert_eq!(super::grouped(999), "999");
+    }
+
+    #[test]
+    fn english_holds_on_its_thread_and_ends_with_it() {
+        super::within("de", || {
+            assert!(!super::is_english());
+            assert_eq!(super::tr("pc.on"), "An");
+            assert_eq!(super::english(|| super::tr("pc.on")), "On");
+            assert_eq!(super::tr("pc.on"), "An", "German again after english()");
+        });
+        assert!(super::is_english());
     }
 
     #[test]

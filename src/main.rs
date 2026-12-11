@@ -80,6 +80,8 @@ struct Info {
     console_window: bool,
     /// The language of Kira's texts (`lang::CODES`): the saved one, else the Windows display language.
     language: String,
+    /// "Show What's new after an update" (WN).
+    whats_new_after_update: bool,
 }
 
 #[derive(Serialize)]
@@ -127,6 +129,7 @@ fn info(state: tauri::State<'_, State>) -> Info {
         hide_while_playing: choices.hide_while_playing(),
         console_window: choices.console_window(),
         language: choices.language(),
+        whats_new_after_update: choices.whats_new_after_update(),
     }
 }
 
@@ -134,21 +137,46 @@ fn info(state: tauri::State<'_, State>) -> Info {
 #[tauri::command]
 fn set_language(app: tauri::AppHandle, state: tauri::State<'_, State>, code: String) -> Result<(), String> {
     use tauri::Emitter;
+    use tauri::Manager;
     if !lang::known(&code) {
-        return Err(format!("Kira has no language \"{code}\"."));
+        return Err(lang::trf("lang.unknown", &[("code", &code)]));
     }
     let mut choices = lock(&state.choices);
     choices.language = Some(code.clone());
     config::save_choices(&choices)?;
     drop(choices);
-    app.emit(lang::CHANGED, code).map_err(|e| format!("The windows could not switch the language: {e}"))
+    lang::set_current(&code);
+    for (label, key) in TITLES {
+        if let Some(window) = app.get_webview_window(label) {
+            // Only the taskbar's name: a failure is logged and the switch goes on.
+            if let Err(e) = window.set_title(&lang::tr(key)) {
+                log_line(&format!("{label}: title not switched: {e}"));
+            }
+        }
+    }
+    if let Err(e) = tray::relabel(&app) {
+        log_line(&e);
+    }
+    app.emit(lang::CHANGED, code).map_err(|e| lang::trf("lang.failed", &[("error", &e)]))
 }
+
+/// The small windows and the key of their title (the main window is "Kira" in every language).
+const TITLES: [(&str, &str); 3] =
+    [("changelog", "win.title.changelog"), (console::LABEL, "win.title.console"), (setup::LABEL, "setup.title")];
 
 /// The "Hide Kira while the game runs" switch; it counts from the next start on.
 #[tauri::command]
 fn set_hide_while_playing(state: tauri::State<'_, State>, on: bool) -> Result<(), String> {
     let mut choices = lock(&state.choices);
     choices.hide_while_playing = Some(on);
+    config::save_choices(&choices)
+}
+
+/// The "Show What's new after an update" switch; it counts from the next update on.
+#[tauri::command]
+fn set_whats_new_after_update(state: tauri::State<'_, State>, on: bool) -> Result<(), String> {
+    let mut choices = lock(&state.choices);
+    choices.whats_new_after_update = Some(on);
     config::save_choices(&choices)
 }
 
@@ -163,7 +191,7 @@ fn set_console_window(state: tauri::State<'_, State>, on: bool) -> Result<(), St
 #[tauri::command]
 fn set_preset(state: tauri::State<'_, State>, id: String) -> Result<(), String> {
     if !state.presets.list.iter().any(|p| p.id == id) {
-        return Err(format!("There is no preset \"{id}\"."));
+        return Err(lang::trf("err.no.preset", &[("id", &id)]));
     }
     let mut choices = lock(&state.choices);
     choices.preset = Some(id);
@@ -174,7 +202,7 @@ fn set_preset(state: tauri::State<'_, State>, id: String) -> Result<(), String> 
 #[tauri::command]
 fn set_runtime(state: tauri::State<'_, State>, id: String) -> Result<(), String> {
     if runtimes::source(&id).is_none() && !added::known(&id) {
-        return Err(format!("There is no runtime \"{id}\"."));
+        return Err(lang::trf("err.no.runtime", &[("id", &id)]));
     }
     let mut choices = lock(&state.choices);
     choices.runtime = Some(id);
@@ -185,7 +213,7 @@ fn set_runtime(state: tauri::State<'_, State>, id: String) -> Result<(), String>
 #[tauri::command]
 fn set_console(state: tauri::State<'_, State>, id: String) -> Result<(), String> {
     if !config::CONSOLES.contains(&id.as_str()) {
-        return Err(format!("There is no console \"{id}\"."));
+        return Err(lang::trf("err.no.console", &[("id", &id)]));
     }
     let mut choices = lock(&state.choices);
     choices.console = Some(id);
@@ -197,7 +225,7 @@ fn set_console(state: tauri::State<'_, State>, id: String) -> Result<(), String>
 async fn find_games() -> Result<Vec<game::Game>, String> {
     tauri::async_runtime::spawn_blocking(|| game::search(&game::drives()))
         .await
-        .map_err(|e| format!("The game search failed: {e}"))
+        .map_err(|e| failed("err.game.search", e))
 }
 
 /// Checks a game file the player chose (SG setup, step 1); only reads.
@@ -225,12 +253,12 @@ async fn ask_game(window: tauri::Window, start: PathBuf, folder: bool) -> Result
             dialog = dialog.set_directory(dir);
         }
         if folder {
-            return dialog.set_title("Choose the game's folder").pick_folder();
+            return dialog.set_title(lang::tr("dlg.game.folder")).pick_folder();
         }
-        dialog.set_title("Choose the game's program").add_filter("Game program", &["exe"]).pick_file()
+        dialog.set_title(lang::tr("dlg.game.exe")).add_filter(lang::tr("dlg.game.filter"), &["exe"]).pick_file()
     })
     .await
-    .map_err(|e| format!("The file dialog failed: {e}"))
+    .map_err(|e| failed("err.file.dialog", e))
 }
 
 /// The setup window's "Choose folder" and "Choose the exe": the chosen game file, not saved yet
@@ -269,13 +297,31 @@ fn setup_closed(app: &tauri::AppHandle) {
     let _ = app.emit_to("main", setup::CLOSED, ());
 }
 
+/// Notes that the notes of this version were shown or passed over (WN), so they do not open again.
+fn note_whats_new_seen(choices: &mut config::Choices) {
+    let version = env!("CARGO_PKG_VERSION");
+    if choices.whats_new_seen.as_deref() == Some(version) {
+        return;
+    }
+    choices.whats_new_seen = Some(version.to_owned());
+    if let Err(e) = config::save_choices(choices) {
+        log_line(&format!("Could not note the What's new window as seen: {e}"));
+    }
+}
+
+/// The "What's new" window closed: this version's notes count as seen.
+fn changelog_closed(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    note_whats_new_seen(&mut lock(&app.state::<State>().choices));
+}
+
 /// Asks for the game's program with the Windows file dialog; `None` when cancelled.
 #[tauri::command]
 async fn pick_game(window: tauri::Window, state: tauri::State<'_, State>) -> Result<Option<String>, String> {
     let start = lock(&state.choices).game();
     let Some(path) = ask_game(window, start, false).await? else { return Ok(None) };
     if !path.is_file() {
-        return Err(format!("{} is not a file.", path.display()));
+        return Err(lang::trf("err.not.file", &[("path", &path.display())]));
     }
     let mut choices = lock(&state.choices);
     choices.game = Some(path.display().to_string());
@@ -288,13 +334,13 @@ async fn pick_game(window: tauri::Window, state: tauri::State<'_, State>) -> Res
 async fn pick_sound(window: tauri::Window) -> Result<Option<String>, String> {
     let picked = tauri::async_runtime::spawn_blocking(move || {
         rfd::FileDialog::new()
-            .set_title("Choose your music")
-            .add_filter("Music", &sound::KINDS)
+            .set_title(lang::tr("dlg.music"))
+            .add_filter(lang::tr("dlg.music.filter"), &sound::KINDS)
             .set_parent(&window)
             .pick_file()
     })
     .await
-    .map_err(|e| format!("The file dialog failed: {e}"))?;
+    .map_err(|e| failed("err.file.dialog", e))?;
     let Some(path) = picked else { return Ok(None) };
     sound::choose(&path).map(Some)
 }
@@ -308,7 +354,7 @@ fn own_sound_name() -> Option<String> {
 #[tauri::command]
 fn own_sound() -> Result<tauri::ipc::Response, String> {
     let Some(file) = sound::own() else { return Ok(tauri::ipc::Response::new(Vec::new())) };
-    let bytes = std::fs::read(&file).map_err(|e| format!("Could not read {}: {e}", file.display()))?;
+    let bytes = std::fs::read(&file).map_err(|e| lang::trf("err.read", &[("path", &file.display()), ("error", &e)]))?;
     Ok(tauri::ipc::Response::new(bytes))
 }
 
@@ -328,7 +374,7 @@ fn build_tools_size() -> u64 {
 #[tauri::command]
 fn remove_build_tools(state: tauri::State<'_, State>) -> Result<u64, String> {
     if runtimes::working(&state.runtimes) {
-        return Err("Wait until the install or build has finished.".into());
+        return Err(lang::tr("err.wait.build"));
     }
     build_tools::remove_own()
 }
@@ -340,11 +386,11 @@ fn open_folder(state: tauri::State<'_, State>, which: String) -> Result<(), Stri
         "saves" => config::saves_dir(),
         "logs" => launch::logs_dir(),
         "presets" => state.presets.file.as_ref().and_then(|f| f.parent().map(PathBuf::from)),
-        _ => return Err(format!("Unknown folder \"{which}\".")),
+        _ => return Err(lang::trf("err.folder.unknown", &[("name", &which)])),
     };
-    let folder = folder.ok_or("That folder is not known on this PC.")?;
+    let folder = folder.ok_or_else(|| lang::tr("err.folder.none"))?;
     if !folder.is_dir() {
-        return Err(format!("{} does not exist yet (it appears after the first game start).", folder.display()));
+        return Err(lang::trf("err.folder.later", &[("path", &folder.display())]));
     }
     launch::open_in_explorer(&folder)
 }
@@ -355,7 +401,7 @@ async fn pc_check(state: tauri::State<'_, State>) -> Result<tools::Report, Strin
     let game = lock(&state.choices).game();
     tauri::async_runtime::spawn_blocking(move || tools::pc_check(&game))
         .await
-        .map_err(|e| format!("The PC check failed: {e}"))?
+        .map_err(|e| failed("err.pc.check", e))?
 }
 
 /// The PC details' live readings (CPU clock, the card's temperature, clocks, fan, power).
@@ -363,20 +409,45 @@ async fn pc_check(state: tauri::State<'_, State>) -> Result<tools::Report, Strin
 async fn pc_live() -> Result<Vec<tools::Check>, String> {
     tauri::async_runtime::spawn_blocking(tools::pc_live)
         .await
-        .map_err(|e| format!("The live readings failed: {e}"))?
+        .map_err(|e| failed("err.pc.live", e))?
+}
+
+/// Saves the short DxDiag.txt for PortWatch Lab > My PC where the player chooses (Downloads first);
+/// `None` when the dialog is cancelled, else the saved file's path.
+#[tauri::command]
+async fn save_dxdiag(window: tauri::Window) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut dialog = rfd::FileDialog::new()
+            .set_title(lang::tr("dlg.dxdiag"))
+            .set_file_name("DxDiag.txt")
+            .add_filter(lang::tr("dlg.dxdiag.filter"), &["txt"])
+            .set_parent(&window);
+        let folder = "Downloads"; // i18n: Windows' folder name
+        if let Some(downloads) = std::env::var_os("USERPROFILE").map(|p| Path::new(&p).join(folder)).filter(|p| p.is_dir()) {
+            dialog = dialog.set_directory(downloads);
+        }
+        let Some(path) = dialog.save_file() else { return Ok(None) };
+        std::fs::write(&path, pc::dxdiag_text()).map_err(|e| lang::trf("err.dxdiag.write", &[("path", &path.display()), ("error", &e)]))?;
+        Ok(Some(path.display().to_string()))
+    })
+    .await
+    .map_err(|e| failed("err.file.dialog", e))?
 }
 
 /// PortWatch VI's board for the PORTWATCH page and the PLAY page's news cards
-/// (fetched again only when the kept copy is 3 hours old).
+/// (fetched again only when the kept copy is 3 hours old; `refresh` fetches now, once per 30 s).
 #[tauri::command]
-async fn portwatch() -> Result<portwatch::Board, String> {
-    tauri::async_runtime::spawn_blocking(portwatch::board).await.map_err(|e| format!("PortWatch failed: {e}"))?
+async fn portwatch(refresh: Option<bool>) -> Result<portwatch::Board, String> {
+    let refresh = refresh.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || portwatch::board(refresh)).await.map_err(|e| failed("err.portwatch", e))?
 }
 
-/// BuildWatch's list for the WATCHER page (fetched again only when the kept copy is an hour old).
+/// BuildWatch's list for the WATCHER page (fetched again only when the kept copy is an hour old;
+/// `refresh` fetches now, once per 30 s).
 #[tauri::command]
-async fn buildwatch() -> Result<buildwatch::Watch, String> {
-    tauri::async_runtime::spawn_blocking(buildwatch::watch).await.map_err(|e| format!("BuildWatch failed: {e}"))?
+async fn buildwatch(refresh: Option<bool>) -> Result<buildwatch::Watch, String> {
+    let refresh = refresh.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || buildwatch::watch(refresh)).await.map_err(|e| failed("err.buildwatch", e))?
 }
 
 /// Opens one of the Watcher page's links in the default browser.
@@ -389,25 +460,30 @@ fn open_link(url: String) -> Result<(), String> {
 #[tauri::command]
 async fn changelog(ask: Option<bool>) -> Result<changelog::View, String> {
     let ask = ask.unwrap_or(false);
-    tauri::async_runtime::spawn_blocking(move || changelog::view(ask)).await.map_err(|e| format!("The changelog failed: {e}"))
+    tauri::async_runtime::spawn_blocking(move || changelog::view(ask)).await.map_err(|e| failed("err.changelog", e))
 }
 
 /// PLAY's update feed: PortWatch's news and Kira's releases, newest first (both from kept copies).
 #[tauri::command]
 async fn update_feed() -> Result<Vec<feed::Item>, String> {
-    tauri::async_runtime::spawn_blocking(feed::feed).await.map_err(|e| format!("The update feed failed: {e}"))
+    tauri::async_runtime::spawn_blocking(feed::feed).await.map_err(|e| failed("err.feed", e))
 }
 
 /// Opens the "What's new" window (a second window; an open one comes to the front).
 #[tauri::command]
 async fn open_changelog(app: tauri::AppHandle) -> Result<(), String> {
+    show_changelog(&app)
+}
+
+/// Never call it on the main thread: building a window there blocks on Windows.
+fn show_changelog(app: &tauri::AppHandle) -> Result<(), String> {
     use tauri::Manager;
     if let Some(window) = app.get_webview_window("changelog") {
         let _ = window.unminimize();
-        return window.set_focus().map_err(|e| format!("Could not show the window: {e}"));
+        return window.set_focus().map_err(|e| failed("err.window.show", e));
     }
-    tauri::WebviewWindowBuilder::new(&app, "changelog", tauri::WebviewUrl::App("changelog.html".into()))
-        .title("What's new in Kira")
+    tauri::WebviewWindowBuilder::new(app, "changelog", tauri::WebviewUrl::App("changelog.html".into()))
+        .title(lang::tr(TITLES[0].1))
         .inner_size(720.0, 800.0)
         .min_inner_size(440.0, 420.0)
         // No Windows frame: Kira's own title bar (changelog.html), as the main and setup windows.
@@ -417,14 +493,14 @@ async fn open_changelog(app: tauri::AppHandle) -> Result<(), String> {
         .background_color(tauri::window::Color(0x16, 0x17, 0x1A, 0xFF))
         .build()
         .map(|_| ())
-        .map_err(|e| format!("Could not open the window: {e}"))
+        .map_err(|e| failed("err.window.open", e))
 }
 
 /// Opens a release page of the public repository or its ROADMAP.md in the browser (the changelog window's links).
 #[tauri::command]
 fn open_release(url: String) -> Result<(), String> {
     if !changelog::is_release_page(&url) && url != changelog::ROADMAP_PAGE {
-        return Err("That link is not a Kira release page.".into());
+        return Err(lang::tr("err.not.release"));
     }
     portwatch::shell_open(&url)
 }
@@ -441,7 +517,7 @@ fn game_running(run: &mut Option<launch::Run>) -> bool {
 #[tauri::command]
 fn check_update(state: tauri::State<'_, State>) -> Result<(), String> {
     if updating(&state) {
-        return Err("An update is being installed.".into());
+        return Err(lang::tr("err.update.busy"));
     }
     update::check(&state.update, true);
     Ok(())
@@ -451,14 +527,14 @@ fn check_update(state: tauri::State<'_, State>) -> Result<(), String> {
 #[tauri::command]
 fn install_update(app: tauri::AppHandle, state: tauri::State<'_, State>) -> Result<(), String> {
     if game_running(&mut lock(&state.run)) {
-        return Err("Stop the game first: it is running.".into());
+        return Err(lang::tr("err.game.running"));
     }
     if updating(&state) {
-        return Err("An update is already being installed.".into());
+        return Err(lang::tr("err.update.already"));
     }
     let status = lock(&state.update).clone();
     let offered = matches!(status.offer, Some(update::Offer::Update | update::Offer::Install));
-    let release = status.release.filter(|_| offered).ok_or("There is nothing to install. Check for updates first.")?;
+    let release = status.release.filter(|_| offered).ok_or_else(|| lang::tr("err.update.nothing"))?;
     update::install(&state.update, release, move || app.exit(0));
     Ok(())
 }
@@ -466,7 +542,7 @@ fn install_update(app: tauri::AppHandle, state: tauri::State<'_, State>) -> Resu
 #[tauri::command]
 fn check_runtimes(state: tauri::State<'_, State>, ask: Option<bool>) -> Result<(), String> {
     if runtimes::working(&state.runtimes) {
-        return Err("A runtime is being installed.".into());
+        return Err(lang::tr("err.runtime.busy"));
     }
     runtimes::check(&state.runtimes, &state.choices, ask.unwrap_or(false));
     Ok(())
@@ -476,19 +552,19 @@ fn check_runtimes(state: tauri::State<'_, State>, ask: Option<bool>) -> Result<(
 /// what is installed, the newest release and an install's progress.
 #[tauri::command]
 fn runtime_states(state: tauri::State<'_, State>) -> Vec<runtimes::Status> {
-    lock(&state.runtimes).clone()
+    runtimes::shown(&state.runtimes)
 }
 
 /// A runtime card's "Build" choice ("auto", "nvidia", "amd"); its release check runs again (U1).
 #[tauri::command]
 fn set_runtime_build(state: tauri::State<'_, State>, id: String, build: String) -> Result<(), String> {
-    let src = runtimes::source(&id).ok_or_else(|| format!("There is no runtime \"{id}\"."))?;
-    let chosen = runtimes::Build::from_id(&build).ok_or_else(|| format!("There is no build \"{build}\"."))?;
+    let src = runtimes::source(&id).ok_or_else(|| lang::trf("err.no.runtime", &[("id", &id)]))?;
+    let chosen = runtimes::Build::from_id(&build).ok_or_else(|| lang::trf("err.no.build", &[("id", &build)]))?;
     if src.nvidia_asset.is_none() {
-        return Err(format!("{} has one build for every card.", src.name));
+        return Err(lang::trf("err.one.build", &[("name", &runtimes::shown_name(src))]));
     }
     if runtimes::working(&state.runtimes) {
-        return Err("Wait until the install has finished.".into());
+        return Err(lang::tr("err.wait.install"));
     }
     {
         let mut choices = lock(&state.choices);
@@ -506,17 +582,17 @@ fn set_runtime_build(state: tauri::State<'_, State>, id: String, build: String) 
 fn set_test_releases(state: tauri::State<'_, State>, id: String, on: bool) -> Result<(), String> {
     if added::known(&id) {
         if runtimes::working(&state.runtimes) {
-            return Err("Wait until the install has finished.".into());
+            return Err(lang::tr("err.wait.install"));
         }
         added::set_test_releases(&id, on)?;
         return runtimes::check_runtime(&state.runtimes, &id, &state.choices);
     }
-    let src = runtimes::source(&id).ok_or_else(|| format!("There is no runtime \"{id}\"."))?;
+    let src = runtimes::source(&id).ok_or_else(|| lang::trf("err.no.runtime", &[("id", &id)]))?;
     if runtimes::from_file(src) {
-        return Err(format!("{} has no release page.", src.name));
+        return Err(lang::trf("err.no.release.page", &[("name", &runtimes::shown_name(src))]));
     }
     if runtimes::working(&state.runtimes) {
-        return Err("Wait until the install has finished.".into());
+        return Err(lang::tr("err.wait.install"));
     }
     {
         let mut choices = lock(&state.choices);
@@ -528,10 +604,10 @@ fn set_test_releases(state: tauri::State<'_, State>, id: String, on: bool) -> Re
 
 fn runtime_free(state: &State) -> Result<(), String> {
     if game_running(&mut lock(&state.run)) {
-        return Err("Stop the game first: it is running.".into());
+        return Err(lang::tr("err.game.running"));
     }
     if runtimes::working(&state.runtimes) {
-        return Err("Wait until the other install has finished.".into());
+        return Err(lang::tr("err.wait.other"));
     }
     Ok(())
 }
@@ -547,7 +623,7 @@ fn install_runtime(state: tauri::State<'_, State>, id: String) -> Result<(), Str
 async fn add_preview(repo: String) -> Result<added::Preview, String> {
     tauri::async_runtime::spawn_blocking(move || added::preview(&repo))
         .await
-        .map_err(|e| format!("The release check failed: {e}"))?
+        .map_err(|e| failed("err.release.check", e))?
 }
 
 /// The player accepted the prompt: adds the build and installs file `asset`. Returns its runtime id.
@@ -557,7 +633,7 @@ async fn add_build(state: tauri::State<'_, State>, repo: String, name: String, a
     let shared = state.runtimes.clone();
     tauri::async_runtime::spawn_blocking(move || added::add(&shared, &repo, &name, &asset))
         .await
-        .map_err(|e| format!("The install failed: {e}"))?
+        .map_err(|e| failed("err.install", e))?
 }
 
 /// An added build's start command, checked and saved; Play starts it from then on.
@@ -569,7 +645,7 @@ fn save_start(state: tauri::State<'_, State>, id: String, line: String) -> Resul
 /// The installed runtime's own program icon as PNG bytes, for its sidebar entry.
 #[tauri::command]
 fn runtime_icon(id: String) -> Result<Vec<u8>, String> {
-    let exe = runtimes::exe(&id).ok_or_else(|| format!("{id} is not installed."))?;
+    let exe = runtimes::exe(&id).ok_or_else(|| lang::trf("err.id.not.installed", &[("id", &id)]))?;
     icons::png_of(&exe, 64)
 }
 
@@ -587,18 +663,18 @@ async fn install_runtime_file(window: tauri::Window, state: tauri::State<'_, Sta
     runtime_free(&state)?;
     let picked = tauri::async_runtime::spawn_blocking(move || {
         let zip = rfd::FileDialog::new()
-            .set_title("Choose CNF's src.zip from the author's post (or a CNF package)")
-            .add_filter("CNF source or package", &["zip"])
+            .set_title(lang::tr("dlg.cnf.zip"))
+            .add_filter(lang::tr("dlg.cnf.filter"), &["zip"])
             .set_parent(&window)
             .pick_file()?;
         let go = scripts_accepted(&window, &zip).map(|go| go && tools_accepted(&window, &zip));
         Some(go.map(|go| go.then_some(zip)))
     })
     .await
-    .map_err(|e| format!("The file dialog failed: {e}"))?;
+    .map_err(|e| failed("err.file.dialog", e))?;
     let Some(zip) = picked.transpose()?.flatten() else { return Ok(false) };
     if game_running(&mut lock(&state.run)) {
-        return Err("Stop the game first: it runs from this folder.".into());
+        return Err(lang::tr("err.game.in.folder"));
     }
     runtimes::install_file(&state.runtimes, &id, zip, &state.lines)?;
     Ok(true)
@@ -614,15 +690,11 @@ fn scripts_accepted(window: &tauri::Window, zip: &Path) -> Result<bool, String> 
     if changed.is_empty() {
         return Ok(true);
     }
-    let text = format!(
-        "This src.zip has build scripts Kira has not read before:\n\n{}\n\nThey run on this PC while CNF is built, \
-         like the game's own code later. Build it only if the zip comes from the author's own post.\n\n\
-         OK builds it anyway; Cancel stops here.",
-        changed.iter().map(|n| format!("  {n}")).collect::<Vec<_>>().join("\n")
-    );
+    let scripts = changed.iter().map(|n| format!("  {n}")).collect::<Vec<_>>().join("\n");
+    let text = lang::trf("dlg.scripts.text", &[("scripts", &scripts)]);
     let answer = rfd::MessageDialog::new()
         .set_level(rfd::MessageLevel::Warning)
-        .set_title("New build scripts in CNF's source")
+        .set_title(lang::tr("dlg.scripts.title"))
         .set_description(text)
         .set_buttons(rfd::MessageButtons::OkCancel)
         .set_parent(window)
@@ -640,14 +712,11 @@ fn tools_accepted(window: &tauri::Window, zip: &Path) -> bool {
     if missing.is_empty() {
         return true;
     }
-    let text = format!(
-        "Building CNF Original needs these tools, which this PC does not have yet:\n\n{}\n\n\
-         OK gets them from their makers, then builds CNF (5-15 minutes the first time). Cancel stops here.",
-        missing.iter().map(|t| format!("- {}", t.line())).collect::<Vec<_>>().join("\n\n")
-    );
+    let tools = missing.iter().map(|t| format!("- {}", t.line())).collect::<Vec<_>>().join("\n\n");
+    let text = lang::trf("dlg.tools.text", &[("tools", &tools)]);
     let answer = rfd::MessageDialog::new()
         .set_level(rfd::MessageLevel::Info)
-        .set_title("Build tools for CNF Original")
+        .set_title(lang::tr("dlg.tools.title"))
         .set_description(text)
         .set_buttons(rfd::MessageButtons::OkCancel)
         .set_parent(window)
@@ -660,9 +729,9 @@ const CNF_BUILDS: [&str; 3] = ["cnf", "larp", "cnf-amd"];
 
 fn cnf_folder(id: &str) -> Result<PathBuf, String> {
     if !CNF_BUILDS.contains(&id) {
-        return Err(format!("{id} has no settings page."));
+        return Err(lang::trf("err.no.settings.page", &[("id", &id)]));
     }
-    runtimes::source(id).and_then(runtimes::dir).ok_or_else(|| "LOCALAPPDATA is not set.".to_owned())
+    runtimes::source(id).and_then(runtimes::dir).ok_or_else(no_localappdata)
 }
 
 /// The variables Kira's own start sets for build `id`, without those a settings.ini row covers
@@ -690,7 +759,7 @@ fn settings_place(state: &State, id: &str) -> Result<Place, String> {
         }
     }
     if !root.join(profiles::DEFAULT).is_dir() {
-        let undo = settings::undo_dir(id).ok_or("LOCALAPPDATA is not set.")?;
+        let undo = settings::undo_dir(id).ok_or_else(no_localappdata)?;
         return Ok(Place { dir: build, undo, profile: None });
     }
     let name = lock(&state.choices).profile(&root);
@@ -710,7 +779,7 @@ fn settings_page(state: &State, id: &str) -> Result<settings::Page, String> {
 fn settings_free(state: &State) -> Result<(), String> {
     let mut run = lock(&state.run);
     if game_running(&mut run) {
-        return Err("Stop the game first: it writes these settings itself while it runs.".into());
+        return Err(lang::tr("err.game.writes.settings"));
     }
     settle(state, &mut run);
     Ok(())
@@ -751,10 +820,16 @@ async fn analyze_cnf_settings(state: tauri::State<'_, State>, id: String) -> Res
         settings_page(&state, &id)?
     };
     let game = lock(&state.choices).game();
-    let report = tauri::async_runtime::spawn_blocking(move || tools::pc_check(&game))
-        .await
-        .map_err(|e| format!("The PC check failed: {e}"))?;
-    Ok(analyze::analyze(&page, report.as_ref().map_err(Clone::clone), gpu::maker()))
+    // The analyzer reads the details' English texts; the player's language is checked a second time for
+    // what the advice rows show.
+    let (report, shown) = tauri::async_runtime::spawn_blocking(move || {
+        let read = lang::english(|| tools::pc_check(&game));
+        let shown = if lang::is_english() { None } else { tools::pc_check(&game).ok() };
+        (read, shown)
+    })
+    .await
+    .map_err(|e| failed("err.pc.check", e))?;
+    Ok(analyze::analyze(&page, report.as_ref().map_err(Clone::clone), shown.as_ref(), gpu::maker()))
 }
 
 /// The analyzer's Apply: the accepted rows go into the analyzer's own profile, a copy of the profile in use
@@ -789,7 +864,7 @@ fn cnf_builds() -> Vec<(&'static str, &'static str, PathBuf)> {
 }
 
 fn profiles_root() -> Result<PathBuf, String> {
-    profiles::root().ok_or_else(|| "LOCALAPPDATA is not set.".to_owned())
+    profiles::root().ok_or_else(no_localappdata)
 }
 
 /// Makes Default on first use (from CNF AMD's own saves, with both builds' current settings); one
@@ -825,17 +900,17 @@ fn settle(state: &State, run: &mut Option<launch::Run>) {
     if let Some(home) = playtime::dir()
         && let Err(e) = playtime::settle(&home, run.as_ref().map(|r| r.pid), playtime::now())
     {
-        lock(&state.lines).push(format!("{e} The session was not counted."));
+        lock(&state.lines).push(failed("line.session.lost", e));
     }
     let Ok(root) = profiles_root() else { return };
     let Some((id, name)) = profiles::playing(&root) else { return };
     let folder = SAVE_BUILDS.iter().find(|(b, _)| *b == id).and_then(|_| runtimes::source(&id).and_then(runtimes::dir));
     let kept = match folder {
         Some(folder) => profiles::settings_out(&root, &name, &id, &folder),
-        None => Err(format!("\"{id}\" is not a CNF build, so no settings were kept.")),
+        None => Err(lang::trf("line.not.cnf", &[("id", &id)])),
     };
     let line = match kept.and_then(|()| profiles::done_playing(&root)) {
-        Ok(()) => format!("The game's settings were kept in the save profile \"{name}\"."),
+        Ok(()) => lang::trf("line.settings.kept", &[("name", &name)]),
         Err(e) => {
             let _ = profiles::done_playing(&root); // a mark that cannot be kept would repeat this line
             e
@@ -879,7 +954,7 @@ fn saves_overview(state: &State, did: Vec<String>) -> Result<Saves, String> {
 fn saves_free(state: &State) -> Result<PathBuf, String> {
     let mut run = lock(&state.run);
     if game_running(&mut run) {
-        return Err("Stop the game first: it is writing into a save profile.".into());
+        return Err(lang::tr("err.game.writes.saves"));
     }
     settle(state, &mut run);
     drop(run);
@@ -939,7 +1014,7 @@ fn rename_profile(state: tauri::State<'_, State>, from: String, to: String) -> R
     if let Some(home) = playtime::dir()
         && let Err(e) = playtime::rename_profile(&home, &from, &name)
     {
-        lock(&state.lines).push(format!("{e} The profile's playtime keeps its old name."));
+        lock(&state.lines).push(failed("line.playtime.name", e));
     }
     if current == from {
         choose_profile(&state, Some(name))?;
@@ -962,7 +1037,7 @@ fn delete_profile(state: tauri::State<'_, State>, name: String) -> Result<Saves,
 #[tauri::command]
 fn open_profile(name: String) -> Result<(), String> {
     let saves = profiles::folder(&profiles_root()?, &name)?.join("saves");
-    std::fs::create_dir_all(&saves).map_err(|e| format!("Could not create {}: {e}", saves.display()))?;
+    std::fs::create_dir_all(&saves).map_err(|e| lang::trf("err.create", &[("path", &saves.display()), ("error", &e)]))?;
     launch::open_in_explorer(&saves)
 }
 
@@ -971,14 +1046,14 @@ fn open_profile(name: String) -> Result<(), String> {
 async fn pick_library(window: tauri::Window, state: tauri::State<'_, State>) -> Result<Saves, String> {
     let start = lock(&state.choices).library();
     let picked = tauri::async_runtime::spawn_blocking(move || {
-        let mut dialog = rfd::FileDialog::new().set_title("Choose the save library folder").set_parent(&window);
+        let mut dialog = rfd::FileDialog::new().set_title(lang::tr("dlg.library")).set_parent(&window);
         if start.is_dir() {
             dialog = dialog.set_directory(&start);
         }
         dialog.pick_folder()
     })
     .await
-    .map_err(|e| format!("The folder dialog failed: {e}"))?;
+    .map_err(|e| failed("err.folder.dialog", e))?;
     if let Some(folder) = picked {
         let mut choices = lock(&state.choices);
         choices.library = Some(folder.display().to_string());
@@ -991,7 +1066,7 @@ async fn pick_library(window: tauri::Window, state: tauri::State<'_, State>) -> 
 fn open_library(state: tauri::State<'_, State>) -> Result<(), String> {
     let folder = lock(&state.choices).library();
     if !folder.is_dir() {
-        return Err(format!("{} does not exist. Choose the save library folder with Change.", folder.display()));
+        return Err(lang::trf("err.library.missing", &[("path", &folder.display())]));
     }
     launch::open_in_explorer(&folder)
 }
@@ -1020,13 +1095,13 @@ type Playing = Option<(&'static str, String)>;
 
 fn profile_in(choices: &config::Choices, runtime: &str) -> Result<(Vec<String>, Playing), String> {
     let Some(&(id, label)) = SAVE_BUILDS.iter().find(|(id, _)| *id == runtime) else { return Ok((Vec::new(), None)) };
-    let folder = runtimes::source(id).and_then(runtimes::dir).ok_or("LOCALAPPDATA is not set.")?;
+    let folder = runtimes::source(id).and_then(runtimes::dir).ok_or_else(no_localappdata)?;
     let root = profiles_root()?;
     let mut lines = ready_profiles(&root)?;
     let name = choices.profile(&root);
     lines.extend(profiles::link(&root, &name, &folder, label)?);
     lines.extend(profiles::settings_in(&root, &name, id, label, &folder)?);
-    lines.push(format!("Save profile: {name} (its saves and settings)"));
+    lines.push(lang::trf("line.profile", &[("name", &name)]));
     Ok((lines, Some((id, name))))
 }
 
@@ -1041,19 +1116,30 @@ struct Start {
     /// The program logs to its console only: save that as this file.
     save: Option<PathBuf>,
     said: String,
-    note: Option<&'static str>,
+    note: Option<String>,
 }
 
+/// `name` is a start's English name (or an added build's repository); the player reads it in Kira's language.
 fn not_installed(name: &str) -> String {
-    format!("{name} is not installed. Install it on the Runtimes page.")
+    lang::trf("err.not.installed", &[("name", &runtimes::shown_run(name))])
+}
+
+/// Kira's data folder is unknown: Windows set no LOCALAPPDATA.
+fn no_localappdata() -> String {
+    lang::tr("err.localappdata")
+}
+
+/// A text `key` that ends with what went wrong (`{error}`).
+fn failed(key: &str, error: impl std::fmt::Display) -> String {
+    lang::trf(key, &[("error", &error)])
 }
 
 /// CNF AMD and LarpCity Neo start as their own series-x.cmd / series-s.cmd do: the package's bin\launch.ps1
 /// in its folder, after Kira names the game's folder in its game-dir.txt (`package.rs`). Neo's package is laid
 /// out the same way (read 2026-12-10 from neo-t5); Kira runs none of its other scripts.
-fn package_start(id: &str, name: &'static str, note: &'static str, game: &Path, series_s: bool) -> Result<Start, String> {
+fn package_start(id: &str, name: &'static str, note: String, game: &Path, series_s: bool) -> Result<Start, String> {
     runtimes::exe(id).ok_or_else(|| not_installed(name))?;
-    let folder = runtimes::source(id).and_then(runtimes::dir).ok_or("LOCALAPPDATA is not set.")?;
+    let folder = runtimes::source(id).and_then(runtimes::dir).ok_or_else(no_localappdata)?;
     package::write_game_dir(&folder, game)?;
     let args = package::launch_args(&folder, series_s);
     let console = if series_s { "Series S" } else { "Series X" };
@@ -1063,30 +1149,23 @@ fn package_start(id: &str, name: &'static str, note: &'static str, game: &Path, 
     Ok(Start { name, exe: package::powershell(), args, cwd: Some(folder), env: Vec::new(), watch, save: None, said, note: Some(note) })
 }
 
-const CNF_AMD_NOTE: &str = "CNF AMD reads options.ini in its folder and takes the rest from its F10 menu in the game. \
-                            Presets do not apply. Change both on Kira's Settings page. Saves and settings come from the chosen save profile.";
-const NEO_NOTE: &str = "LarpCity Neo is experimental, for testers. It reads options.ini in its folder and takes the rest from \
-                        its F10 menu in the game. Presets do not apply. Saves and settings come from the chosen save profile.";
-
 /// CNF Original starts as its author's launch.ps1 does (`package::cnf_start`): Kira names the game's
 /// folder in its options.ini, sets the same variables and writes larp's output to `logs\play.log`.
 fn cnf_start(game: &Path, series_s: bool) -> Result<Start, String> {
     let exe = runtimes::exe("cnf").ok_or_else(|| not_installed("CNF Original"))?;
-    let folder = runtimes::source("cnf").and_then(runtimes::dir).ok_or("LOCALAPPDATA is not set.")?;
+    let folder = runtimes::source("cnf").and_then(runtimes::dir).ok_or_else(no_localappdata)?;
     package::cnf_game_dir(&folder, game)?;
     let (args, env) = package::cnf_start(&folder, game, series_s)?;
     let console = if series_s { "Series S" } else { "Series X" };
     let said = format!("> [CNF Original, {console}] larp.exe {}", args.join(" "));
-    let note = "CNF Original reads options.ini in its folder and takes the rest from its F10 menu in the game. \
-                Presets do not apply. Change both on Kira's Settings page. Saves and settings come from the chosen save profile.";
     let save = Some(folder.join("logs").join("play.log"));
-    Ok(Start { name: "CNF Original", exe, args, cwd: Some(folder), env, watch: None, save, said, note: Some(note) })
+    Ok(Start { name: "CNF Original", exe, args, cwd: Some(folder), env, watch: None, save, said, note: Some(lang::tr("run.note.cnf")) })
 }
 
 fn start_for(runtime: &str, game: &Path, preset: &config::Preset, series_s: bool) -> Result<Start, String> {
     match runtime {
-        "cnf-amd" => package_start("cnf-amd", "CNF AMD", CNF_AMD_NOTE, game, series_s),
-        "larp-neo" => package_start("larp-neo", "LarpCity Neo", NEO_NOTE, game, series_s),
+        "cnf-amd" => package_start("cnf-amd", "CNF AMD", lang::tr("run.note.amd"), game, series_s),
+        "larp-neo" => package_start("larp-neo", "LarpCity Neo", lang::tr("run.note.neo"), game, series_s),
         "cnf" => cnf_start(game, series_s),
         "darner" => {
             let exe = runtimes::exe("darner").ok_or_else(|| not_installed("Darner (official)"))?;
@@ -1100,8 +1179,6 @@ fn start_for(runtime: &str, game: &Path, preset: &config::Preset, series_s: bool
             let exe = runtimes::exe("larp").ok_or_else(|| not_installed("LarpCity"))?;
             let args = runtimes::larp_args(game, series_s);
             let said = format!("> [LarpCity] larp.exe {}", args.join(" "));
-            let note = "LarpCity takes its settings from its F10 menu in the game and Kira's Settings page. Presets \
-                        do not apply. Saves and settings come from the chosen save profile (saves shared with the other CNF builds).";
             let folder = exe.parent().map(Path::to_path_buf);
             Ok(Start {
                 name: "LarpCity",
@@ -1112,7 +1189,7 @@ fn start_for(runtime: &str, game: &Path, preset: &config::Preset, series_s: bool
                 watch: None,
                 save: launch::new_log("larp-"),
                 said,
-                note: Some(note),
+                note: Some(lang::tr("run.note.larp")),
             })
         }
         "revictory" => {
@@ -1120,27 +1197,25 @@ fn start_for(runtime: &str, game: &Path, preset: &config::Preset, series_s: bool
             let cwd = exe.parent().map(Path::to_path_buf);
             let since = SystemTime::now();
             let watch = runtimes::revictory_logs().map(|dir| launch::LogWatch::Newest { dir, prefix: "play-", since });
-            let note = "ReVIctory opens its own launcher: choose the game and its settings there and press PLAY. \
-                        Its log shows here when logging is on in its settings.";
             let said = "> [ReVIctory] victory.exe".to_owned();
-            Ok(Start { name: "ReVIctory", exe, args: Vec::new(), cwd, env: Vec::new(), watch, save: None, said, note: Some(note) })
+            Ok(Start { name: "ReVIctory", exe, args: Vec::new(), cwd, env: Vec::new(), watch, save: None, said, note: Some(lang::tr("run.note.revictory")) })
         }
         other if added::known(other) => added_start(other, game, series_s),
-        other => Err(format!("There is no runtime \"{other}\".")),
+        other => Err(lang::trf("err.no.runtime", &[("id", &other)])),
     }
 }
 
 /// An added build starts by the start command the player saved (R1); its console output is the log.
 fn added_start(id: &str, game: &Path, series_s: bool) -> Result<Start, String> {
-    let entry = added::find(id).ok_or_else(|| format!("There is no runtime \"{id}\"."))?;
-    let folder = added::dir(id).ok_or("LOCALAPPDATA is not set.")?;
+    let entry = added::find(id).ok_or_else(|| lang::trf("err.no.runtime", &[("id", &id)]))?;
+    let folder = added::dir(id).ok_or_else(no_localappdata)?;
     added::exe(id).ok_or_else(|| not_installed(&entry.repo))?;
-    let line = entry.start.ok_or("Check and save its start command on the Runtimes page first.")?;
+    let line = entry.start.ok_or_else(|| lang::tr("err.start.missing"))?;
     let (exe, args) = added::command(&folder, &line, game, if series_s { "series-s" } else { "series-x" })?;
     let said = format!("> [{}] {}", entry.repo, line);
-    let note = "An added build: someone else's program that Kira has not checked (only GitHub's checksum and a Windows \
-                Defender scan). Presets and save profiles do not apply.";
-    Ok(Start { name: "Added build", exe, args, cwd: Some(folder), env: Vec::new(), watch: None, save: launch::new_log(&format!("{id}-")), said, note: Some(note) })
+    let note = Some(lang::tr("run.note.added"));
+    let name = "Added build"; // i18n: data (run_label shows the repository's name instead)
+    Ok(Start { name, exe, args, cwd: Some(folder), env: Vec::new(), watch: None, save: launch::new_log(&format!("{id}-")), said, note })
 }
 
 /// The running game is a session (T1): its mark is written now and finished when the game ends. An added
@@ -1164,7 +1239,7 @@ fn count_session(state: &State, pid: u32, runtime: &str, name: &str, profile: Op
         from_log: runtime == "revictory",
     };
     if let Err(e) = playtime::begin(&home, &open) {
-        lock(&state.lines).push(format!("{e} This session will not be counted."));
+        lock(&state.lines).push(failed("line.session.skip", e));
     }
 }
 
@@ -1182,7 +1257,10 @@ fn playtime_summary(state: tauri::State<'_, State>) -> PlaytimePage {
         return PlaytimePage { enabled, summary: None };
     }
     let names: Vec<String> = profiles_root().map(|root| profiles::list(&root).into_iter().map(|p| p.name).collect()).unwrap_or_default();
-    let summary = playtime::dir().map(|home| playtime::summary(&playtime::load(&home), &names));
+    let mut summary = playtime::dir().map(|home| playtime::summary(&playtime::load(&home), &names));
+    if let Some(sum) = summary.as_mut() {
+        sum.relabel(runtimes::shown_run); // playtime.json keeps the English name
+    }
     PlaytimePage { enabled, summary }
 }
 
@@ -1229,7 +1307,7 @@ fn after_start(app: &tauri::AppHandle, state: &State) {
     let label = lock(&state.run_name).clone();
     let hooks = tray::Hooks { running: tray_running, stop: tray_stop, console: open_console };
     if let Err(e) = tray::hide_for_run(app, &label, hooks) {
-        lock(&state.lines).push(format!("{e} Kira stays open."));
+        lock(&state.lines).push(failed("line.stays.open", e));
     }
 }
 
@@ -1258,7 +1336,7 @@ struct ConsoleView {
 fn console_lines(state: tauri::State<'_, State>, since: Option<usize>) -> ConsoleView {
     let since = since.unwrap_or_else(|| *lock(&state.run_first));
     let (lines, next) = lock(&state.lines).since(since);
-    let run_name = lock(&state.run_name).clone();
+    let run_name = runtimes::shown_run(&lock(&state.run_name));
     let mut run = lock(&state.run);
     let running = game_running(&mut run);
     let log = run.as_ref().and_then(|r| shown(lock(&r.log).clone()));
@@ -1302,7 +1380,7 @@ struct ViseInfo {
 
 /// The program folder of runtime `id` (`bin\` for CNF), where VISE's files go.
 fn vise_target(id: &str) -> Result<PathBuf, String> {
-    runtimes::exe(id).and_then(|exe| exe.parent().map(Path::to_path_buf)).ok_or_else(|| format!("\"{id}\" is not installed."))
+    runtimes::exe(id).and_then(|exe| exe.parent().map(Path::to_path_buf)).ok_or_else(|| lang::trf("err.id.not.installed", &[("id", &id)]))
 }
 
 #[tauri::command]
@@ -1322,7 +1400,7 @@ struct ViseBusy;
 impl ViseBusy {
     fn take() -> Result<ViseBusy, String> {
         use std::sync::atomic::Ordering::SeqCst;
-        VISE_BUSY.compare_exchange(false, true, SeqCst, SeqCst).map(|_| ViseBusy).map_err(|_| "VISE or a mod is being changed: wait a moment.".to_owned())
+        VISE_BUSY.compare_exchange(false, true, SeqCst, SeqCst).map(|_| ViseBusy).map_err(|_| lang::tr("err.vise.busy"))
     }
 }
 
@@ -1336,10 +1414,10 @@ impl Drop for ViseBusy {
 /// The folder and the guard that holds the change.
 fn vise_change(state: &State, id: &str) -> Result<(PathBuf, ViseBusy), String> {
     if game_running(&mut lock(&state.run)) {
-        return Err("Stop the game first: it is running.".into());
+        return Err(lang::tr("err.game.running"));
     }
     if runtimes::working(&state.runtimes) {
-        return Err("Wait until the install has finished.".into());
+        return Err(lang::tr("err.wait.install"));
     }
     let target = vise_target(id)?;
     Ok((target, ViseBusy::take()?))
@@ -1354,7 +1432,7 @@ async fn set_vise(state: tauri::State<'_, State>, runtime: String, on: bool) -> 
         vise::set_enabled(&target, on)
     })
     .await
-    .map_err(|e| format!("Switching VISE failed: {e}"))?
+    .map_err(|e| failed("err.vise.switch", e))?
 }
 
 /// What the Install button offers: VISE's newest release (kept 15 minutes, `ask` asks GitHub again).
@@ -1372,7 +1450,7 @@ async fn vise_newest(ask: bool) -> ViseNewest {
         (Ok(r), limited_until) => ViseNewest { version: Some(vise::version_of(&r).to_owned()), size: r.size, error: None, limited_until },
         (Err(e), limited_until) => ViseNewest { error: Some(e), limited_until, ..ViseNewest::default() },
     });
-    found.await.unwrap_or_else(|e| ViseNewest { error: Some(format!("The check failed: {e}")), ..ViseNewest::default() })
+    found.await.unwrap_or_else(|e| ViseNewest { error: Some(failed("err.check", e)), ..ViseNewest::default() })
 }
 
 /// Downloads VISE's newest release, checks it and installs or updates it in the runtime's folder.
@@ -1385,7 +1463,7 @@ async fn install_vise(state: tauri::State<'_, State>, runtime: String) -> Result
         vise::install_release(&target, &release)
     })
     .await
-    .map_err(|e| format!("Installing VISE failed: {e}"))?
+    .map_err(|e| failed("err.vise.install", e))?
 }
 
 /// Removes VISE from the runtime's folder; the files the player changed stay and come back by name.
@@ -1397,7 +1475,7 @@ async fn remove_vise(state: tauri::State<'_, State>, runtime: String) -> Result<
         vise::remove(&target)
     })
     .await
-    .map_err(|e| format!("Removing VISE failed: {e}"))?
+    .map_err(|e| failed("err.vise.remove", e))?
 }
 
 /// What `vise.log` says about the last start with VISE (PLAY shows it).
@@ -1411,7 +1489,7 @@ fn vise_log(runtime: String) -> vise::LogSummary {
 fn open_vise_folder(runtime: String, which: String) -> Result<(), String> {
     let dir = vise::folder(&vise_target(&runtime)?, &which)?;
     if !dir.is_dir() {
-        return Err("VISE is not installed there yet.".into());
+        return Err(lang::tr("err.vise.missing"));
     }
     launch::open_in_explorer(&dir)
 }
@@ -1437,7 +1515,7 @@ struct ModsView {
 
 fn mods_ctx(id: &str) -> Result<(mods::Ctx, PathBuf), String> {
     let target = vise_target(id)?;
-    let home = config::kira_home().ok_or("LOCALAPPDATA is not set.")?;
+    let home = config::kira_home().ok_or_else(no_localappdata)?;
     Ok((mods::Ctx::new(&home, &target, id)?, target))
 }
 
@@ -1459,7 +1537,7 @@ async fn mods_list(runtime: String) -> ModsView {
     match read.await {
         Ok(Ok(view)) => view,
         Ok(Err(error)) => ModsView { error: Some(error), ..ModsView::default() },
-        Err(e) => ModsView { error: Some(format!("Reading the mods failed: {e}")), ..ModsView::default() },
+        Err(e) => ModsView { error: Some(failed("err.mods.read", e)), ..ModsView::default() },
     }
 }
 
@@ -1496,11 +1574,11 @@ fn mods_newest_of(id: &str, ask: bool) -> Result<ModsNewest, String> {
 /// What the Install and Update buttons offer: each mod's newest release, and whether it is newer than the installed one.
 #[tauri::command]
 async fn mods_newest(runtime: String, ask: bool) -> Result<ModsNewest, String> {
-    tauri::async_runtime::spawn_blocking(move || mods_newest_of(&runtime, ask)).await.map_err(|e| format!("The check failed: {e}"))?
+    tauri::async_runtime::spawn_blocking(move || mods_newest_of(&runtime, ask)).await.map_err(|e| failed("err.check", e))?
 }
 
 fn mod_entry(id: &str) -> Result<mods::Entry, String> {
-    mods::list().into_iter().find(|e| e.id == id).ok_or_else(|| format!("\"{id}\" is not in Kira's list."))
+    mods::list().into_iter().find(|e| e.id == id).ok_or_else(|| lang::trf("err.mod.unknown", &[("id", &id)]))
 }
 
 /// The result of an install or update: what the page shows now, and the files of the player's own that stayed.
@@ -1522,7 +1600,7 @@ async fn install_mod(state: tauri::State<'_, State>, runtime: String, id: String
         mods::install_release(&ctx, &entry, &release).map(|(state, kept)| ModDone { state, kept })
     })
     .await
-    .map_err(|e| format!("Installing the mod failed: {e}"))?
+    .map_err(|e| failed("err.mod.install", e))?
 }
 
 /// Switches a mod off or on: its files move to VISE's off folders and back.
@@ -1534,7 +1612,7 @@ async fn set_mod(state: tauri::State<'_, State>, runtime: String, id: String, on
         mods::set_enabled(&mods_ctx(&runtime)?.0, &id, on)
     })
     .await
-    .map_err(|e| format!("Switching the mod failed: {e}"))?
+    .map_err(|e| failed("err.mod.switch", e))?
 }
 
 /// Removes a mod; the files the player changed stay and come back by name.
@@ -1546,7 +1624,7 @@ async fn remove_mod(state: tauri::State<'_, State>, runtime: String, id: String)
         mods::remove(&mods_ctx(&runtime)?.0, &id)
     })
     .await
-    .map_err(|e| format!("Removing the mod failed: {e}"))?
+    .map_err(|e| failed("err.mod.remove", e))?
 }
 
 /// Switches VISE on again after a run without mods (the game ended, or Kira was closed meanwhile).
@@ -1557,9 +1635,9 @@ fn restore_vise(state: &State) {
         return;
     }
     match vise::restore_paused(&home) {
-        Ok(_) => lock(&state.lines).push("VISE is on again.".into()),
+        Ok(_) => lock(&state.lines).push(lang::tr("line.vise.on")),
         Err(e) if !SAID.swap(true, std::sync::atomic::Ordering::Relaxed) => {
-            lock(&state.lines).push(format!("{e} VISE is still off; Kira tries again."));
+            lock(&state.lines).push(failed("line.vise.still.off", e));
         }
         Err(_) => {}
     }
@@ -1570,25 +1648,25 @@ fn pause_vise(id: &str, state: &State) -> Result<bool, String> {
     let (Some(home), Ok(target)) = (config::kira_home(), vise_target(id)) else { return Ok(false) };
     let paused = vise::pause_once(&home, &target)?;
     if paused {
-        lock(&state.lines).push("VISE is off for this start; it comes back when the game ends.".into());
+        lock(&state.lines).push(lang::tr("line.vise.paused"));
     }
     Ok(paused)
 }
 
 fn play_now(state: &State, plain: bool) -> Result<u32, String> {
     if updating(state) || runtimes::working(&state.runtimes) || VISE_BUSY.load(std::sync::atomic::Ordering::SeqCst) {
-        return Err("Wait until the install has finished.".into());
+        return Err(lang::tr("err.wait.install"));
     }
     let mut run = lock(&state.run);
     if game_running(&mut run) {
-        return Err("The game is already running.".into());
+        return Err(lang::tr("err.game.already"));
     }
     let choices = lock(&state.choices);
     let game = choices.game();
     if !game.is_file() {
-        return Err(format!("The game was not found at {}. Choose it under Settings.", game.display()));
+        return Err(lang::trf("err.game.missing", &[("path", &game.display())]));
     }
-    let preset = choices.preset(&state.presets.list).ok_or("There is no preset.")?;
+    let preset = choices.preset(&state.presets.list).ok_or_else(|| lang::tr("err.no.preset.any"))?;
     settle(state, &mut run);
     let paused = plain && pause_vise(choices.runtime(), state)?;
     let result = (|| -> Result<u32, String> {
@@ -1601,7 +1679,7 @@ fn play_now(state: &State, plain: bool) -> Result<u32, String> {
             lock(&state.lines).push(line);
         }
         if let Some(note) = start.note {
-            lock(&state.lines).push(note.to_owned());
+            lock(&state.lines).push(note);
         }
         let started =
             launch::start(&start.exe, &start.args, start.cwd.as_deref(), &start.env, start.watch, start.save, &state.lines)?;
@@ -1609,7 +1687,7 @@ fn play_now(state: &State, plain: bool) -> Result<u32, String> {
         if let Some((id, name)) = playing
             && let Err(e) = profiles_root().and_then(|root| profiles::mark_playing(&root, id, &name))
         {
-            lock(&state.lines).push(format!("{e} The game's settings will not go back into the profile by themselves."));
+            lock(&state.lines).push(failed("line.settings.stay", e));
         }
         let pid = started.pid;
         if choices.count_playtime() {
@@ -1629,9 +1707,9 @@ fn play_now(state: &State, plain: bool) -> Result<u32, String> {
 #[tauri::command]
 fn stop(state: tauri::State<'_, State>) -> Result<(), String> {
     let mut run = lock(&state.run);
-    let Some(r) = run.as_mut() else { return Err("The game is not running.".into()) };
+    let Some(r) = run.as_mut() else { return Err(lang::tr("err.game.not.running")) };
     if r.ended().is_some() {
-        return Err("The game is not running.".into());
+        return Err(lang::tr("err.game.not.running"));
     }
     r.stop()
 }
@@ -1640,11 +1718,12 @@ fn stop(state: tauri::State<'_, State>) -> Result<(), String> {
 fn poll(state: tauri::State<'_, State>, since: usize) -> Poll {
     let (lines, next) = lock(&state.lines).since(since);
     let update = lock(&state.update).clone();
-    let runtimes = lock(&state.runtimes).clone();
+    let runtimes = runtimes::shown(&state.runtimes);
     let run_name = lock(&state.run_name).clone();
     let mut run = lock(&state.run);
     settle(&state, &mut run);
     let Some(r) = run.as_mut() else {
+        let run_name = runtimes::shown_run(&run_name);
         return Poll { lines, next, running: false, pid: None, exit: None, stopped: false, log: None, run_name, update, runtimes };
     };
     let exit = r.ended();
@@ -1664,6 +1743,7 @@ fn poll(state: tauri::State<'_, State>, since: usize) -> Poll {
     }
     let log = shown(log_path);
     let stopped = r.stopped;
+    let run_name = runtimes::shown_run(&run_name);
     Poll { lines, next, running: exit.is_none(), pid: Some(r.pid), exit, stopped, log, run_name, update, runtimes }
 }
 
@@ -1681,13 +1761,16 @@ fn note_crash(run_name: &str, code: i32, log: Option<&Path>) {
 struct CrashPage {
     last: Option<crash::Crash>,
     recent: Vec<crash::Crash>,
-    problems: &'static [crash::Problem],
+    problems: Vec<crash::Problem>,
 }
 
 #[tauri::command]
 fn crash_info() -> CrashPage {
-    let recent = launch::logs_dir().map(|dir| crash::recent(&dir, 10)).unwrap_or_default();
-    CrashPage { last: recent.first().cloned(), recent, problems: crash::PROBLEMS }
+    let mut recent = launch::logs_dir().map(|dir| crash::recent(&dir, 10)).unwrap_or_default();
+    for crash in &mut recent {
+        crash.run = runtimes::shown_run(&crash.run); // crashes.log keeps the English name
+    }
+    CrashPage { last: recent.first().cloned(), recent, problems: crash::problems() }
 }
 
 /// What an exit code the player typed means.
@@ -1696,12 +1779,12 @@ fn crash_lookup(code: String) -> Result<crash::Meaning, String> {
     crash::parse_code(&code).map(crash::meaning)
 }
 
-/// VISE and Kira's mods of runtime `id` as two report lines' content.
+/// VISE and Kira's mods of runtime `id` as two report lines' content (English: the report is for whoever fixes the bug).
 fn report_mods(id: &str) -> (String, Vec<String>) {
-    let Ok(target) = vise_target(id) else { return ("VISE: the chosen build is not installed".into(), Vec::new()) };
+    let Ok(target) = vise_target(id) else { return ("VISE: the chosen build is not installed".into(), Vec::new()) }; // i18n: report
     let vise = match vise::installed(&target) {
-        Some(v) => format!("VISE {}, {}", v.version.as_deref().unwrap_or("version not known"), if v.enabled { "on" } else { "off" }),
-        None => "VISE not installed".to_owned(),
+        Some(v) => format!("VISE {}, {}", v.version.as_deref().unwrap_or("version not known"), if v.enabled { "on" } else { "off" }), // i18n: report
+        None => "VISE not installed".to_owned(), // i18n: report
     };
     let mods = mods_view(id)
         .map(|view| {
@@ -1729,7 +1812,8 @@ async fn crash_report(state: tauri::State<'_, State>) -> Result<String, String> 
     let log = lock(&state.lines).since(0).0;
     tauri::async_runtime::spawn_blocking(move || {
         let last = launch::logs_dir().and_then(|dir| crash::recent(&dir, 1).into_iter().next());
-        let pc = tools::pc_check(&game).map(|r| report_pc(&r)).unwrap_or_else(|e| vec![e]);
+        // The report is for whoever fixes the bug: its PC lines stay English.
+        let pc = lang::english(|| tools::pc_check(&game)).map(|r| report_pc(&r)).unwrap_or_else(|e| vec![e]);
         let (vise, mods) = report_mods(&runtime);
         let build = last.as_ref().map(|c| c.run.clone()).filter(|r| !r.is_empty()).unwrap_or(run_name);
         let build = if build.is_empty() { runtime } else { build };
@@ -1745,7 +1829,7 @@ async fn crash_report(state: tauri::State<'_, State>) -> Result<String, String> 
         })
     })
     .await
-    .map_err(|e| format!("The report failed: {e}"))
+    .map_err(|e| failed("err.report", e))
 }
 
 /// The PC lines of the error report: CPU, card, memory, Windows and pagefile details, and what the PC check warns about.
@@ -1754,7 +1838,7 @@ fn report_pc(report: &tools::Report) -> Vec<String> {
     let details = report.details.iter().filter(|d| groups.iter().any(|g| d.id.starts_with(g)));
     let mut lines: Vec<String> = details.map(|d| format!("{}: {}", d.title, d.detail)).collect();
     for check in report.checks.iter().filter(|c| c.verdict == "warn" || c.verdict == "bad") {
-        lines.push(format!("PC check ({}): {}. {}", check.verdict, check.title, check.detail));
+        lines.push(format!("PC check ({}): {}. {}", check.verdict, check.title, check.detail)); // i18n: report
     }
     lines
 }
@@ -1797,7 +1881,12 @@ fn start_log() {
 fn main() {
     start_log();
     update::remove_old_files();
-    let choices = config::load_choices();
+    let mut choices = config::load_choices();
+    lang::set_current(&choices.language());
+    let whats_new = choices.whats_new_at_start(env!("CARGO_PKG_VERSION"));
+    if whats_new == config::WhatsNew::Remember {
+        note_whats_new_seen(&mut choices);
+    }
     let state = State {
         lines: Arc::default(),
         run: Mutex::default(),
@@ -1812,13 +1901,21 @@ fn main() {
     restore_vise(&state); // Kira was closed during a run without mods
     let app = tauri::Builder::default()
         .manage(state)
-        .setup(|app| {
+        .setup(move |app| {
             use tauri::Manager;
             if lock(&app.state::<State>().choices).needs_setup() {
                 let app = app.handle().clone();
                 // Not on the main thread: building a window there blocks on Windows.
                 std::thread::spawn(move || {
                     if let Err(e) = setup::open(&app) {
+                        log_line(&e);
+                    }
+                });
+            } else if whats_new == config::WhatsNew::Open {
+                // The first start after an update: the notes open once (closing the window counts as seen).
+                let app = app.handle().clone();
+                std::thread::spawn(move || {
+                    if let Err(e) = show_changelog(&app) {
                         log_line(&e);
                     }
                 });
@@ -1835,12 +1932,15 @@ fn main() {
                 window.app_handle().exit(0);
             } else if window.label() == setup::LABEL {
                 setup_closed(window.app_handle());
+            } else if window.label() == "changelog" {
+                changelog_closed(window.app_handle());
             }
         })
         .invoke_handler(tauri::generate_handler![
             info,
             set_language,
             set_hide_while_playing,
+            set_whats_new_after_update,
             set_console_window,
             console_lines,
             show_kira,
@@ -1890,6 +1990,7 @@ fn main() {
             open_folder,
             pc_check,
             pc_live,
+            save_dxdiag,
             portwatch,
             buildwatch,
             open_link,
@@ -1940,6 +2041,13 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use std::path::Path;
+
+    #[test]
+    fn window_titles_come_from_the_language_files() {
+        for (label, key) in super::TITLES {
+            assert_ne!(super::lang::tr(key), key, "the {label} window's title {key} is not in en.json");
+        }
+    }
 
     fn read(path: &Path) -> String {
         std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
@@ -2044,7 +2152,7 @@ mod tests {
         assert!(app.contains("const EXPERIMENTAL = ['larp-neo'];"));
         assert!(app.contains("const SETTINGS_IDS = ['cnf', 'larp', 'cnf-amd'];"));
         let main = read(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("main.rs"));
-        assert!(main.contains(r#""larp-neo" => package_start("larp-neo", "LarpCity Neo", NEO_NOTE, game, series_s),"#));
-        assert!(super::NEO_NOTE.contains("experimental"));
+        assert!(main.contains(r#""larp-neo" => package_start("larp-neo", "LarpCity Neo", lang::tr("run.note.neo"), game, series_s),"#));
+        assert!(crate::lang::english(|| crate::lang::tr("run.note.neo")).contains("experimental"));
     }
 }

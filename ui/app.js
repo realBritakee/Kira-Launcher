@@ -210,9 +210,48 @@ function showGameLogoTile(tile) {
   tile.replaceChildren(img);
 }
 
+// LarpCity's own logo (ui/larpcity-logo.svg, bundled): the icon of LarpCity and LarpCity Neo in the
+// sidebar, on their cards and on PLAY. Letters take over if the file is missing.
+const LARP_LOGO = 'larpcity-logo.svg';
+const LARP_LOGO_IDS = ['larp-group', 'larp', 'larp-neo'];
+
+function larpLogo(onMissing) {
+  const img = el('img');
+  img.src = LARP_LOGO;
+  img.alt = '';
+  img.addEventListener('error', () => onMissing(img));
+  return img;
+}
+
+function showLarpLogoTile(tile, id) {
+  if (tile.dataset.icon === 'larp-logo') return;
+  tile.dataset.icon = 'larp-logo';
+  tile.classList.add('has-icon', 'game-logo-tile');
+  tile.replaceChildren(larpLogo(() => {
+    tile.classList.remove('has-icon', 'game-logo-tile');
+    tile.replaceChildren(RUNTIME_TILES[id] || 'LC');
+  }));
+}
+
+// PLAY's line under the title: the logo before the name of a LarpCity build, set again only when it changes.
+function showPlayRuntime(pick) {
+  const name = pick ? displayName(pick) : '';
+  const withLogo = !!pick && LARP_LOGO_IDS.includes(pick.id);
+  const holder = $('play-runtime');
+  const key = `${withLogo}:${name}`;
+  if (holder.dataset.shown === key) return;
+  holder.dataset.shown = key;
+  holder.replaceChildren(...(withLogo ? [larpLogo((img) => img.remove()), name] : [name]));
+  holder.classList.toggle('has-logo', withLogo);
+}
+
 function showRuntimeIcon(tile, o) {
   if (o.id === 'cnf-group' && gameLogo) {
     showGameLogoTile(tile);
+    return;
+  }
+  if (o.id === 'larp-group') {
+    showLarpLogoTile(tile, o.id);
     return;
   }
   const key = o.ok ? `${o.icon}:${o.tag}` : '';
@@ -278,7 +317,7 @@ function showRuntimeList() {
   const options = runtimeOptions();
   showVersions(options);
   const pick = options.find((o) => o.id === chosen) || options[0];
-  $('play-runtime').textContent = pick ? displayName(pick) : '';
+  showPlayRuntime(pick);
   $('runtime-hint').textContent = runtimeHint(pick);
   showPresetHint();
   showReady();
@@ -698,6 +737,7 @@ function progressShare(r) {
 let gpuMaker = null;
 let consoleChoice = 'series-x';
 let hideWhilePlaying = false; // Settings > Launcher, Z1
+let whatsNewAfterUpdate = true; // Settings > Updates, WN
 let consoleWindow = false; // Settings > Launcher, Z1b: the small console window while playing
 const cnfCards = {};
 // Per CNF card: its title (a text key), the line under it (a text key, or the repository as it is), its text.
@@ -783,6 +823,10 @@ function cnfCard(r) {
 
 // The tile shows the build's own program icon once the sidebar has loaded it.
 function showCnfTile(tile, r) {
+  if (LARP_LOGO_IDS.includes(r.id)) {
+    showLarpLogoTile(tile, r.id);
+    return;
+  }
   const url = r.installed ? iconFor[`${r.id}:${r.installed}`] : null;
   if (!url) {
     if (tile.querySelector('img')) tile.replaceChildren(RUNTIME_TILES[r.id]);
@@ -1001,6 +1045,26 @@ function copyPcText() {
   setTimeout(() => { button.textContent = t('stats.copy'); }, 2000);
 }
 
+// "Save as DxDiag.txt": Kira writes the short file for PortWatch Lab > My PC itself (src/pc/dxdiag.rs)
+// after a Save dialog; the line under the heading says where it went, or why it did not.
+async function saveDxdiag() {
+  const button = $('pc-dxdiag');
+  const note = $('pc-dxdiag-note');
+  button.disabled = true;
+  note.hidden = true;
+  try {
+    const path = await invoke('save_dxdiag');
+    if (path) {
+      note.textContent = t('stats.dxdiag.saved', { path });
+      note.hidden = false;
+    }
+  } catch (e) {
+    note.textContent = t('stats.dxdiag.failed', { error: String(e) });
+    note.hidden = false;
+  }
+  button.disabled = false;
+}
+
 // PORTWATCH: PortWatch VI's board (portwatch.rs). Asked at the start (for the PLAY page's news
 // cards) and again when the page opens 15 minutes later; Rust fetches anew only when its kept copy
 // is 3 hours old. Everything from the board is set as plain text (textContent), never as HTML.
@@ -1023,11 +1087,11 @@ function dayOf(value) {
 const percent = (v) => `${Number(v).toFixed(1)}%`;
 const share = (v) => `${Math.round(v * 100)}%`;
 
-async function loadBoard(again) {
+async function loadBoard(again, refresh) {
   if (!again && board && Date.now() - boardAskedAt < BOARD_AGAIN_MS) return;
   boardAskedAt = Date.now();
   try {
-    board = await invoke('portwatch');
+    board = await invoke('portwatch', { refresh: !!refresh });
     showBoard();
     if (buildWatch) showBuildWatchList(); // its cards take PortWatch's links of the same runtime
   } catch (e) {
@@ -1243,8 +1307,7 @@ function closeArticle() {
 
 // Race: PortWatch Lab (lab.rs). A build is ranked in a mode once 25 players tested it there (the Lab's rule).
 const LAB_MIN_TESTERS = 25;
-// The Lab's step names as its data gives them (i18n: data), and the text keys Kira shows for them.
-const LADDER = ['Exe runs', 'First frame', 'Main menu', 'In the world', 'Playable']; // i18n: data
+// The text keys of the ladder's five steps; lab.rs gives each mode the step it reached (`step`, 1 to 5).
 const LADDER_KEYS = ['ladder.exe', 'scale.s2', 'scale.s3', 'scale.s4', 'scale.s5'];
 const LADDER_STEP = 6; // the Lab's bar puts Playable at 30 %: 6 % per step
 const labFilter = { mode: 'best', maker: '', system: '' };
@@ -1320,12 +1383,12 @@ function labLadder(m) {
   const fill = el('span', 'ladder-fill');
   fill.style.width = `${Math.min(100, Math.max(0, m.score))}%`;
   bar.append(fill);
-  for (let i = 1; i <= LADDER.length; i++) {
+  for (let i = 1; i <= LADDER_KEYS.length; i++) {
     const tick = el('span', 'ladder-tick');
     tick.style.left = `${i * LADDER_STEP}%`;
     bar.append(tick);
   }
-  const reached = m.playable ? LADDER.length : LADDER.indexOf(m.reached) + 1;
+  const reached = m.playable ? LADDER_KEYS.length : Math.min(m.step, LADDER_KEYS.length);
   const steps = el('div', 'steps');
   LADDER_KEYS.forEach((key, i) => steps.append(el('span', i < reached ? 'is-done' : '', t(key))));
   return [bar, steps];
@@ -1472,6 +1535,33 @@ function fraction(said) {
   return Number.isFinite(n) ? n / 100 : null;
 }
 
+// The Refresh button of each Watcher source: fetches now (Rust allows one per 30 s and shows the
+// kept copy otherwise), so the button rests for the same time.
+const REFRESH_REST_MS = 30 * 1000;
+
+async function refreshWatcher(source) {
+  const button = $(`${source}-refresh`);
+  const label = $(`${source}-refresh-text`);
+  button.disabled = true;
+  label.textContent = t('watch.refreshing');
+  try {
+    if (source === 'bw') await loadBuildWatch(true, true);
+    else await loadBoard(true, true);
+  } finally {
+    label.textContent = t('watch.refresh');
+    setTimeout(() => { button.disabled = false; }, REFRESH_REST_MS);
+  }
+}
+
+function wireWatchActions() {
+  for (const source of ['pw', 'bw']) {
+    $(`${source}-refresh`).addEventListener('click', () => refreshWatcher(source));
+    $(`${source}-site`).addEventListener('click', () => openLink(SITE_LINKS[source]));
+  }
+}
+
+const SITE_LINKS = { pw: 'https://portwatch-vi.xyz', bw: 'https://buildwatch.online' };
+
 function setWatchSource(name) {
   watchSource = name;
   for (const s of ['pw', 'bw']) $(`watch-${s}`).hidden = s !== name;
@@ -1484,11 +1574,11 @@ function setWatchSource(name) {
   else loadBoard(false);
 }
 
-async function loadBuildWatch(again) {
+async function loadBuildWatch(again, refresh) {
   if (!again && buildWatch && Date.now() - buildWatchAskedAt < BOARD_AGAIN_MS) return;
   buildWatchAskedAt = Date.now();
   try {
-    buildWatch = await invoke('buildwatch');
+    buildWatch = await invoke('buildwatch', { refresh: !!refresh });
     showBuildWatch();
     if (board) showLab(); // its cards take BuildWatch's links of the same runtime
   } catch (e) {
@@ -1786,8 +1876,6 @@ const SET_GROUPS = [
   ['controls', 'set.group.controls'],
   ['advanced', 'set.group.advanced'],
 ];
-// How the settings page's data names Kira's own start options (i18n: data).
-const KIRA_START = "Kira's start"; // i18n: data
 const RESET_ICON = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>';
 const set = { id: null, page: null, edits: {}, group: 'display', from: 'play', armed: '', ui: {} };
 // The settings analyzer's view (L1c-3, below leaveSettings).
@@ -1896,7 +1984,7 @@ function freeControl(r) {
 function setTags(r) {
   const tags = el('div', 'set-tags');
   if (r.rebuild) tags.append(el('span', 'tag tag-warn', t('set.tag.rebuild')));
-  if (r.set_by) tags.append(el('span', 'tag', r.set_by.startsWith(KIRA_START) ? t('set.tag.kira') : t('set.tag.options')));
+  if (r.set_by) tags.append(el('span', 'tag', r.set_by_kira ? t('set.tag.kira') : t('set.tag.options')));
   if (r.untested) tags.append(el('span', 'tag', t('set.tag.untested')));
   return tags;
 }
@@ -1958,7 +2046,7 @@ function showSetHelp(r) {
   if (r.free) {
     extra.push(r.choices.length ? t('set.allowed.list', { list: r.choices.join(', '), free: r.free }) : t('set.allowed', { free: r.free }));
   }
-  if (r.set_by && r.set_by.startsWith(KIRA_START)) extra.push(t('set.by.kira', { by: r.set_by }));
+  if (r.set_by && r.set_by_kira) extra.push(t('set.by.kira', { by: r.set_by }));
   else if (r.set_by) extra.push(t('set.by', { by: r.set_by }));
   if (r.rebuild) extra.push(t('set.rebuild'));
   $('set-help-text').textContent = [r.help || t('set.nohelp'), ...extra].join(' ');
@@ -2061,6 +2149,24 @@ async function undoSettings() {
   closeAnalysis();
   drawSettings();
   $('set-state').textContent = t('set.undone');
+}
+
+// The settings rows and the analysis come from Rust in the language they were asked in: after a switch
+// they are asked again; unsaved edits and the ticked suggestions stay.
+async function refreshSettingsTexts() {
+  const redraw = () => (ana.open ? drawAnalysis() : drawSettings());
+  redraw();
+  try {
+    set.page = await invoke('cnf_settings', { id: set.id });
+    if (ana.open && ana.data) {
+      const picked = ana.picked;
+      ana.data = await invoke('analyze_cnf_settings', { id: set.id });
+      ana.picked = picked;
+    }
+  } catch (e) {
+    showError(String(e));
+  }
+  redraw();
 }
 
 function leaveSettings() {
@@ -2588,7 +2694,7 @@ function wireMods() {
 }
 
 // ---- Crash page (Z3): the last crashes Kira saw, an exit-code lookup, common problems, the error report ----
-const crashUi = { page: null };
+const crashUi = { page: null, looked: false };
 
 // One code's meaning as rows: its name, what it means, what to try.
 function crashMeaningRow(m) {
@@ -2653,8 +2759,15 @@ function openCrashFix(page) {
   showPage(page);
 }
 
+// The meanings, fixes and problems come from Rust in the language they were asked in: ask again after a switch.
+function refreshCrashTexts() {
+  if (crashUi.page) loadCrash();
+  if (crashUi.looked) crashLookup();
+}
+
 async function crashLookup() {
   const answer = $('crash-answer');
+  crashUi.looked = true;
   try {
     answer.replaceChildren(crashMeaningRow(await invoke('crash_lookup', { code: $('crash-code').value })));
   } catch (e) {
@@ -3052,6 +3165,8 @@ function showInfo(info) {
   gpuMaker = info.gpu || null;
   hideWhilePlaying = !!info.hide_while_playing;
   $('hide-switch').setAttribute('aria-checked', String(hideWhilePlaying));
+  whatsNewAfterUpdate = info.whats_new_after_update !== false;
+  $('whatsnew-switch').setAttribute('aria-checked', String(whatsNewAfterUpdate));
   consoleWindow = !!info.console_window;
   $('console-window-switch').setAttribute('aria-checked', String(consoleWindow));
   showConsole();
@@ -3101,20 +3216,28 @@ function redrawTexts() {
   loadBuildTools().catch((e) => showError(String(e)));
   rebuildRuntimeRows();
   showRuntimeList();
-  if (board) showBoard();
-  showUpdates();
-  if (buildWatch) showBuildWatch();
-  if (pcReport) {
-    drawDetails(pcReport.details);
-    if (pageNow !== 'stats') stopLive(); // drawDetails starts the live readings, which only Stats needs
+  if (board) {
+    showBoard();
+    loadBoard(true); // steps, Kira's marks and notes come from Rust in the language they were asked in
   }
-  if (ana.open) drawAnalysis();
-  else if (set.id) drawSettings();
+  showUpdates();
+  if (buildWatch) {
+    showBuildWatch();
+    loadBuildWatch(true); // its link names come from Rust in the language they were asked in
+  }
+  // The PC check's texts come from Rust in the language they were asked in: check again.
+  if (pcChecked) {
+    runPcCheck().then(() => {
+      if (pageNow !== 'stats') stopLive(); // drawDetails starts the live readings, which only Stats needs
+    });
+  }
+  if (set.id && pageNow === 'cnfset') refreshSettingsTexts();
   showPlaytime();
+  loadPlaytime(); // run names come from Rust in Kira's language
   if (prof.saves) drawProfiles();
   modsRuntimes();
   if (mods.view) drawMods();
-  drawCrash();
+  refreshCrashTexts();
   showVise();
 }
 
@@ -3346,6 +3469,11 @@ function startMedia() {
     hideWhilePlaying = !hideWhilePlaying;
     $('hide-switch').setAttribute('aria-checked', String(hideWhilePlaying));
   });
+  $('whatsnew-switch').addEventListener('click', async () => {
+    if (await act('set_whats_new_after_update', { on: !whatsNewAfterUpdate }) === undefined) return;
+    whatsNewAfterUpdate = !whatsNewAfterUpdate;
+    $('whatsnew-switch').setAttribute('aria-checked', String(whatsNewAfterUpdate));
+  });
   $('console-window-switch').addEventListener('click', async () => {
     if (await act('set_console_window', { on: !consoleWindow }) === undefined) return;
     consoleWindow = !consoleWindow;
@@ -3449,6 +3577,7 @@ function wire() {
   wireProfiles();
   $('pc-check-again').addEventListener('click', runPcCheck);
   $('pc-copy').addEventListener('click', copyPcText);
+  $('pc-dxdiag').addEventListener('click', saveDxdiag);
   for (const tab of document.querySelectorAll('#pw-tabs [data-tab]')) {
     tab.addEventListener('click', () => {
       setPwTab(tab.dataset.tab);
@@ -3464,6 +3593,7 @@ function wire() {
   }
   $('lab-sort').addEventListener('change', () => { if (board) showLab(); });
   $('pw-back').addEventListener('click', closeArticle);
+  wireWatchActions();
   for (const button of document.querySelectorAll('#watch-tabs [data-source]')) {
     button.addEventListener('click', () => setWatchSource(button.dataset.source));
   }

@@ -2,6 +2,16 @@
 
 All notable changes to the Kira Launcher. Newest first.
 
+## 1.3.3 - What's new opens once, a DxDiag file for PortWatch Lab, a Refresh button
+
+- "What's new" opens once at the first start after an update (not after a fresh install; closing it counts as
+  seen). Switch "Show What's new after an update" in Settings > Updates, on by default.
+- Stats > PC details: "Save as DxDiag.txt" writes the short System Information and Display Devices file that
+  PortWatch Lab > My PC reads; no machine name or ID in it, nothing is started.
+- Watcher: "Refresh" (once per 30 s per list) and links to PortWatch and BuildWatch; kept copies of the lists are
+  replaced with a retry; a refused download says so.
+- LarpCity's own logo for LarpCity and LarpCity Neo in the sidebar, on their cards and on PLAY.
+
 ## 1.3.2 - LarpCity from its own site, LarpCity Neo and German
 
 - LarpCity installs and updates only from git.larpcity.xyz (its GitHub account was suspended); a checksum file

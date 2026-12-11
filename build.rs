@@ -34,6 +34,8 @@ const PAGE: &[&str] = &[
     "img/logo.png",
     "img/walls.js",
     "img/gta-logo.png",
+    // LarpCity's logo (a small SVG), the icon of LarpCity and LarpCity Neo.
+    "larpcity-logo.svg",
 ];
 
 /// Whether `rel` (a path inside `ui\`) may go into the exe.

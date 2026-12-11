@@ -35,7 +35,7 @@ fn wait_for_end(running: impl Fn() -> bool, tick: Duration, linger: Duration) {
 }
 
 fn shown(e: tauri::Error) -> String {
-    format!("The console window could not be opened: {e}")
+    crate::lang::trf("err.console.open", &[("error", &e)])
 }
 
 /// Opens the console (an open one comes to the front) and closes it when `running` says the game ended.
@@ -47,7 +47,7 @@ pub fn open(app: &AppHandle, running: fn(&AppHandle) -> bool) -> Result<(), Stri
         window.set_focus().map_err(shown)?;
     } else {
         tauri::WebviewWindowBuilder::new(app, LABEL, tauri::WebviewUrl::App("console.html".into()))
-            .title("Kira console")
+            .title(crate::lang::tr("win.title.console"))
             .inner_size(560.0, 320.0)
             .min_inner_size(380.0, 200.0)
             // No Windows frame: Kira's own buttons in the top row (console.html), as the other windows.

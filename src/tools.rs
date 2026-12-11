@@ -52,7 +52,7 @@ pub fn pc_check(game: &Path) -> Result<Report, String> {
     let game = Some(game).filter(|g| !g.as_os_str().is_empty());
     let report = crate::pc::report(game, crate::config::kira_home().as_deref());
     if report.checks.is_empty() {
-        return Err("The PC check found nothing to check.".to_owned());
+        return Err(crate::lang::tr("err.pc.nothing"));
     }
     Ok(report)
 }

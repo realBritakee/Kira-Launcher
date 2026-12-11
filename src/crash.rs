@@ -13,12 +13,14 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use crate::lang::{tr, trf};
+
 /// Lines kept in `crashes.log`; older ones are dropped.
 const KEEP_LINES: usize = 200;
 /// Log lines in the error report.
 pub const REPORT_LINES: usize = 40;
 
-/// What one exit code means, and what to try.
+/// What one exit code means, and what to try (both as keys of `ui/lang/<code>.json`).
 pub struct Known {
     pub code: u32,
     /// Microsoft's name of the code.
@@ -27,91 +29,25 @@ pub struct Known {
     pub fix: &'static str,
 }
 
+const fn known(code: u32, name: &'static str, meaning: &'static str, fix: &'static str) -> Known {
+    Known { code, name, meaning, fix }
+}
+
 const TABLE: &[Known] = &[
-    Known {
-        code: 0xC000_0005,
-        name: "STATUS_ACCESS_VIOLATION",
-        meaning: "The game used memory it must not touch. Most often the graphics driver or a shader is behind it.",
-        fix: "Update the graphics driver (Stats > PC check). On a Radeon card keep \"AMD crash fix\" on default in the build's settings. Then try \"Without mods\" on PLAY.",
-    },
-    Known {
-        code: 0xC000_0006,
-        name: "STATUS_IN_PAGE_ERROR",
-        meaning: "Windows could not read a part of a file into memory: the drive answered with an error.",
-        fix: "Check the free space and the drive the game is on (Stats > PC check). A failing drive or a loose cable can cause it.",
-    },
-    Known {
-        code: 0xC000_0017,
-        name: "STATUS_NO_MEMORY",
-        meaning: "Windows had no memory left for the game: RAM and pagefile were both used up.",
-        fix: "Give Windows a larger pagefile (Stats > PC details, \"Pagefile\") and close other programs.",
-    },
-    Known {
-        code: 0xC000_001D,
-        name: "STATUS_ILLEGAL_INSTRUCTION",
-        meaning: "The game asked the processor for an instruction it does not have.",
-        fix: "This build needs a newer processor. Try another build on the Runtimes page.",
-    },
-    Known {
-        code: 0xC000_00FD,
-        name: "STATUS_STACK_OVERFLOW",
-        meaning: "The game used up its working stack.",
-        fix: "Try \"Without mods\" on PLAY, then another build. Send the error report to the build's author.",
-    },
-    Known {
-        code: 0xC000_0135,
-        name: "STATUS_DLL_NOT_FOUND",
-        meaning: "A file the game needs was not found next to it.",
-        fix: "Remove the build on the Runtimes page and install it again. An antivirus can also take a file out: look at its history.",
-    },
-    Known {
-        code: 0xC000_007B,
-        name: "STATUS_INVALID_IMAGE_FORMAT",
-        meaning: "A file of the game is damaged or is not made for this Windows.",
-        fix: "Remove the build on the Runtimes page and install it again.",
-    },
-    Known {
-        code: 0xC000_0142,
-        name: "STATUS_DLL_INIT_FAILED",
-        meaning: "A file of the game started but could not set itself up.",
-        fix: "Restart Windows. If it comes back, remove the build on the Runtimes page and install it again.",
-    },
-    Known {
-        code: 0xC000_0374,
-        name: "STATUS_HEAP_CORRUPTION",
-        meaning: "The game's memory was found damaged.",
-        fix: "Try \"Without mods\" on PLAY, then another build. Send the error report to the build's author.",
-    },
-    Known {
-        code: 0xC000_0409,
-        name: "STATUS_STACK_BUFFER_OVERRUN",
-        meaning: "Windows ended the game because it found a write past the end of a buffer.",
-        fix: "Try \"Without mods\" on PLAY, then another build. Send the error report to the build's author.",
-    },
-    Known {
-        code: 0x887A_0005,
-        name: "DXGI_ERROR_DEVICE_REMOVED",
-        meaning: "Windows lost the graphics card while the game ran: the card was removed or its driver was reset or updated.",
-        fix: "On a Radeon card keep \"AMD crash fix\" on default in the build's settings and update the graphics driver. Lower the graphics settings if it comes back.",
-    },
-    Known {
-        code: 0x887A_0006,
-        name: "DXGI_ERROR_DEVICE_HUNG",
-        meaning: "The graphics card stopped answering: it was sent commands it could not run.",
-        fix: "On a Radeon card keep \"AMD crash fix\" on default in the build's settings. Send the error report to the build's author.",
-    },
-    Known {
-        code: 0x887A_0007,
-        name: "DXGI_ERROR_DEVICE_RESET",
-        meaning: "The graphics card failed because of a badly formed command.",
-        fix: "Update the graphics driver, then send the error report to the build's author if it comes back.",
-    },
-    Known {
-        code: 0x887A_0020,
-        name: "DXGI_ERROR_DRIVER_INTERNAL_ERROR",
-        meaning: "The graphics driver hit a problem and was put into the \"device removed\" state.",
-        fix: "Update the graphics driver. On a Radeon card keep \"AMD crash fix\" on default in the build's settings.",
-    },
+    known(0xC000_0005, "STATUS_ACCESS_VIOLATION", "crash.m.access_violation", "crash.f.access_violation"),
+    known(0xC000_0006, "STATUS_IN_PAGE_ERROR", "crash.m.in_page_error", "crash.f.in_page_error"),
+    known(0xC000_0017, "STATUS_NO_MEMORY", "crash.m.no_memory", "crash.f.no_memory"),
+    known(0xC000_001D, "STATUS_ILLEGAL_INSTRUCTION", "crash.m.illegal_instruction", "crash.f.illegal_instruction"),
+    known(0xC000_00FD, "STATUS_STACK_OVERFLOW", "crash.m.stack_overflow", "crash.f.without_mods"),
+    known(0xC000_0135, "STATUS_DLL_NOT_FOUND", "crash.m.dll_not_found", "crash.f.dll_not_found"),
+    known(0xC000_007B, "STATUS_INVALID_IMAGE_FORMAT", "crash.m.invalid_image", "crash.f.reinstall"),
+    known(0xC000_0142, "STATUS_DLL_INIT_FAILED", "crash.m.dll_init_failed", "crash.f.dll_init_failed"),
+    known(0xC000_0374, "STATUS_HEAP_CORRUPTION", "crash.m.heap_corruption", "crash.f.without_mods"),
+    known(0xC000_0409, "STATUS_STACK_BUFFER_OVERRUN", "crash.m.stack_buffer_overrun", "crash.f.without_mods"),
+    known(0x887A_0005, "DXGI_ERROR_DEVICE_REMOVED", "crash.m.device_removed", "crash.f.device_removed"),
+    known(0x887A_0006, "DXGI_ERROR_DEVICE_HUNG", "crash.m.device_hung", "crash.f.device_hung"),
+    known(0x887A_0007, "DXGI_ERROR_DEVICE_RESET", "crash.m.device_reset", "crash.f.device_reset"),
+    known(0x887A_0020, "DXGI_ERROR_DRIVER_INTERNAL_ERROR", "crash.m.driver_internal", "crash.f.driver_internal"),
 ];
 
 /// The table's entry for `code`.
@@ -128,9 +64,9 @@ pub fn hex(code: u32) -> String {
 /// letter in it counts as hex too).
 pub fn parse_code(text: &str) -> Result<u32, String> {
     let text = text.trim();
-    let bad = || format!("\"{text}\" is not an exit code. Write it as 3221225477 or 0xC0000005.");
+    let bad = || trf("crash.code.bad", &[("text", &text)]);
     if text.is_empty() {
-        return Err("Type an exit code first.".into());
+        return Err(tr("crash.code.empty"));
     }
     let digits = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X"));
     if let Some(h) = digits {
@@ -149,19 +85,19 @@ pub fn parse_code(text: &str) -> Result<u32, String> {
     Err(bad())
 }
 
-/// What the page shows for a code (also for one not in the table).
+/// What the page shows for a code (also for one not in the table), in Kira's language.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct Meaning {
     pub code: u32,
     pub hex: String,
     pub name: Option<&'static str>,
-    pub meaning: Option<&'static str>,
-    pub fix: Option<&'static str>,
+    pub meaning: Option<String>,
+    pub fix: Option<String>,
 }
 
 pub fn meaning(code: u32) -> Meaning {
     let known = lookup(code);
-    Meaning { code, hex: hex(code), name: known.map(|k| k.name), meaning: known.map(|k| k.meaning), fix: known.map(|k| k.fix) }
+    Meaning { code, hex: hex(code), name: known.map(|k| k.name), meaning: known.map(|k| tr(k.meaning)), fix: known.map(|k| tr(k.fix)) }
 }
 
 /// One crash Kira saw.
@@ -193,7 +129,7 @@ fn parse_line(line: &str) -> Option<Crash> {
 /// Adds a crash to `dir\crashes.log` and keeps the newest [`KEEP_LINES`] lines.
 pub fn record(dir: &Path, at: u64, run: &str, code: u32, log: &str) -> Result<(), String> {
     let path = file(dir);
-    let fail = |e: std::io::Error| format!("Could not write {}: {e}", path.display());
+    let fail = |e: std::io::Error| crate::lang::file_error("err.write", &path, e);
     std::fs::create_dir_all(dir).map_err(fail)?;
     let clean = |s: &str| s.replace(['\t', '\r', '\n'], " ");
     let line = format!("{at}\t{}\t{code}\t{}\n", clean(run), clean(log));
@@ -215,9 +151,8 @@ pub fn recent(dir: &Path, count: usize) -> Vec<Crash> {
     text.lines().rev().filter_map(parse_line).take(count).collect()
 }
 
-/// A problem players meet often, and where in Kira it is fixed.
-#[derive(Serialize)]
-pub struct Problem {
+/// A problem players meet often, and where in Kira it is fixed (texts as keys of `ui/lang/<code>.json`).
+pub struct Common {
     pub title: &'static str,
     pub signs: &'static str,
     pub fix: &'static str,
@@ -226,46 +161,37 @@ pub struct Problem {
     pub page_name: &'static str,
 }
 
+const fn common(key: [&'static str; 3], page: &'static str, page_name: &'static str) -> Common {
+    Common { title: key[0], signs: key[1], fix: key[2], page, page_name }
+}
+
 /// Facts Kira already holds: its settings analyzer's crash notes (from CNF's own setting texts),
 /// the PC check, the pagefile row, the CNF Original card (crashes on Radeon cards, tested
 /// 2026-12-07) and the "Without mods" button.
-pub const PROBLEMS: &[Problem] = &[
-    Problem {
-        title: "Crash on a Radeon card",
-        signs: "The game ends on entering the world, in a cutscene or in the gun shop; the code is often 0x887A0005 (device removed) or 0xC0000005.",
-        fix: "Keep \"AMD crash fix (heap first lane)\" on default in the build's settings; \"Analyze\" there names what to change.",
-        page: "cnfset",
-        page_name: "CNF settings",
-    },
-    Problem {
-        title: "CNF Original closes on a Radeon card",
-        signs: "It stops while the AMD driver prepares the shaders.",
-        fix: "CNF Original is for NVIDIA cards. On a Radeon card use CNF AMD optimized.",
-        page: "runtimes",
-        page_name: "Runtimes",
-    },
-    Problem {
-        title: "Crash after installing a mod",
-        signs: "The game ran before the mod and ends now, or does not reach the menu.",
-        fix: "Press \"Without mods\" on PLAY to check. If it runs, turn the newest mod off on the Mods page.",
-        page: "mods",
-        page_name: "Mods",
-    },
-    Problem {
-        title: "Out of memory in long sessions",
-        signs: "The game ends after a while, often with 0xC0000017.",
-        fix: "Give Windows a pagefile of 32 GB or more; the PC details show the one you have.",
-        page: "stats",
-        page_name: "Stats",
-    },
-    Problem {
-        title: "The game does not start or ends at once",
-        signs: "The log stays short or empty.",
-        fix: "Read the PC check: Resizable BAR, graphics driver, free space and the game on an SSD. Reinstall the build if a file is named missing.",
-        page: "stats",
-        page_name: "Stats",
-    },
+pub const PROBLEMS: &[Common] = &[
+    common(["crash.p.radeon.title", "crash.p.radeon.signs", "crash.p.radeon.fix"], "cnfset", "crash.page.cnfset"),
+    common(["crash.p.original.title", "crash.p.original.signs", "crash.p.original.fix"], "runtimes", "crash.page.runtimes"),
+    common(["crash.p.mod.title", "crash.p.mod.signs", "crash.p.mod.fix"], "mods", "crash.page.mods"),
+    common(["crash.p.memory.title", "crash.p.memory.signs", "crash.p.memory.fix"], "stats", "crash.page.stats"),
+    common(["crash.p.start.title", "crash.p.start.signs", "crash.p.start.fix"], "stats", "crash.page.stats"),
 ];
+
+/// A common problem as the page shows it, in Kira's language.
+#[derive(Serialize)]
+pub struct Problem {
+    pub title: String,
+    pub signs: String,
+    pub fix: String,
+    pub page: &'static str,
+    pub page_name: String,
+}
+
+pub fn problems() -> Vec<Problem> {
+    PROBLEMS
+        .iter()
+        .map(|p| Problem { title: tr(p.title), signs: tr(p.signs), fix: tr(p.fix), page: p.page, page_name: tr(p.page_name) })
+        .collect()
+}
 
 /// Replaces the Windows user name in `text`: in a path (`C:\Users\<name>\`, either slash, any
 /// case) and wherever `user` itself stands.
@@ -321,17 +247,17 @@ pub fn report(input: &ReportInput) -> String {
     let mut text = format!("Kira Launcher {}\nBuild: {}\n", input.version, input.build);
     match input.last {
         Some(c) => {
-            text += &format!("Last crash: {} ended with code {} ({})", c.run, c.what.code, c.what.hex);
+            text += &format!("Last crash: {} ended with code {} ({})", c.run, c.what.code, c.what.hex); // i18n: error report
             if let Some(name) = c.what.name {
                 text += &format!(", {name}");
             }
             text += &format!(", at {} UTC\n", utc(c.at));
         }
-        None => text += "Last crash: none recorded\n",
+        None => text += "Last crash: none recorded\n", // i18n: error report
     }
     text += &format!("{}\n", input.vise);
     if input.mods.is_empty() {
-        text += "Mods: none installed by Kira\n";
+        text += "Mods: none installed by Kira\n"; // i18n: error report
     } else {
         text += &format!("Mods: {}\n", input.mods.join(", "));
     }
@@ -340,7 +266,7 @@ pub fn report(input: &ReportInput) -> String {
         text += &format!("{line}\n");
     }
     let shown = &input.log[input.log.len().saturating_sub(REPORT_LINES)..];
-    text += &format!("\nLast {} log lines\n", shown.len());
+    text += &format!("\nLast {} log lines\n", shown.len()); // i18n: error report
     for line in shown {
         text += &format!("{line}\n");
     }
@@ -491,7 +417,38 @@ mod tests {
     fn every_problem_points_at_a_page_of_the_launcher() {
         for p in PROBLEMS {
             assert!(["stats", "mods", "runtimes", "cnfset"].contains(&p.page), "{}", p.title);
-            assert!(!p.title.is_empty() && !p.signs.is_empty() && !p.fix.is_empty() && !p.page_name.is_empty());
         }
+        assert_eq!(problems().len(), PROBLEMS.len());
+    }
+
+    /// Every key of the table and the problems, in every language Kira lists.
+    fn keys() -> Vec<&'static str> {
+        let mut keys: Vec<&str> = TABLE.iter().flat_map(|k| [k.meaning, k.fix]).collect();
+        keys.extend(PROBLEMS.iter().flat_map(|p| [p.title, p.signs, p.fix, p.page_name]));
+        keys
+    }
+
+    #[test]
+    fn crash_texts_come_in_kiras_language() {
+        for code in crate::lang::CODES {
+            crate::lang::within(code, || {
+                for key in keys() {
+                    let text = tr(key);
+                    assert!(text != key && !text.is_empty(), "{key} is missing in {code}.json");
+                }
+            });
+        }
+        let de = crate::lang::within("de", || meaning(0xC000_0005));
+        let en = crate::lang::english(|| meaning(0xC000_0005));
+        assert_eq!(de.name, Some("STATUS_ACCESS_VIOLATION"), "Microsoft's name stays");
+        assert!(de.meaning != en.meaning && de.fix != en.fix, "German differs from English");
+        assert!(en.meaning.as_deref().unwrap().starts_with("The game used memory"));
+        let de = crate::lang::within("de", problems);
+        assert_eq!(de[3].page, "stats");
+        assert_eq!(de[3].page_name, crate::lang::within("de", || tr("nav.stats")), "the page name as the menu shows it");
+        let empty = crate::lang::within("de", || parse_code(" "));
+        assert!(empty.is_err() && empty != crate::lang::english(|| parse_code(" ")));
+        let bad = crate::lang::english(|| parse_code("crash")).unwrap_err();
+        assert_eq!(bad, "\"crash\" is not an exit code. Write it as 3221225477 or 0xC0000005.");
     }
 }

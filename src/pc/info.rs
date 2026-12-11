@@ -20,6 +20,7 @@ use std::path::Path;
 use super::check::{self as pccheck, Drive};
 use super::hw::{self as rig, Hardware};
 use super::specs;
+use crate::lang::{decimal, grouped, tr, trf};
 
 /// One detail line.
 #[derive(Debug, PartialEq)]
@@ -42,7 +43,22 @@ impl Row {
     }
 }
 
-const NOT_GIVEN: &str = "Not available: the driver does not report it";
+fn not_given() -> String {
+    tr("pc.na.driver")
+}
+
+fn mhz(n: u32) -> String {
+    trf("pc.unit.mhz", &[("n", &grouped(u64::from(n)))])
+}
+
+/// "On", "Off" or "Not known".
+fn on_off(state: Option<bool>) -> String {
+    tr(match state {
+        Some(true) => "pc.on",
+        Some(false) => "pc.off",
+        None => "pc.not.known",
+    })
+}
 
 /// Every detail, group by group.
 pub(crate) fn details(hw: &Hardware, game: Option<&Path>, home: Option<&Path>) -> Vec<Row> {
@@ -61,21 +77,8 @@ pub(crate) fn details(hw: &Hardware, game: Option<&Path>, home: Option<&Path>) -
 /// The live readings: the CPU's clock now and the card's sensors.
 pub(crate) fn live() -> Vec<Row> {
     let clock = specs::cpu_clock_now(std::time::Duration::from_millis(250));
-    let mut out = vec![Row::info("live.cpuclock", "CPU clock", clock.map_or_else(|| NOT_GIVEN.to_owned(), |c| format!("{} MHz", grouped(c))))];
+    let mut out = vec![Row::info("live.cpuclock", tr("pc.d.cpuclock"), clock.map_or_else(not_given, mhz))];
     out.extend(sensor_rows(rig::gpu_sensors().as_ref()));
-    out
-}
-
-/// "2,970" for 2970.
-pub(crate) fn grouped(n: u32) -> String {
-    let s = n.to_string();
-    let mut out = String::new();
-    for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
     out
 }
 
@@ -83,34 +86,35 @@ pub(crate) fn sensor_rows(s: Option<&rig::GpuSensors>) -> Vec<Row> {
     let s = s.cloned().unwrap_or_default();
     // The clocks now only: the "most" the driver gives (2,520 MHz on the RX 9070 XT test PC)
     // is neither its game nor its boost clock (2,400 / 2,970), so it would only mislead.
-    let clock = |now: Option<u32>| now.map_or_else(|| NOT_GIVEN.to_owned(), |n| format!("{} MHz", grouped(n)));
     let fan = match s.fan_rpm {
-        Some(0) => "Stopped (the fans stand still while the card is cool)".to_owned(),
-        Some(rpm) => format!("{} RPM", grouped(rpm)),
-        None => NOT_GIVEN.to_owned(),
+        Some(0) => tr("pc.d.fan.stopped"),
+        Some(rpm) => trf("pc.unit.rpm", &[("n", &grouped(u64::from(rpm)))]),
+        None => not_given(),
     };
+    let temp = s.temperature_c.map_or_else(not_given, |t| format!("{t:.0} °C"));
+    let power = s.power_percent.map_or_else(not_given, |p| trf("pc.d.power.value", &[("n", &format!("{p:.0}"))]));
     vec![
-        Row::info("live.gputemp", "GPU temperature", s.temperature_c.map_or_else(|| NOT_GIVEN.to_owned(), |t| format!("{t:.0} °C"))),
-        Row::info("live.gpuclock", "GPU clock", clock(s.clock_mhz)),
-        Row::info("live.memclock", "Video memory clock", clock(s.memory_clock_mhz)),
-        Row::info("live.fan", "Fan", fan),
-        Row::info("live.power", "Power", s.power_percent.map_or_else(|| NOT_GIVEN.to_owned(), |p| format!("{p:.0} % of the card's limit"))),
+        Row::info("live.gputemp", tr("pc.d.gputemp"), temp),
+        Row::info("live.gpuclock", tr("pc.d.gpuclock"), s.clock_mhz.map_or_else(not_given, mhz)),
+        Row::info("live.memclock", tr("pc.d.memclock"), s.memory_clock_mhz.map_or_else(not_given, mhz)),
+        Row::info("live.fan", tr("pc.d.fan"), fan),
+        Row::info("live.power", tr("pc.d.power"), power),
     ]
 }
 
 const CPU_KEY: &str = r"HARDWARE\DESCRIPTION\System\CentralProcessor\0";
 
 fn cpu() -> Vec<Row> {
-    let name = pccheck::reg_string(CPU_KEY, "ProcessorNameString").unwrap_or_else(|| "Unknown".to_owned());
-    let mut out = vec![Row::info("cpu.name", "Processor", name.split_whitespace().collect::<Vec<_>>().join(" "))];
+    let name = pccheck::reg_string(CPU_KEY, "ProcessorNameString").unwrap_or_else(|| tr("pc.d.cpu.unknown"));
+    let mut out = vec![Row::info("cpu.name", tr("pc.d.cpu"), name.split_whitespace().collect::<Vec<_>>().join(" "))];
     if let Some(t) = topology() {
-        out.push(Row::info("cpu.cores", "Cores", format!("{} cores, {} threads", t.cores, t.threads)));
-        out.push(Row::info("cpu.cache", "L3 cache", l3_text(&t.l3_kb, name.contains("X3D"))));
+        out.push(Row::info("cpu.cores", tr("pc.d.cores"), trf("pc.d.cores.value", &[("cores", &t.cores), ("threads", &t.threads)])));
+        out.push(Row::info("cpu.cache", tr("pc.d.l3"), l3_text(&t.l3_kb, name.contains("X3D"))));
     }
     if let Some(mhz) = reg_dword(HKLM, CPU_KEY, "~MHz").filter(|&m| m > 0) {
-        out.push(Row::info("cpu.base", "Base clock", format!("{:.2} GHz", f64::from(mhz) / 1000.0)));
+        out.push(Row::info("cpu.base", tr("pc.d.base"), trf("pc.unit.ghz", &[("n", &decimal(f64::from(mhz) / 1000.0, 2))])));
     }
-    out.push(Row::info("cpu.temp", "CPU temperature", "Not available: Windows needs an extra driver to read it, which Kira does not install"));
+    out.push(Row::info("cpu.temp", tr("pc.d.cputemp"), tr("pc.na.cputemp")));
     out
 }
 
@@ -126,15 +130,14 @@ pub(crate) struct Topology {
 pub(crate) fn l3_text(l3_kb: &[u32], x3d: bool) -> String {
     let mb = |kb: u32| kb / 1024;
     let total: u32 = l3_kb.iter().map(|&k| mb(k)).sum();
-    let mut text = format!("{total} MB");
-    if l3_kb.len() > 1 {
-        let parts: Vec<String> = l3_kb.iter().map(|&k| mb(k).to_string()).collect();
-        text = format!("{text} ({} MB", parts.join(" + "));
-        text.push_str(if x3d { ", with 3D V-Cache)" } else { ")" });
-    } else if x3d {
-        text.push_str(" (with 3D V-Cache)");
+    let parts = l3_kb.iter().map(|&k| mb(k).to_string()).collect::<Vec<_>>().join(" + ");
+    let vars = [("total", &total as &dyn std::fmt::Display), ("parts", &parts)];
+    match (l3_kb.len() > 1, x3d) {
+        (true, true) => trf("pc.d.l3.split.x3d", &vars),
+        (true, false) => trf("pc.d.l3.split", &vars),
+        (false, true) => trf("pc.d.l3.x3d", &vars),
+        (false, false) => trf("unit.mb", &[("count", &total)]),
     }
-    text
 }
 
 /// [`Topology`] from `GetLogicalProcessorInformationEx(RelationAll)`'s records: each starts
@@ -185,36 +188,39 @@ fn topology() -> Option<Topology> {
 
 fn gpu(hw: &Hardware) -> Vec<Row> {
     let Some(card) = &hw.gpu else {
-        return vec![Row::info("gpu.name", "Graphics card", "None found").with("warn")];
+        return vec![Row::info("gpu.name", tr("pc.d.gpu"), tr("pc.d.gpu.none")).with("warn")];
     };
     let mut out = vec![
-        Row::info("gpu.name", "Graphics card", card.name.clone()),
-        Row::info("gpu.vram", "Video memory", format!("{:.0} GB", card.dedicated_mb as f64 / 1024.0)),
+        Row::info("gpu.name", tr("pc.d.gpu"), card.name.clone()),
+        Row::info("gpu.vram", tr("pc.d.vram"), gb(format!("{:.0}", card.dedicated_mb as f64 / 1024.0))),
     ];
     let driver = match pccheck::read_driver(&card.name) {
         Some(d) => {
-            let software = d.software.as_deref().map_or_else(String::new, |v| format!("AMD Software {v}, "));
-            let date = d.date_text.as_deref().map_or_else(String::new, |t| format!(", {t}"));
-            format!("{software}driver {}{date}", d.version)
+            let text = match &d.software {
+                Some(software) => trf("pc.d.driver.amd", &[("software", software), ("version", &d.version)]),
+                None => trf("pc.chk.driver", &[("version", &d.version)]),
+            };
+            d.date_text.as_deref().map_or_else(|| text.clone(), |date| format!("{text}, {date}"))
         }
-        None => "Not found in the registry".to_owned(),
+        None => tr("pc.d.driver.missing"),
     };
-    out.push(Row::info("gpu.driver", "Driver", driver));
-    let state = match hw.rebar {
-        rig::ResizableBar::On => "On",
-        rig::ResizableBar::Off => "Off",
-        rig::ResizableBar::Unknown => "Not known",
-    };
+    out.push(Row::info("gpu.driver", tr("pc.d.driver"), driver));
+    let state = on_off(match hw.rebar {
+        rig::ResizableBar::On => Some(true),
+        rig::ResizableBar::Off => Some(false),
+        rig::ResizableBar::Unknown => None,
+    });
     let bar = pccheck::bar_check(hw.rebar, &hw.rebar_why);
-    out.push(Row::info("gpu.rebar", "Resizable BAR", format!("{state}, {}", hw.rebar_why)).with(bar.verdict_word()));
-    out.push(Row::info("gpu.pcie", "PCIe link", link_text(pcie_link(&card.name))));
-    let hags = match hw.hags {
-        Some(true) => "On",
-        Some(false) => "Off",
-        None => "Not known",
-    };
-    out.push(Row::info("gpu.hags", "Hardware-accelerated GPU scheduling", hags));
+    let value = trf("pc.d.rebar.value", &[("state", &state), ("why", &hw.rebar_why)]);
+    out.push(Row::info("gpu.rebar", tr("pc.d.rebar"), value).with(bar.verdict_word()));
+    out.push(Row::info("gpu.pcie", tr("pc.d.pcie"), link_text(pcie_link(&card.name))));
+    out.push(Row::info("gpu.hags", tr("pc.d.hags"), on_off(hw.hags)));
     out
+}
+
+/// "16 GB" for "16".
+fn gb(n: impl std::fmt::Display) -> String {
+    trf("pc.unit.gb", &[("n", &n)])
 }
 
 /// The card's PCIe link as Windows gives it.
@@ -231,12 +237,9 @@ pub(crate) fn link_text(link: Link) -> String {
     let pcie = |(generation, lanes): (u32, u32)| format!("PCIe {generation}.0 x{lanes}");
     match link {
         Link::Read { now, most } if now == most => pcie(now),
-        Link::Read { now, most } => format!("{} now, {} at most (the link slows down while the card idles)", pcie(now), pcie(most)),
-        Link::Hidden { inside } => format!(
-            "Not readable: the card's own switch hides the slot's link from Windows (inside the card: {})",
-            pcie(inside)
-        ),
-        Link::Unknown => "Not known".to_owned(),
+        Link::Read { now, most } => trf("pc.d.pcie.idle", &[("now", &pcie(now)), ("most", &pcie(most))]),
+        Link::Hidden { inside } => trf("pc.d.pcie.hidden", &[("inside", &pcie(inside))]),
+        Link::Unknown => on_off(None),
     }
 }
 
@@ -339,19 +342,19 @@ fn pcie_link(card: &str) -> Link {
 fn memory(hw: &Hardware) -> Vec<Row> {
     let sticks = specs::memory_sticks();
     let installed: u64 = sticks.iter().map(|s| u64::from(s.size_mb)).sum();
-    let usable = hw.ram_mb as f64 / 1024.0;
+    let usable = decimal(hw.ram_mb as f64 / 1024.0, 1);
     let total = if installed > 0 {
-        format!("{} GB ({usable:.1} GB usable)", installed / 1024)
+        trf("pc.d.ram.total", &[("installed", &(installed / 1024)), ("usable", &usable)])
     } else {
-        format!("{usable:.1} GB usable")
+        trf("pc.d.ram.usable", &[("usable", &usable)])
     };
     let speed = pccheck::ram_check(&specs::ram_speed());
     let mut out = vec![
-        Row::info("ram.total", "Installed", total),
-        Row::info("ram.speed", "Speed", speed.title.clone()).with(speed.verdict_word()),
+        Row::info("ram.total", tr("pc.d.installed"), total),
+        Row::info("ram.speed", tr("pc.d.speed"), speed.title.clone()).with(speed.verdict_word()),
     ];
     if let Some(n) = channels(&sticks) {
-        out.push(Row::info("ram.channels", "Channels", if n == 2 { "2 (dual channel)".to_owned() } else { n.to_string() }));
+        out.push(Row::info("ram.channels", tr("pc.d.channels"), if n == 2 { tr("pc.d.channels.dual") } else { n.to_string() }));
     }
     for (i, s) in sticks.iter().enumerate() {
         out.push(Row::info(format!("ram.stick{}", i + 1), stick_label(i, s), stick_text(s)));
@@ -375,21 +378,22 @@ pub(crate) fn channels(sticks: &[specs::MemoryStick]) -> Option<usize> {
 }
 
 pub(crate) fn stick_label(i: usize, s: &specs::MemoryStick) -> String {
+    let n = i + 1;
     match channel_of(&s.bank) {
-        Some(c) => format!("Stick {} (channel {c})", i + 1),
-        None if !s.slot.is_empty() => format!("Stick {} ({})", i + 1, s.slot),
-        None => format!("Stick {}", i + 1),
+        Some(c) => trf("pc.d.stick.channel", &[("n", &n), ("channel", &c)]),
+        None if !s.slot.is_empty() => trf("pc.d.stick.slot", &[("n", &n), ("slot", &s.slot)]),
+        None => trf("pc.d.stick", &[("n", &n)]),
     }
 }
 
 pub(crate) fn stick_text(s: &specs::MemoryStick) -> String {
-    let mut parts = vec![format!("{} GB", s.size_mb / 1024)];
+    let mut parts = vec![gb(s.size_mb / 1024)];
     if let Some(ddr) = s.ddr {
         parts[0].push_str(&format!(" DDR{ddr}"));
     }
     match (s.running, s.made_for) {
         (0, _) => {}
-        (r, m) if m > r => parts.push(format!("{r} MT/s (made for {m})")),
+        (r, m) if m > r => parts.push(trf("pc.d.stick.slow", &[("running", &r), ("made", &m)])),
         (r, _) => parts.push(format!("{r} MT/s")),
     }
     let name = [s.maker.as_str(), s.part.as_str()].iter().filter(|t| !t.is_empty()).copied().collect::<Vec<_>>().join(" ");
@@ -404,10 +408,10 @@ const BIOS_KEY: &str = r"HARDWARE\DESCRIPTION\System\BIOS";
 fn board() -> Vec<Row> {
     let get = |v: &str| pccheck::reg_string(BIOS_KEY, v).filter(|s| !s.is_empty());
     let board = [get("BaseBoardManufacturer"), get("BaseBoardProduct")].into_iter().flatten().collect::<Vec<_>>().join(" ");
-    let mut out = vec![Row::info("board.board", "Motherboard", if board.is_empty() { "Not known".to_owned() } else { board })];
+    let mut out = vec![Row::info("board.board", tr("pc.d.board"), if board.is_empty() { on_off(None) } else { board })];
     if let Some(version) = get("BIOSVersion") {
         let date = get("BIOSReleaseDate").and_then(|d| bios_date(&d)).map_or_else(String::new, |d| format!(", {d}"));
-        out.push(Row::info("board.bios", "BIOS", format!("Version {version}{date}")));
+        out.push(Row::info("board.bios", tr("pc.d.bios"), format!("{}{date}", trf("pc.d.bios.value", &[("version", &version)]))));
     }
     out
 }
@@ -425,17 +429,16 @@ fn windows(hw: &Hardware) -> Vec<Row> {
     let product = pccheck::reg_string(NT_KEY, "ProductName").unwrap_or_else(|| "Windows".to_owned());
     let display = pccheck::reg_string(NT_KEY, "DisplayVersion").unwrap_or_default();
     let ubr = reg_dword(HKLM, NT_KEY, "UBR");
-    let mut out = vec![Row::info("win.version", "Windows", windows_text(&product, &display, hw.windows_build, ubr))];
+    let mut out = vec![Row::info("win.version", tr("pc.d.windows"), windows_text(&product, &display, hw.windows_build, ubr))];
     // No value: Windows' default, on.
     let game_mode = reg_dword(HKCU, r"Software\Microsoft\GameBar", "AutoGameModeEnabled").is_none_or(|v| v != 0);
-    out.push(Row::info("win.gamemode", "Game Mode", if game_mode { "On" } else { "Off" }));
+    out.push(Row::info("win.gamemode", tr("pc.d.gamemode"), on_off(Some(game_mode))));
     let integrity = match memory_integrity() {
-        Some(true) => "On. It can cost some frame rate in games; it is turned off in Windows Security > Device security > Core isolation (less protection)",
-        Some(false) => "Off",
-        None => "Not known",
+        Some(true) => tr("pc.d.hvci.on"),
+        other => on_off(other),
     };
-    out.push(Row::info("win.hvci", "Memory integrity", integrity));
-    out.push(Row::info("win.power", "Power plan", power_plan()));
+    out.push(Row::info("win.hvci", tr("pc.d.hvci"), integrity));
+    out.push(Row::info("win.power", tr("pc.d.plan"), power_plan()));
     out
 }
 
@@ -450,8 +453,8 @@ pub(crate) fn windows_text(product: &str, display: &str, build: Option<u32>, ubr
         name = format!("{name}, {display}");
     }
     match (build, ubr) {
-        (Some(b), Some(u)) => format!("{name}, build {b}.{u}"),
-        (Some(b), None) => format!("{name}, build {b}"),
+        (Some(b), Some(u)) => trf("pc.d.windows.build", &[("name", &name), ("build", &format!("{b}.{u}"))]),
+        (Some(b), None) => trf("pc.d.windows.build", &[("name", &name), ("build", &b)]),
         _ => name,
     }
 }
@@ -475,7 +478,7 @@ fn power_plan() -> String {
     let mut guid = std::ptr::null_mut();
     // SAFETY: Windows allocates the id; freed below.
     if unsafe { PowerGetActiveScheme(std::ptr::null_mut(), &mut guid) } != 0 || guid.is_null() {
-        return "Not known".to_owned();
+        return on_off(None);
     }
     // SAFETY: the id Windows returned.
     let id = unsafe { *guid };
@@ -489,20 +492,21 @@ fn power_plan() -> String {
     // SAFETY: allocated by PowerGetActiveScheme, freed once.
     unsafe { LocalFree(guid.cast()) };
     match known {
-        Some(k) => k.to_owned(),
+        Some(k) => k,
         None if read == 0 => String::from_utf16_lossy(&name[..name.iter().position(|&c| c == 0).unwrap_or(0)]),
-        None => "Not known".to_owned(),
+        None => on_off(None),
     }
 }
 
-pub(crate) fn plan_name(id: u128) -> Option<&'static str> {
-    match id {
-        0x381b4222_f694_41f0_9685_ff5bb260df2e => Some("Balanced"),
-        0x8c5e7fda_e8bf_4a96_9a85_a6e23a8c635c => Some("High performance"),
-        0xa1841308_3541_4fab_bc81_f71556f20b4a => Some("Power saver"),
-        0xe9a42b02_d5df_448d_aa00_03f14749eb61 => Some("Ultimate Performance"),
-        _ => None,
-    }
+pub(crate) fn plan_name(id: u128) -> Option<String> {
+    let key = match id {
+        0x381b4222_f694_41f0_9685_ff5bb260df2e => "pc.plan.balanced",
+        0x8c5e7fda_e8bf_4a96_9a85_a6e23a8c635c => "pc.plan.high",
+        0xa1841308_3541_4fab_bc81_f71556f20b4a => "pc.plan.saver",
+        0xe9a42b02_d5df_448d_aa00_03f14749eb61 => "pc.plan.ultimate",
+        _ => return None,
+    };
+    Some(tr(key))
 }
 
 /// ReVIctory's launcher asks for 32 GB or more (its rule lets 32,000 MB typed by hand pass):
@@ -525,32 +529,37 @@ pub(crate) fn managed_line(line: &str) -> bool {
 
 pub(crate) fn pagefile_row(files: &[(char, u64)], kinds: &[(char, Drive)], managed: bool) -> Row {
     if files.is_empty() {
-        return Row::info("page.size", "Pagefile", "None. ReVIctory asks for 32 GB or more: without one the game can run out of memory and crash").with("warn");
+        return Row::info("page.size", tr("pc.d.page"), tr("pc.d.page.none")).with("warn");
     }
     let total_mb: u64 = files.iter().map(|&(_, b)| b >> 20).sum();
     let parts: Vec<String> = files
         .iter()
         .map(|&(d, b)| {
-            let kind = kinds.iter().find(|(k, _)| *k == d).map_or("", |(_, kind)| drive_word(kind));
-            let kind = if kind.is_empty() { String::new() } else { format!(" ({kind})") };
-            format!("{} GB on {d}:{kind}", b >> 30)
+            let kind = kinds.iter().find(|(k, _)| *k == d).and_then(|(_, kind)| drive_word(kind));
+            let vars = [("gb", &(b >> 30) as &dyn std::fmt::Display), ("drive", &d)];
+            match kind {
+                Some(kind) => trf("pc.d.page.on.kind", &[vars[0], vars[1], ("kind", &kind)]),
+                None => trf("pc.d.page.on", &vars),
+            }
         })
         .collect();
-    let how = if managed { ", size managed by Windows" } else { "" };
-    let text = format!("{}{how}", parts.join(", "));
+    let list = parts.join(", ");
+    let text = if managed { trf("pc.d.page.managed", &[("list", &list)]) } else { list };
     if total_mb < PAGEFILE_MIN_MB {
-        return Row::info("page.size", "Pagefile", format!("{text}. ReVIctory asks for 32 GB or more: the game can run out of memory")).with("warn");
+        return Row::info("page.size", tr("pc.d.page"), trf("pc.d.page.low", &[("text", &text)])).with("warn");
     }
-    Row::info("page.size", "Pagefile", text).with("ok")
+    Row::info("page.size", tr("pc.d.page"), text).with("ok")
 }
 
-pub(crate) fn drive_word(kind: &Drive) -> &'static str {
-    match kind {
-        Drive::Ssd { nvme: true } => "NVMe SSD",
-        Drive::Ssd { nvme: false } => "SSD",
-        Drive::HardDisk => "hard disk",
-        Drive::Unknown(_) => "",
-    }
+/// "NVMe SSD", "SSD" or "hard disk"; none for a drive of unknown kind.
+pub(crate) fn drive_word(kind: &Drive) -> Option<String> {
+    let key = match kind {
+        Drive::Ssd { nvme: true } => "pc.kind.nvme",
+        Drive::Ssd { nvme: false } => "pc.kind.ssd",
+        Drive::HardDisk => "pc.kind.hdd",
+        Drive::Unknown(_) => return None,
+    };
+    Some(tr(key))
 }
 
 /// The size of a drive's `pagefile.sys` (open by Windows, so read from its directory entry).
@@ -600,29 +609,33 @@ pub(crate) struct Display {
 
 pub(crate) fn hz_text((num, den): (u32, u32)) -> String {
     if den == 0 {
-        return "refresh rate not known".to_owned();
+        return tr("pc.d.hz.unknown");
     }
     let hz = f64::from(num) / f64::from(den);
     if (hz - hz.round()).abs() < 0.05 { format!("{:.0} Hz", hz.round()) } else { format!("{hz:.2} Hz") }
 }
 
 pub(crate) fn display_text(d: &Display) -> String {
-    let hdr = match d.hdr {
-        Some(true) => "HDR on",
-        Some(false) => "HDR off",
-        None => "no HDR",
-    };
+    let hdr = tr(match d.hdr {
+        Some(true) => "pc.d.hdr.on",
+        Some(false) => "pc.d.hdr.off",
+        None => "pc.d.hdr.none",
+    });
     let name = if d.name.is_empty() { String::new() } else { format!("{}, ", d.name) };
-    let main = if d.main { " (main display)" } else { "" };
-    format!("{name}{} x {}, {}, {hdr}{main}", d.width, d.height, hz_text(d.refresh))
+    let text = format!("{name}{} x {}, {}, {hdr}", d.width, d.height, hz_text(d.refresh));
+    if d.main { trf("pc.d.display.main", &[("text", &text)]) } else { text }
 }
 
 fn displays() -> Vec<Row> {
     let found = active_displays();
     if found.is_empty() {
-        return vec![Row::info("display.1", "Display", "Not known")];
+        return vec![Row::info("display.1", tr("pc.d.display"), on_off(None))];
     }
-    found.iter().enumerate().map(|(i, d)| Row::info(format!("display.{}", i + 1), format!("Display {}", i + 1), display_text(d))).collect()
+    found
+        .iter()
+        .enumerate()
+        .map(|(i, d)| Row::info(format!("display.{}", i + 1), trf("pc.d.display.n", &[("n", &(i + 1))]), display_text(d)))
+        .collect()
 }
 
 fn active_displays() -> Vec<Display> {
@@ -709,26 +722,24 @@ fn drives(game: Option<&Path>, home: Option<&Path>) -> Vec<Row> {
     fixed_drives()
         .into_iter()
         .map(|d| {
-            let holds = match (game_drive == Some(d), home_drive == Some(d)) {
-                (true, true) => "Holds the game and Kira's folder.",
-                (true, false) => "Holds the game.",
-                (false, true) => "Holds Kira's folder.",
-                (false, false) => "",
-            };
-            Row::info(format!("drive.{}", d.to_ascii_lowercase()), format!("Drive {d}"), drive_text(&pccheck::drive_kind(d), pccheck::free_space(d), holds))
+            let holds = pccheck::Holds::of(game_drive == Some(d), home_drive == Some(d));
+            let label = trf("pc.d.drive", &[("letter", &d)]);
+            Row::info(format!("drive.{}", d.to_ascii_lowercase()), label, drive_text(&pccheck::drive_kind(d), pccheck::free_space(d), holds))
         })
         .collect()
 }
 
-pub(crate) fn drive_text(kind: &Drive, space: Option<(u64, u64)>, holds: &str) -> String {
+pub(crate) fn drive_text(kind: &Drive, space: Option<(u64, u64)>, holds: Option<pccheck::Holds>) -> String {
     let mut parts = Vec::new();
-    let word = drive_word(kind);
-    parts.push(if word.is_empty() { "Kind not known".to_owned() } else { first_upper(word) });
+    parts.push(drive_word(kind).map_or_else(|| tr("pc.d.drive.kind.unknown"), |word| first_upper(&word)));
     if let Some((free, total)) = space {
-        parts.push(format!("{} GB, {} GB free", total >> 30, free >> 30));
+        parts.push(trf("pc.d.drive.space", &[("total", &(total >> 30)), ("free", &(free >> 30))]));
     }
     let text = parts.join(", ");
-    if holds.is_empty() { format!("{text}.") } else { format!("{text}. {holds}") }
+    match holds {
+        Some(holds) => format!("{text}. {}", holds.text()),
+        None => format!("{text}."),
+    }
 }
 
 fn first_upper(s: &str) -> String {
@@ -736,10 +747,10 @@ fn first_upper(s: &str) -> String {
     c.next().map_or_else(String::new, |f| f.to_uppercase().collect::<String>() + c.as_str())
 }
 
-const HKLM: windows_sys::Win32::System::Registry::HKEY = windows_sys::Win32::System::Registry::HKEY_LOCAL_MACHINE;
+pub(super) const HKLM: windows_sys::Win32::System::Registry::HKEY = windows_sys::Win32::System::Registry::HKEY_LOCAL_MACHINE;
 const HKCU: windows_sys::Win32::System::Registry::HKEY = windows_sys::Win32::System::Registry::HKEY_CURRENT_USER;
 
-fn reg_dword(root: windows_sys::Win32::System::Registry::HKEY, key: &str, value: &str) -> Option<u32> {
+pub(super) fn reg_dword(root: windows_sys::Win32::System::Registry::HKEY, key: &str, value: &str) -> Option<u32> {
     use windows_sys::Win32::System::Registry::{RRF_RT_REG_DWORD, RegGetValueW};
     let (key, value) = (pccheck::wide(key), pccheck::wide(value));
     let (mut out, mut bytes) = (0u32, 4u32);
@@ -831,7 +842,7 @@ mod tests {
         assert_eq!(windows_text("Windows 10 Home", "22H2", Some(19045), None), "Windows 10 Home, 22H2, build 19045");
         assert_eq!(bios_date("09/20/2025").as_deref(), Some("2025-09-20"));
         assert_eq!(bios_date("20.09.2025"), None);
-        assert_eq!(plan_name(0x381b4222_f694_41f0_9685_ff5bb260df2e), Some("Balanced"));
+        assert_eq!(plan_name(0x381b4222_f694_41f0_9685_ff5bb260df2e).as_deref(), Some("Balanced"));
     }
 
     #[test]
@@ -852,8 +863,9 @@ mod tests {
         assert_eq!(display_text(&d), "Odyssey G5, 2560 x 1440, 144 Hz, HDR off (main display)");
         assert_eq!(hz_text((60_000, 1001)), "59.94 Hz");
         let gb = 1u64 << 30;
-        assert_eq!(drive_text(&Drive::Ssd { nvme: true }, Some((84 * gb, 782 * gb)), "Holds the game."), "NVMe SSD, 782 GB, 84 GB free. Holds the game.");
-        assert_eq!(drive_text(&Drive::HardDisk, None, ""), "Hard disk.");
+        let game = Some(pccheck::Holds::Game);
+        assert_eq!(drive_text(&Drive::Ssd { nvme: true }, Some((84 * gb, 782 * gb)), game), "NVMe SSD, 782 GB, 84 GB free. Holds the game.");
+        assert_eq!(drive_text(&Drive::HardDisk, None, None), "Hard disk.");
     }
 
     #[test]
@@ -867,5 +879,6 @@ mod tests {
         assert_eq!(rows[1].value, "2,450 MHz");
         assert!(rows[3].value.starts_with("Stopped"));
         assert_eq!(grouped(1_234_567), "1,234,567");
+        assert_eq!(decimal(3.0, 2), "3.00");
     }
 }

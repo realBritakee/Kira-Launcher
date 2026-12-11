@@ -25,19 +25,19 @@ pub fn own() -> Option<PathBuf> {
 /// Removes the chosen music; the page is quiet again.
 pub fn clear() -> Result<(), String> {
     let Some(file) = own() else { return Ok(()) };
-    std::fs::remove_file(&file).map_err(|e| format!("Could not remove {}: {e}", file.display()))
+    std::fs::remove_file(&file).map_err(|e| crate::lang::file_error("err.remove", &file, e))
 }
 
 /// Copies `from` as the new music and returns its name.
 pub fn choose(from: &Path) -> Result<String, String> {
     if !playable(from) {
-        return Err(format!("{} is not a music file Kira can play ({}).", from.display(), KINDS.join(", ")));
+        return Err(crate::lang::trf("sound.err.kind", &[("path", &from.display()), ("kinds", &KINDS.join(", "))]));
     }
-    let dir = dir().ok_or("LOCALAPPDATA is not set.")?;
-    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
+    let dir = dir().ok_or_else(|| crate::lang::tr("err.localappdata"))?;
+    std::fs::create_dir_all(&dir).map_err(|e| crate::lang::file_error("err.create", &dir, e))?;
     clear()?;
-    let name = from.file_name().ok_or("The file has no name.")?;
-    std::fs::copy(from, dir.join(name)).map_err(|e| format!("Could not copy the music: {e}"))?;
+    let name = from.file_name().ok_or_else(|| crate::lang::tr("sound.err.no.name"))?;
+    std::fs::copy(from, dir.join(name)).map_err(|e| crate::lang::trf("sound.err.copy", &[("error", &e)]))?;
     Ok(name.to_string_lossy().into_owned())
 }
 

@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::lang::{file_error, tr, trf};
 use crate::runtimes::Release;
 
 /// The list the launcher was built with (`launcher/mods.json`); a refreshed copy may come later.
@@ -73,11 +74,12 @@ fn safe_id(id: &str) -> bool {
 
 /// A `to` path: below `plugins/`, `scripts/` or `mods/`, safe, and never inside VISE's off folder.
 fn check_target(path: &str) -> Result<(), String> {
-    crate::vise::safe_rel(path).map_err(|_| format!("the path {path} is not allowed"))?;
+    // i18n: the checks of Kira's own mods.json (tested) speak to whoever edits that file, in English.
+    crate::vise::safe_rel(path).map_err(|_| format!("the path {path} is not allowed"))?; // i18n: own mods.json
     let mut parts = path.split('/');
     let top = parts.next().unwrap_or("");
     if !FOLDERS.contains(&top) || path.split('/').count() < 2 || path.split('/').any(|p| p == OFF) {
-        return Err(format!("{path} must be a file below plugins/, scripts/ or mods/"));
+        return Err(format!("{path} must be a file below plugins/, scripts/ or mods/")); // i18n: own mods.json
     }
     Ok(())
 }
@@ -87,42 +89,42 @@ impl Entry {
         let id = &self.id;
         let bad = |why: &str| Err(format!("mods.json, \"{id}\": {why}."));
         if !safe_id(id) {
-            return Err(format!("mods.json: \"{id}\" is no usable id (a-z, 0-9, - and _)."));
+            return Err(format!("mods.json: \"{id}\" is no usable id (a-z, 0-9, - and _).")); // i18n: own mods.json
         }
         if self.name.trim().is_empty() || self.asset.trim().is_empty() {
-            return bad("name and asset are needed");
+            return bad("name and asset are needed"); // i18n: own mods.json
         }
         if !KINDS.contains(&self.kind.as_str()) {
-            return bad("kind is plugin, script or files");
+            return bad("kind is plugin, script or files"); // i18n: own mods.json
         }
         if crate::github::file_name(&api(self)).is_none() {
-            return bad("repo is owner/name");
+            return bad("repo is owner/name"); // i18n: own mods.json
         }
         if self.runtimes.is_empty() || !self.runtimes.iter().all(|r| safe_id(r)) {
-            return bad("runtimes names the runtimes it works with");
+            return bad("runtimes names the runtimes it works with"); // i18n: own mods.json
         }
         if self.install.is_empty() {
-            return bad("install is empty");
+            return bad("install is empty"); // i18n: own mods.json
         }
         let zip = self.asset.to_ascii_lowercase().ends_with(".zip");
         if !zip && !(self.install.len() == 1 && self.install[0].from == "*") {
-            return bad("a release file that is no zip has one step with from \"*\"");
+            return bad("a release file that is no zip has one step with from \"*\""); // i18n: own mods.json
         }
         let mut seen = BTreeSet::new();
         for step in &self.install {
             if zip && crate::vise::safe_rel(&step.from).is_err() {
-                return bad(&format!("the path {} is not allowed", step.from));
+                return bad(&format!("the path {} is not allowed", step.from)); // i18n: own mods.json
             }
             check_target(&step.to).or_else(|e| bad(&e))?;
             if !seen.insert(step.to.as_str()) {
-                return bad(&format!("{} is written twice", step.to));
+                return bad(&format!("{} is written twice", step.to)); // i18n: own mods.json
             }
         }
         if let Some(stray) = self.settings.iter().find(|s| !seen.contains(s.as_str())) {
-            return bad(&format!("settings names {stray}, which install does not write"));
+            return bad(&format!("settings names {stray}, which install does not write")); // i18n: own mods.json
         }
         if self.needs_vise.as_deref().is_some_and(|v| version_parts(v).is_none()) {
-            return bad("needs_vise is a version like 0.3.0");
+            return bad("needs_vise is a version like 0.3.0"); // i18n: own mods.json
         }
         Ok(())
     }
@@ -135,12 +137,12 @@ impl Entry {
 
 /// The entries of a `mods.json` text; the first bad entry fails the whole list.
 pub fn parse(text: &str) -> Result<Vec<Entry>, String> {
-    let list: List = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| format!("mods.json could not be read: {e}"))?;
+    let list: List = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| format!("mods.json could not be read: {e}"))?; // i18n: own mods.json
     let mut ids = BTreeSet::new();
     for entry in &list.mods {
         entry.check()?;
         if !ids.insert(entry.id.as_str()) {
-            return Err(format!("mods.json: the id \"{}\" is used twice.", entry.id));
+            return Err(format!("mods.json: the id \"{}\" is used twice.", entry.id)); // i18n: own mods.json
         }
     }
     Ok(list.mods)
@@ -148,7 +150,7 @@ pub fn parse(text: &str) -> Result<Vec<Entry>, String> {
 
 /// The list the launcher was built with.
 pub fn list() -> Vec<Entry> {
-    parse(EMBEDDED).expect("launcher/mods.json is valid (tested)")
+    parse(EMBEDDED).expect("launcher/mods.json is valid (tested)") // i18n: own mods.json
 }
 
 /// `1.2.3` of `v1.2.3-rc1`: the numbers before the first character that is no digit or dot.
@@ -220,7 +222,7 @@ fn hash(file: &Path) -> Result<String, String> {
 impl Ctx {
     pub fn new(home: &Path, target: &Path, runtime: &str) -> Result<Ctx, String> {
         if !safe_id(runtime) {
-            return Err(format!("\"{runtime}\" is no runtime id."));
+            return Err(trf("mod.err.runtime.id", &[("id", &runtime)]));
         }
         Ok(Ctx { home: home.to_path_buf(), target: target.to_path_buf(), runtime: runtime.to_owned() })
     }
@@ -250,18 +252,16 @@ impl Ctx {
         let text = match std::fs::read_to_string(&file) {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Journal::default()),
-            Err(e) => return Err(format!("Could not read {}: {e}", file.display())),
+            Err(e) => return Err(file_error("err.read", &file, e)),
         };
-        serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| {
-            format!("{} could not be read ({e}). Kira keeps it, so no mod is forgotten: move it away to start over.", file.display())
-        })
+        serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| file_error("mod.err.journal", &file, e))
     }
 
     fn save(&self, journal: &Journal) -> Result<(), String> {
         let file = self.journal_file();
-        let text = serde_json::to_string_pretty(journal).map_err(|e| format!("Could not write the mod journal: {e}"))?;
+        let text = serde_json::to_string_pretty(journal).map_err(|e| file_error("err.write", &file, e))?;
         let new = file.with_extension("json.new");
-        let fail = |e: std::io::Error| format!("Could not write {}: {e}", file.display());
+        let fail = |e: std::io::Error| file_error("err.write", &file, e);
         if let Some(parent) = file.parent() {
             std::fs::create_dir_all(parent).map_err(fail)?;
         }
@@ -275,9 +275,9 @@ impl Ctx {
             return Ok(());
         }
         if let Some(parent) = to.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| format!("Could not create {}: {e}", parent.display()))?;
+            std::fs::create_dir_all(parent).map_err(|e| file_error("err.create", parent, e))?;
         }
-        std::fs::copy(from, &to).map(|_| ()).map_err(|e| format!("Could not keep a copy of {path}: {e}"))
+        std::fs::copy(from, &to).map(|_| ()).map_err(|e| file_error("err.keep.copy", Path::new(path), e))
     }
 }
 
@@ -293,25 +293,26 @@ fn prune_to(stop: &Path, file: &Path) {
 }
 
 fn remove_file(file: &Path) -> Result<(), String> {
-    std::fs::remove_file(file).map_err(|e| format!("Could not remove {}: {e}. Close the game and try again.", file.display()))
+    std::fs::remove_file(file).map_err(|e| file_error("err.remove.game", file, e))
 }
 
 /// VISE is installed in the folder and new enough for the entry.
 fn check_vise(ctx: &Ctx, entry: &Entry) -> Result<(), String> {
     let Some(vise) = crate::vise::installed(&ctx.target) else {
-        return Err("Install VISE first: this mod runs inside it.".into());
+        return Err(tr("mod.err.need.vise"));
     };
     if let Some(want) = &entry.needs_vise
         && !vise.version.as_deref().is_some_and(|have| version_at_least(have, want))
     {
-        return Err(format!("This mod needs VISE {want} or newer (installed: {}).", vise.version.as_deref().unwrap_or("unknown version")));
+        let have = vise.version.clone().unwrap_or_else(|| tr("mod.vise.unknown"));
+        return Err(trf("mod.err.vise.old", &[("want", want), ("have", &have)]));
     }
     Ok(())
 }
 
 fn check_allowed(ctx: &Ctx, entry: &Entry) -> Result<(), String> {
     if !entry.runtimes.contains(&ctx.runtime) {
-        return Err(format!("{} does not work with this runtime.", entry.name));
+        return Err(trf("mod.err.runtime", &[("name", &entry.name)]));
     }
     check_vise(ctx, entry)
 }
@@ -327,10 +328,10 @@ fn find_source(root: &Path, from: &str) -> Result<PathBuf, String> {
     if from != "*" {
         return Ok(root.join(from));
     }
-    let files: Vec<PathBuf> = std::fs::read_dir(root).map_err(|e| format!("Could not read {}: {e}", root.display()))?.flatten().map(|e| e.path()).collect();
+    let files: Vec<PathBuf> = std::fs::read_dir(root).map_err(|e| file_error("err.read", root, e))?.flatten().map(|e| e.path()).collect();
     match files.as_slice() {
         [one] => Ok(one.clone()),
-        _ => Err("The download is not the one file the entry expects.".into()),
+        _ => Err(tr("mod.err.one.file")),
     }
 }
 
@@ -340,7 +341,7 @@ fn stage(root: &Path, entry: &Entry) -> Result<Vec<Staged>, String> {
         let src = find_source(root, &step.from)?;
         let plain = std::fs::symlink_metadata(&src).is_ok_and(|m| m.is_file());
         if !plain {
-            return Err(format!("The release has no {} (a plain file).", step.from));
+            return Err(trf("mod.err.no.file", &[("file", &step.from)]));
         }
         let lower = step.to.to_ascii_lowercase();
         if lower.ends_with(".asi") || lower.ends_with(".dll") {
@@ -374,7 +375,7 @@ pub fn install_files(ctx: &Ctx, root: &Path, entry: &Entry, tag: &str) -> Result
     let mut journal = ctx.load()?;
     for (other, rec) in journal.mods.iter().filter(|(other, _)| **other != entry.id) {
         if let Some(s) = staged.iter().find(|s| rec.files.contains_key(&s.to)) {
-            return Err(format!("{} is already installed by the mod \"{other}\".", s.to));
+            return Err(trf("mod.err.taken", &[("path", &s.to), ("other", other)]));
         }
     }
     let old = journal.mods.get(&entry.id).cloned();
@@ -433,10 +434,10 @@ pub fn state(ctx: &Ctx, id: &str) -> Result<State, String> {
 /// Switches mod `id` on or off: its files below `plugins/` and `scripts/` move to or from VISE's off folder.
 pub fn set_enabled(ctx: &Ctx, id: &str, on: bool) -> Result<(), String> {
     let mut journal = ctx.load()?;
-    let rec = journal.mods.get_mut(id).ok_or("This mod is not installed here.")?;
+    let rec = journal.mods.get_mut(id).ok_or_else(|| tr("mod.err.not.installed"))?;
     let moving: Vec<String> = rec.files.keys().filter(|p| !p.starts_with("mods/")).cloned().collect();
     if moving.is_empty() {
-        return Err("This mod has no off switch: its files are loose files in mods\\.".into());
+        return Err(tr("mod.err.no.switch"));
     }
     let to_off = !on;
     if rec.disabled == to_off {
@@ -445,14 +446,14 @@ pub fn set_enabled(ctx: &Ctx, id: &str, on: bool) -> Result<(), String> {
     let plan: Vec<(PathBuf, PathBuf)> = moving.iter().map(|p| (ctx.at(p, !to_off), ctx.at(p, to_off))).collect();
     for (from, to) in &plan {
         if from.is_file() && to.exists() {
-            return Err(format!("{} is already there: Kira will not overwrite it.", to.display()));
+            return Err(trf("mod.err.there", &[("path", &to.display())]));
         }
     }
     for ((from, to), path) in plan.iter().zip(&moving) {
         if !from.is_file() {
             continue; // already moved, or deleted by the player
         }
-        let fail = |e: std::io::Error| format!("Could not move {path}: {e}. Close the game and try again.");
+        let fail = |e: std::io::Error| file_error("err.move.game", Path::new(path), e);
         if let Some(parent) = to.parent() {
             std::fs::create_dir_all(parent).map_err(fail)?;
         }
@@ -467,7 +468,7 @@ pub fn set_enabled(ctx: &Ctx, id: &str, on: bool) -> Result<(), String> {
 /// and a file the install replaced is put back.
 pub fn remove(ctx: &Ctx, id: &str) -> Result<Vec<String>, String> {
     let mut journal = ctx.load()?;
-    let rec = journal.mods.get(id).cloned().ok_or("This mod is not installed here.")?;
+    let rec = journal.mods.get(id).cloned().ok_or_else(|| tr("mod.err.not.installed"))?;
     let mut kept = Vec::new();
     for (path, want) in &rec.files {
         for off in [false, true] {
@@ -550,7 +551,7 @@ pub fn update_available(state: &State, release: &Release) -> bool {
 fn check_release(release: &Release) -> Result<(), String> {
     match release.digest.as_deref() {
         Some(d) if d.starts_with("sha256:") && d.len() > "sha256:".len() => Ok(()),
-        _ => Err("GitHub gives no checksum for this release file: Kira will not install it.".into()),
+        _ => Err(tr("mod.err.no.checksum")),
     }
 }
 
@@ -569,7 +570,7 @@ pub fn install_release(ctx: &Ctx, entry: &Entry, release: &Release) -> Result<(S
     check_release(release)?;
     let work = ctx.home.join(".download-mod");
     let _ = std::fs::remove_dir_all(&work);
-    std::fs::create_dir_all(&work).map_err(|e| format!("Could not create {}: {e}", work.display()))?;
+    std::fs::create_dir_all(&work).map_err(|e| file_error("err.create", &work, e))?;
     let result = install_from(ctx, entry, release, &work);
     let _ = std::fs::remove_dir_all(&work);
     result
@@ -577,9 +578,10 @@ pub fn install_release(ctx: &Ctx, entry: &Entry, release: &Release) -> Result<(S
 
 fn install_from(ctx: &Ctx, entry: &Entry, release: &Release, work: &Path) -> Result<(State, Vec<String>), String> {
     let file = work.join("download");
-    let out = crate::runtimes::curl().arg("--output").arg(&file).arg(&release.url).output().map_err(|e| format!("Could not run curl: {e}"))?;
+    let out = crate::runtimes::curl().arg("--output").arg(&file).arg(&release.url).output().map_err(|e| trf("err.curl", &[("error", &e)]))?;
     if !out.status.success() {
-        return Err(format!("The download failed: {}", String::from_utf8_lossy(&out.stderr).trim()));
+        let said = String::from_utf8_lossy(&out.stderr);
+        return Err(crate::runtimes::curl_failed(&said, |said| trf("dl.failed", &[("error", &said)])));
     }
     crate::runtimes::check_download(&file, release)?;
     let unpacked = work.join("unpacked");
@@ -588,9 +590,9 @@ fn install_from(ctx: &Ctx, entry: &Entry, release: &Release, work: &Path) -> Res
         crate::vise::check_no_links(&unpacked)?;
         unpacked_root(&unpacked)
     } else {
-        let name = Path::new(&release.name).file_name().ok_or("The release file has no name.")?;
-        std::fs::create_dir_all(&unpacked).map_err(|e| format!("Could not create {}: {e}", unpacked.display()))?;
-        std::fs::rename(&file, unpacked.join(name)).map_err(|e| format!("Could not stage the download: {e}"))?;
+        let name = Path::new(&release.name).file_name().ok_or_else(|| tr("mod.err.no.name"))?;
+        std::fs::create_dir_all(&unpacked).map_err(|e| file_error("err.create", &unpacked, e))?;
+        std::fs::rename(&file, unpacked.join(name)).map_err(|e| trf("dl.stage", &[("error", &e)]))?;
         unpacked
     };
     install_files(ctx, &root, entry, &release.tag)
@@ -654,6 +656,19 @@ mod tests {
         write(&bin, "vise_core.dll", "core");
         write(&bin, "vise-bundle.json", r#"{"version":"0.3.2"}"#);
         (Ctx::new(&tmp.dir("home"), &bin, "cnf-amd").unwrap(), bin)
+    }
+
+    #[test]
+    fn mod_errors_come_in_kiras_language() {
+        let tmp = Tmp::new("german");
+        let (ctx, _) = setup(&tmp);
+        let de = |f: &dyn Fn() -> Result<(), String>| crate::lang::within("de", f).unwrap_err();
+        assert_eq!(de(&|| set_enabled(&ctx, "nope", true)), "Diese Mod ist hier nicht installiert.");
+        assert_eq!(de(&|| Ctx::new(&tmp.0, &tmp.0, "A B").map(drop)), "„A B“ ist keine Runtime-ID.");
+        let mut entry = entry();
+        entry.runtimes = vec!["darner".into()];
+        assert_eq!(de(&|| check_allowed(&ctx, &entry)), format!("{} funktioniert nicht mit dieser Runtime.", entry.name));
+        assert_eq!(crate::lang::english(|| remove(&ctx, "nope")).unwrap_err(), "This mod is not installed here.");
     }
 
     #[test]

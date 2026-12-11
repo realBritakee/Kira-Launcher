@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::lang::{file_error, tr, trf};
 use crate::package::OPTIONS as OPTIONS_FILE;
 const GAME_FILE: &str = "settings.ini";
 const UNDO: &str = "settings-undo";
@@ -45,6 +46,8 @@ pub struct Row {
     pub rebuild: bool,
     /// What wins over this row at the start, when something does.
     pub set_by: Option<String>,
+    /// `set_by` is Kira's own start (a value in this row wins over it), not options.ini.
+    pub set_by_kira: bool,
     #[serde(skip)]
     check: Check,
     #[serde(skip)]
@@ -158,62 +161,63 @@ const ON_OFF: &[&str] = &["off", "on"];
 /// launch.ps1's options and checks (package amd-4.6: new `bindings_only` and `prompts`; defaults of
 /// `compile_threads` (max), `fg_hudless` (on), `fg_proxy` (on) and `game_taa` (keep) changed. 4.5.1:
 /// `frame_rate` and `darner_mouse` gained "default", which leaves them to F10; new `game_taa`).
+/// Each label is a key of the language files.
 const OPTIONS: &[Opt] = &[
-    Opt { sets: Some(("LARP_FRAME_RATE", |v| v != "default")), ..opt("frame_rate", "Frame rate", "display", "default", &["default", "30", "40", "60"]) },
-    Opt { check: OptCheck::Whole(1, 9_999_999), ..opt("stream_budget", "Stream budget (MB)", "performance", "default", &["default"]) },
-    Opt { rebuild: true, ..opt("wave_lanes", "Shader wave width", "performance", "default", &["default", "32", "64"]) },
-    Opt { sets: Some(("LARP_MNK", |v| v == "on")), ..opt("darner_mouse", "Mouse and keyboard (Darner)", "controls", "default", &["default", "off", "on"]) },
-    opt("fsr_fg_version", "FSR frame generation version", "upscaling", "default", &["default", "3.1", "4.0"]),
-    opt("gpu_debug", "GPU crash data", "advanced", "on", ON_OFF),
-    opt("mesh_counts", "Mesh counts", "advanced", "default", &["default", "exact"]),
-    Opt { rebuild: true, ..opt("heap_first_lane", "AMD crash fix (heap first lane)", "advanced", "default", &["default", "on", "off"]) },
-    Opt { check: OptCheck::Decimal(0.0, 4.0), ..opt("audio_gain", "Audio gain", "advanced", "default", &["default"]) },
-    opt("audio_reverb", "Audio reverb", "advanced", "on", &["on", "off"]),
-    opt("byte_views", "Byte views", "advanced", "default", &["default", "off"]),
-    opt("shader_replace", "Shader replacements", "advanced", "on", &["on", "off"]),
-    Opt { check: OptCheck::Whole(1, 99), ..opt("pipeline_wait", "Pipeline wait (ms)", "performance", "full", &["full"]) },
-    opt("cpu_cores", "CPU cores", "performance", "fast", &["fast", "free", "title"]),
+    Opt { sets: Some(("LARP_FRAME_RATE", |v| v != "default")), ..opt("frame_rate", "set.o.frame_rate", "display", "default", &["default", "30", "40", "60"]) },
+    Opt { check: OptCheck::Whole(1, 9_999_999), ..opt("stream_budget", "set.o.stream_budget", "performance", "default", &["default"]) },
+    Opt { rebuild: true, ..opt("wave_lanes", "set.o.wave_lanes", "performance", "default", &["default", "32", "64"]) },
+    Opt { sets: Some(("LARP_MNK", |v| v == "on")), ..opt("darner_mouse", "set.o.darner_mouse", "controls", "default", &["default", "off", "on"]) },
+    opt("fsr_fg_version", "set.o.fsr_fg_version", "upscaling", "default", &["default", "3.1", "4.0"]),
+    opt("gpu_debug", "set.o.gpu_debug", "advanced", "on", ON_OFF),
+    opt("mesh_counts", "set.o.mesh_counts", "advanced", "default", &["default", "exact"]),
+    Opt { rebuild: true, ..opt("heap_first_lane", "set.o.heap_first_lane", "advanced", "default", &["default", "on", "off"]) },
+    Opt { check: OptCheck::Decimal(0.0, 4.0), ..opt("audio_gain", "set.o.audio_gain", "advanced", "default", &["default"]) },
+    opt("audio_reverb", "set.o.audio_reverb", "advanced", "on", &["on", "off"]),
+    opt("byte_views", "set.o.byte_views", "advanced", "default", &["default", "off"]),
+    opt("shader_replace", "set.o.shader_replace", "advanced", "on", &["on", "off"]),
+    Opt { check: OptCheck::Whole(1, 99), ..opt("pipeline_wait", "set.o.pipeline_wait", "performance", "full", &["full"]) },
+    opt("cpu_cores", "set.o.cpu_cores", "performance", "fast", &["fast", "free", "title"]),
     Opt {
         also: &["low", "medium", "high"],
         check: OptCheck::Whole(1, 32),
-        ..opt("compile_threads", "Shader compile threads", "performance", "max", &["default", "max"])
+        ..opt("compile_threads", "set.o.compile_threads", "performance", "max", &["default", "max"])
     },
-    Opt { check: OptCheck::Hashes(&[]), ..opt("leave_out", "Leave out shaders", "advanced", "none", &["none"]) },
-    opt("fg_hudless", "Frame generation without HUD", "upscaling", "on", ON_OFF),
+    Opt { check: OptCheck::Hashes(&[]), ..opt("leave_out", "set.o.leave_out", "advanced", "none", &["none"]) },
+    opt("fg_hudless", "set.o.fg_hudless", "upscaling", "on", ON_OFF),
     Opt {
         check: OptCheck::Hashes(&["default"]),
         rebuild: true,
-        ..opt("heap_nonuniform", "RX 6000 compute fix", "advanced", "default", &["default", "off", "on"])
+        ..opt("heap_nonuniform", "set.o.heap_nonuniform", "advanced", "default", &["default", "off", "on"])
     },
     Opt {
         check: OptCheck::Hashes(&[]),
         rebuild: true,
-        ..opt("no_live_quads", "World-entry crash fix", "advanced", "default", &["default", "off", "all"])
+        ..opt("no_live_quads", "set.o.no_live_quads", "advanced", "default", &["default", "off", "all"])
     },
     Opt {
         check: OptCheck::Hashes(&["default", "on"]),
-        ..opt("amd_leave_out", "RX 9000 shader leave-out", "advanced", "default", &["default", "off", "on"])
+        ..opt("amd_leave_out", "set.o.amd_leave_out", "advanced", "default", &["default", "off", "on"])
     },
-    Opt { rebuild: true, ..opt("defer_discards", "Deferred discards (test)", "advanced", "off", ON_OFF) },
-    opt("pipeline_hold", "First screen waits for", "performance", "all", &["all", "drawn"]),
-    opt("fg_proxy", "FSR frame generation through AMD's swap chain", "upscaling", "on", ON_OFF),
-    Opt { sets: Some(("LARP_ANTILAG2", |v| v != "menu")), ..opt("antilag2", "AMD Anti-Lag 2", "upscaling", "menu", &["menu", "on", "off"]) },
-    opt("xess_fg", "Intel XeSS frame generation", "upscaling", "2", &["off", "2", "3", "4"]),
-    opt("game_taa", "Game's anti-aliasing", "upscaling", "keep", &["keep", "auto"]),
-    opt("bindings_only", "Only the keys of bindings.ini", "controls", "off", ON_OFF),
-    opt("prompts", "Button prompts", "controls", "auto", &["auto", "keys", "playstation", "xbox"]),
+    Opt { rebuild: true, ..opt("defer_discards", "set.o.defer_discards", "advanced", "off", ON_OFF) },
+    opt("pipeline_hold", "set.o.pipeline_hold", "performance", "all", &["all", "drawn"]),
+    opt("fg_proxy", "set.o.fg_proxy", "upscaling", "on", ON_OFF),
+    Opt { sets: Some(("LARP_ANTILAG2", |v| v != "menu")), ..opt("antilag2", "set.o.antilag2", "upscaling", "menu", &["menu", "on", "off"]) },
+    opt("xess_fg", "set.o.xess_fg", "upscaling", "2", &["off", "2", "3", "4"]),
+    opt("game_taa", "set.o.game_taa", "upscaling", "keep", &["keep", "auto"]),
+    opt("bindings_only", "set.o.bindings_only", "controls", "off", ON_OFF),
+    opt("prompts", "set.o.prompts", "controls", "auto", &["auto", "keys", "playstation", "xbox"]),
 ];
 
 /// CNF Original's options.ini (C2b): the keys and checks of its author's `bin\options.ps1`, read by
 /// Kira's start as its launch.ps1 does (`package::cnf_start`). `game_dir` is Kira's to write: no row.
 const CNF_OPTIONS: &[Opt] = &[
-    Opt { sets: Some(("LARP_FRAME_RATE", |_| true)), ..opt("frame_rate", "Frame rate", "display", "60", &["30", "40", "60"]) },
+    Opt { sets: Some(("LARP_FRAME_RATE", |_| true)), ..opt("frame_rate", "set.o.frame_rate", "display", "60", &["30", "40", "60"]) },
     Opt {
         sets: Some(("LARP_RESOLUTION", |v| v != "default")),
-        ..opt("resolution", "Output size", "display", "default", &["default", "3840x2160", "2560x1440", "1920x1080", "1664x936", "1280x720"])
+        ..opt("resolution", "set.o.resolution", "display", "default", &["default", "3840x2160", "2560x1440", "1920x1080", "1664x936", "1280x720"])
     },
-    Opt { check: OptCheck::Whole(1, 9_999_999), ..opt("stream_budget", "Stream budget (MB)", "performance", "default", &["default"]) },
-    Opt { also: &["ultimate,vcp", "vcp,ultimate"], ..opt("licenses", "Add-ons you own", "advanced", "none", &["none", "ultimate", "vcp", "all"]) },
+    Opt { check: OptCheck::Whole(1, 9_999_999), ..opt("stream_budget", "set.o.stream_budget", "performance", "default", &["default"]) },
+    Opt { also: &["ultimate,vcp", "vcp,ultimate"], ..opt("licenses", "set.o.licenses", "advanced", "none", &["none", "ultimate", "vcp", "all"]) },
 ];
 
 /// Keys of a build's options.ini that get no row (Kira writes them itself).
@@ -244,26 +248,28 @@ fn comments_above(text: &str) -> HashMap<String, String> {
 
 fn opt_row(table: &'static [Opt], key: String, value: String, help: String) -> Row {
     let Some(o) = table.iter().find(|o| o.key == key) else {
-        let free = Some("the value the build's options.ini comment names (checked when the game starts)".to_owned());
-        return Row { file: "options", label: key.clone(), key, help, group: "advanced", untested: false, choices: Vec::new(), free, default: value.clone(), value, rebuild: false, set_by: None, check: Check::Any, env: None, also: &[], sets: None };
+        let free = Some(tr("set.free.unknown"));
+        return Row { file: "options", label: key.clone(), key, help, group: "advanced", untested: false, choices: Vec::new(), free, default: value.clone(), value, rebuild: false, set_by: None, set_by_kira: false, check: Check::Any, env: None, also: &[], sets: None };
     };
     let (check, free) = match o.check {
         OptCheck::List => (Check::Choices, None),
-        OptCheck::Whole(a, b) => (Check::Range { min: a.into(), max: b.into(), whole: true }, Some(format!("a whole number from {a} to {b}"))),
-        OptCheck::Decimal(a, b) => (Check::Range { min: a, max: b, whole: false }, Some(format!("a number from {a} to {b}, as 0.5"))),
+        OptCheck::Whole(a, b) => (Check::Range { min: a.into(), max: b.into(), whole: true }, Some(trf("set.free.whole", &[("min", &a), ("max", &b)]))),
+        OptCheck::Decimal(a, b) => (Check::Range { min: a, max: b, whole: false }, Some(trf("set.free.decimal", &[("min", &a), ("max", &b)]))),
         OptCheck::Hashes(p) => (Check::Hashes { prefixes: p }, Some(hash_hint(p))),
     };
     let mut choices: Vec<String> = o.choices.iter().map(|c| (*c).to_owned()).collect();
     if o.also.contains(&value.as_str()) {
         choices.push(value.clone());
     }
-    Row { file: "options", key, label: o.label.to_owned(), help, group: o.group, untested: false, choices, free, value, default: o.default.to_owned(), rebuild: o.rebuild, set_by: None, check, env: None, also: o.also, sets: o.sets }
+    Row { file: "options", key, label: tr(o.label), help, group: o.group, untested: false, choices, free, value, default: o.default.to_owned(), rebuild: o.rebuild, set_by: None, set_by_kira: false, check, env: None, also: o.also, sets: o.sets }
 }
 
 fn hash_hint(prefixes: &[&str]) -> String {
-    let lead = prefixes.iter().map(|p| format!("{p},")).collect::<Vec<_>>().join(" or ");
-    let tail = if lead.is_empty() { String::new() } else { format!(", optionally after {lead}") };
-    format!("shader hashes from logs\\play.log (16 hex digits, separated by commas){tail}")
+    if prefixes.is_empty() {
+        return tr("set.free.hashes");
+    }
+    let lead = prefixes.iter().map(|p| format!("{p},")).collect::<Vec<_>>().join(&tr("set.free.or"));
+    trf("set.free.hashes.after", &[("prefixes", &lead)])
 }
 
 /// options.ini's rows of build `build`: the keys the file has (launch.ps1 knows more, the package shows these).
@@ -316,7 +322,7 @@ fn values_of(line: &str) -> (Vec<String>, String) {
 fn env_of(text: &str) -> Option<String> {
     let at = text.find("LARP_")?;
     let name: String = text[at..].chars().take_while(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == '_').collect();
-    text[at + name.len()..].trim_start().starts_with("wins over it").then_some(name)
+    text[at + name.len()..].trim_start().starts_with("wins over it").then_some(name) // i18n: reads the build's comment
 }
 
 /// A row from a key's comment block: "Label. What it does." and "Values: ...".
@@ -332,13 +338,13 @@ fn game_row(key: String, value: String, block: &[&str], untested: bool) -> Row {
     let range = items.iter().find_map(|i| range_of(i));
     let choices: Vec<String> = items.iter().filter(|i| range_of(i).is_none()).cloned().collect();
     let (check, free) = match (range, choices.is_empty()) {
-        (Some((min, max)), _) => (Check::Range { min, max, whole: min.fract() == 0.0 && max.fract() == 0.0 }, Some(format!("a number from {min} to {max}"))),
-        (None, true) => (Check::Any, Some("any value".to_owned())),
+        (Some((min, max)), _) => (Check::Range { min, max, whole: min.fract() == 0.0 && max.fract() == 0.0 }, Some(trf("set.free.number", &[("min", &min), ("max", &max)]))),
+        (None, true) => (Check::Any, Some(tr("set.free.any"))),
         (None, false) => (Check::Choices, None),
     };
     let help = [about, effect.clone()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
     let group = if untested { "advanced" } else { game_group(&key) };
-    Row { file: "game", key, label, help, group, untested, choices, free, value, default: "default".to_owned(), rebuild: false, set_by: None, check, env: env_of(&effect), also: &[], sets: None }
+    Row { file: "game", key, label, help, group, untested, choices, free, value, default: "default".to_owned(), rebuild: false, set_by: None, set_by_kira: false, check, env: env_of(&effect), also: &[], sets: None }
 }
 
 /// settings.ini's rows, in the file's order.
@@ -405,25 +411,28 @@ pub fn undo_dir(build: &str) -> Option<PathBuf> {
 }
 
 fn read(path: &Path) -> Result<String, String> {
-    std::fs::read_to_string(path).map_err(|e| format!("Could not read {}: {e}", path.display()))
+    std::fs::read_to_string(path).map_err(|e| file_error("err.read", path, e))
 }
 
 /// Marks the settings.ini rows that an environment variable overrides: one launch.ps1 sets from
 /// options.ini, or one of Kira's own start (`fixed`, the original CNF).
 fn mark_set_by(rows: &mut [Row], fixed: &[(String, String)]) {
-    let mut set: Vec<(String, String)> = Vec::new();
+    // (variable, who sets it, whether that is Kira's start)
+    let mut set: Vec<(String, String, bool)> = Vec::new();
     for r in rows.iter().filter(|r| r.file == "options") {
         if let Some((env, when)) = r.sets
             && when(&r.value)
         {
-            set.push((env.to_owned(), format!("options.ini ({}: {})", r.label, r.value)));
+            set.push((env.to_owned(), trf("set.by.options.ini", &[("name", &r.label), ("value", &r.value)]), false));
         }
     }
     for (env, value) in fixed {
-        set.push((env.clone(), format!("Kira's start ({env}={value})")));
+        set.push((env.clone(), trf("set.by.start", &[("var", env), ("value", value)]), true));
     }
     for r in rows.iter_mut().filter(|r| r.file == "game") {
-        r.set_by = r.env.as_ref().and_then(|e| set.iter().find(|(env, _)| env == e)).map(|(_, by)| by.clone());
+        let by = r.env.as_ref().and_then(|e| set.iter().find(|(env, _, _)| env == e));
+        r.set_by = by.map(|(_, text, _)| text.clone());
+        r.set_by_kira = by.is_some_and(|(_, _, kira)| *kira);
     }
 }
 
@@ -461,8 +470,8 @@ pub fn game_overrides(dir: &Path) -> Vec<String> {
 
 fn write_atomic(path: &Path, text: &str) -> Result<(), String> {
     let tmp = path.with_extension("ini.kira-new");
-    std::fs::write(&tmp, text).map_err(|e| format!("Could not write {}: {e}", tmp.display()))?;
-    std::fs::rename(&tmp, path).map_err(|e| format!("Could not replace {}: {e}", path.display()))
+    std::fs::write(&tmp, text).map_err(|e| file_error("err.write", &tmp, e))?;
+    std::fs::rename(&tmp, path).map_err(|e| file_error("err.replace", path, e))
 }
 
 /// Checks every change against its row, then writes the changed lines into the two files. The files'
@@ -477,25 +486,25 @@ pub fn save(build: &str, dir: &Path, undo: &Path, changes: &[Change]) -> Result<
             Some(r) if r.allows(value) => {
                 by_file.entry(r.file).or_default().insert(r.key.clone(), value.to_owned());
             }
-            Some(r) => bad.push(format!("{}: \"{value}\" is not allowed", r.label)),
-            None => bad.push(format!("{} is not a setting of this build", c.key)),
+            Some(r) => bad.push(trf("set.err.not.allowed", &[("label", &r.label), ("value", &value)])),
+            None => bad.push(trf("set.err.unknown", &[("key", &c.key)])),
         }
     }
     if !bad.is_empty() {
-        return Err(format!("Nothing was saved. {}.", bad.join("; ")));
+        return Err(trf("set.err.nothing.saved", &[("list", &bad.join("; "))]));
     }
     if undo.is_dir() {
-        std::fs::remove_dir_all(undo).map_err(|e| format!("Could not clear {}: {e}", undo.display()))?;
+        std::fs::remove_dir_all(undo).map_err(|e| file_error("err.clear", undo, e))?;
     }
-    std::fs::create_dir_all(undo).map_err(|e| format!("Could not create {}: {e}", undo.display()))?;
+    std::fs::create_dir_all(undo).map_err(|e| file_error("err.create", undo, e))?;
     for (file, values) in by_file {
         let path = match file {
             "options" => dir.join(OPTIONS_FILE),
-            _ => game_file(dir).ok_or("settings.ini is gone.")?,
+            _ => game_file(dir).ok_or_else(|| tr("set.err.gone"))?,
         };
         let text = read(&path)?;
         let name = if file == "options" { OPTIONS_FILE } else { GAME_FILE };
-        std::fs::write(undo.join(name), &text).map_err(|e| format!("Could not keep a copy for Undo: {e}"))?;
+        std::fs::write(undo.join(name), &text).map_err(|e| trf("set.err.undo.copy", &[("error", &e)]))?;
         write_atomic(&path, &set_values(&text, &values))?;
     }
     Ok(())
@@ -508,14 +517,14 @@ pub fn undo(dir: &Path, undo: &Path) -> Result<(), String> {
         let kept = undo.join(name);
         let Ok(text) = std::fs::read_to_string(&kept) else { continue };
         let target = if name == OPTIONS_FILE { Some(dir.join(OPTIONS_FILE)) } else { game_file(dir) };
-        let target = target.ok_or("settings.ini is gone.")?;
+        let target = target.ok_or_else(|| tr("set.err.gone"))?;
         write_atomic(&target, &text)?;
         restored += 1;
     }
     if restored == 0 {
-        return Err("There is no earlier save to undo.".into());
+        return Err(tr("set.err.no.undo"));
     }
-    std::fs::remove_dir_all(undo).map_err(|e| format!("Could not clear {}: {e}", undo.display()))
+    std::fs::remove_dir_all(undo).map_err(|e| file_error("err.clear", undo, e))
 }
 
 #[cfg(test)]
@@ -603,11 +612,33 @@ mod tests {
         assert!(find(&rows, "game", "frame_rate").set_by.as_deref().unwrap().starts_with("options.ini (Frame rate: 60)"));
         assert!(find(&rows, "game", "antilag2").set_by.is_some(), "antilag2 = on in options.ini sets LARP_ANTILAG2");
         assert!(find(&rows, "game", "resolution").set_by.as_deref().unwrap().starts_with("Kira's start"));
+        assert!(find(&rows, "game", "resolution").set_by_kira && !find(&rows, "game", "frame_rate").set_by_kira);
         assert!(find(&rows, "game", "upscaler_mode").set_by.is_none());
         let mut rows = option_rows("cnf-amd", &OPTIONS_INI.replace("frame_rate = 60", "frame_rate = default"));
         rows.extend(game_rows(SETTINGS_INI));
         mark_set_by(&mut rows, &[]);
         assert!(find(&rows, "game", "frame_rate").set_by.is_none(), "frame_rate = default leaves the F10 cap alone");
+    }
+
+    #[test]
+    fn kiras_own_texts_follow_the_language_and_the_builds_stay() {
+        for o in OPTIONS.iter().chain(CNF_OPTIONS) {
+            assert!(crate::lang::english(|| tr(o.label)) != o.label, "{} has no English label", o.label);
+        }
+        let rows = crate::lang::within("de", || {
+            let mut rows = option_rows("cnf-amd", OPTIONS_INI);
+            rows.extend(game_rows(SETTINGS_INI));
+            mark_set_by(&mut rows, &[("LARP_RESOLUTION".into(), "1920x1080".into())]);
+            rows
+        });
+        assert_eq!(find(&rows, "options", "frame_rate").label, "Bildrate");
+        assert_eq!(find(&rows, "game", "frame_rate").set_by.as_deref(), Some("options.ini (Bildrate: 60)"));
+        assert_eq!(find(&rows, "game", "resolution").set_by.as_deref(), Some("Kiras Start (LARP_RESOLUTION=1920x1080)"));
+        assert!(find(&rows, "options", "compile_threads").free.as_deref().unwrap().starts_with("eine ganze Zahl von 1 bis 32"));
+        assert!(find(&rows, "options", "leave_out").free.as_deref().unwrap().starts_with("Shader-Hashes"));
+        assert_eq!(find(&rows, "game", "resolution").label, "Resolution", "the build's own comment stays as it is");
+        let amd = crate::lang::within("de", || opt_row(OPTIONS, "amd_leave_out".into(), "default".into(), String::new()));
+        assert!(amd.free.unwrap().ends_with("wahlweise nach default, oder on,"));
     }
 
     #[test]

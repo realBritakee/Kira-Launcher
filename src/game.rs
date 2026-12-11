@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use crate::lang::{tr, trf};
 use crate::package::GAME_FILE;
 
 /// Where the game usually sits on a drive (the Xbox app one is UNVERIFIED: no such copy was read).
@@ -28,18 +29,18 @@ pub struct Game {
 /// Checks `exe` and its folder; the error says in plain words what is missing.
 pub fn check(exe: &Path) -> Result<Game, String> {
     if !exe.is_file() {
-        return Err(format!("{} is not a file.", exe.display()));
+        return Err(trf("err.not.file", &[("path", &exe.display())]));
     }
-    let dir = exe.parent().ok_or("The game file has no folder.")?;
+    let dir = exe.parent().ok_or_else(|| tr("game.err.no.folder"))?;
     let version = check_folder(dir)?;
     let usual = exe.file_name().is_some_and(|n| n.eq_ignore_ascii_case(GAME_FILE));
-    let note = (!usual).then(|| format!("Not the usual game file name ({GAME_FILE}): some runtimes need that one."));
+    let note = (!usual).then(|| trf("game.note.name", &[("file", &GAME_FILE)]));
     Ok(Game { exe: exe.display().to_string(), version, note })
 }
 
 /// Whether `dir` holds the game; gives the game's version.
 fn check_folder(dir: &Path) -> Result<Option<String>, String> {
-    let missing = |what: &str| Err(format!("This folder does not hold the game: {what} is missing in {}.", dir.display()));
+    let missing = |what: &str| Err(trf("game.err.missing", &[("what", &what), ("path", &dir.display())]));
     if !dir.join(GAME_FILE).is_file() {
         return missing(GAME_FILE);
     }
@@ -47,15 +48,15 @@ fn check_folder(dir: &Path) -> Result<Option<String>, String> {
         return missing(CONFIG);
     };
     if !lists_exe(&config, GAME_FILE) {
-        return Err(format!("{CONFIG} in {} does not list {GAME_FILE}.", dir.display()));
+        return Err(trf("game.err.not.listed", &[("config", &CONFIG), ("path", &dir.display()), ("file", &GAME_FILE)]));
     }
     if !dir.join("data").is_dir() {
-        return missing("the data folder");
+        return missing(&tr("game.data.folder"));
     }
     if !dir.join(BIG_FILE).is_file() {
         return missing(BIG_FILE);
     }
-    Ok(attribute(&config, "<Identity", "Version"))
+    Ok(attribute(&config, "<Identity", "Version")) // i18n: an XML attribute name
 }
 
 /// The value of `name` in the first `tag` (`<Identity ... Version="1.0.2.1" />`).
@@ -80,7 +81,7 @@ fn lists_exe(xml: &str, exe: &str) -> bool {
     let list = &xml[start..end];
     list.match_indices("<Executable").filter_map(|(i, _)| {
         let tag = &list[i + "<Executable".len()..];
-        value_of(&tag[..tag.find('>')?], "Name")
+        value_of(&tag[..tag.find('>')?], "Name") // i18n: an XML attribute name
     })
     .any(|name| name.eq_ignore_ascii_case(exe))
 }

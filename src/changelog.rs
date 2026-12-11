@@ -67,7 +67,7 @@ fn page(tag: &str) -> Option<String> {
 
 /// The newest `SHOWN` published releases in `json`, newest first; `running` is marked.
 pub fn parse(json: &str, running: &str) -> Result<Vec<Entry>, String> {
-    let list: Vec<Answer> = serde_json::from_str(json).map_err(|e| format!("GitHub's answer was not understood: {e}"))?;
+    let list: Vec<Answer> = serde_json::from_str(json).map_err(|e| crate::lang::trf("gh.err.parse", &[("error", &e)]))?;
     let mut found: Vec<((u32, u32, u32), Entry)> = list
         .into_iter()
         .filter(|a| !a.draft && !a.prerelease)
@@ -103,7 +103,7 @@ pub fn view(ask: bool) -> View {
     let fetched = crate::github::releases(crate::update::API, crate::update::REPO, ask);
     let offline = |why: String| View {
         entries: vec![shipped(running)],
-        note: Some(format!("{why} Showing the notes of this version only.")),
+        note: Some(crate::lang::trf("cl.offline", &[("why", &why)])),
         limited_until: None,
         roadmap: roadmap(),
     };
@@ -113,7 +113,7 @@ pub fn view(ask: bool) -> View {
     };
     match parse(&json, running) {
         Ok(entries) if !entries.is_empty() => View { entries, note: None, limited_until: fetched.limited_until, roadmap: roadmap() },
-        Ok(_) => offline("No release has been published yet.".into()),
+        Ok(_) => offline(crate::lang::tr("cl.none")),
         Err(e) => offline(e),
     }
 }

@@ -65,20 +65,16 @@ fn secs_of(time: SystemTime) -> u64 {
     time.duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-fn io_err(what: &str, path: &Path, e: &std::io::Error) -> String {
-    format!("Could not {what} {}: {e}", path.display())
-}
-
 /// A session starts: the mark is written (a start while Kira's counting is off writes nothing).
 pub fn begin(dir: &Path, open: &Open) -> Result<(), String> {
-    std::fs::create_dir_all(dir).map_err(|e| io_err("create", dir, &e))?;
+    std::fs::create_dir_all(dir).map_err(|e| crate::lang::file_error("err.create", dir, &e))?;
     write_open(dir, open)
 }
 
 fn write_open(dir: &Path, open: &Open) -> Result<(), String> {
     let path = dir.join(OPEN);
     let text = serde_json::to_string(open).map_err(|e| e.to_string())?;
-    std::fs::write(&path, text).map_err(|e| io_err("write", &path, &e))
+    std::fs::write(&path, text).map_err(|e| crate::lang::file_error("err.write", &path, &e))
 }
 
 pub fn read_open(dir: &Path) -> Option<Open> {
@@ -137,7 +133,7 @@ fn settle_with(dir: &Path, own: Option<u32>, now: u64, running: impl Fn(&Open) -
         modified(&dir.join(OPEN)).unwrap_or(0).max(log).min(now)
     };
     let path = dir.join(OPEN);
-    std::fs::remove_file(&path).map_err(|e| io_err("remove", &path, &e))?;
+    std::fs::remove_file(&path).map_err(|e| crate::lang::file_error("err.remove", &path, &e))?;
     if open.from_log && open.log.is_none() {
         return Ok(None);
     }
@@ -152,8 +148,8 @@ fn settle_with(dir: &Path, own: Option<u32>, now: u64, running: impl Fn(&Open) -
 fn append(dir: &Path, session: &Session) -> Result<(), String> {
     let path = dir.join(SESSIONS);
     let line = serde_json::to_string(session).map_err(|e| e.to_string())?;
-    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(&path).map_err(|e| io_err("open", &path, &e))?;
-    writeln!(file, "{line}").map_err(|e| io_err("write", &path, &e))
+    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(&path).map_err(|e| crate::lang::file_error("err.open", &path, &e))?;
+    writeln!(file, "{line}").map_err(|e| crate::lang::file_error("err.write", &path, &e))
 }
 
 /// Every finished session, oldest first; a line that does not read is skipped.
@@ -192,8 +188,8 @@ pub fn rename_profile(dir: &Path, from: &str, to: &str) -> Result<(), String> {
         return Ok(());
     }
     let temp = dir.join(format!("{SESSIONS}.tmp"));
-    std::fs::write(&temp, out).map_err(|e| io_err("write", &temp, &e))?;
-    std::fs::rename(&temp, &path).map_err(|e| io_err("replace", &path, &e))
+    std::fs::write(&temp, out).map_err(|e| crate::lang::file_error("err.write", &temp, &e))?;
+    std::fs::rename(&temp, &path).map_err(|e| crate::lang::file_error("err.replace", &path, &e))
 }
 
 /// What the pages show.
@@ -235,6 +231,18 @@ pub struct Recent {
     pub profile: Option<String>,
     /// The session's profile was deleted since.
     pub gone: bool,
+}
+
+impl Summary {
+    /// Every run name through `shown` (the stored English name in Kira's language).
+    pub fn relabel(&mut self, shown: impl Fn(&str) -> String) {
+        for r in &mut self.runtimes {
+            r.label = shown(&r.label);
+        }
+        for r in &mut self.recent {
+            r.label = shown(&r.label);
+        }
+    }
 }
 
 pub fn summary(sessions: &[Session], profiles: &[String]) -> Summary {
@@ -469,6 +477,18 @@ mod tests {
         let amd = sum.runtimes.iter().find(|r| r.id == "cnf-amd").unwrap();
         assert_eq!((amd.sessions, amd.last_secs), (6, 20 * 60), "the last session is the newest one");
         assert_eq!(summary(&[], &["Default".to_owned()]).total, 0);
+    }
+
+    #[test]
+    fn relabel_names_every_run_again_and_keeps_the_times() {
+        let all = [session("cnf-amd", "CNF AMD", T, 10, None), session("darner", "Darner (official)", T + 20_000, 10, None)];
+        let mut sum = summary(&all, &[]);
+        sum.relabel(|stored| format!("<{stored}>"));
+        let mut names: Vec<&str> = sum.runtimes.iter().map(|r| r.label.as_str()).collect();
+        names.sort_unstable();
+        assert_eq!(names, ["<CNF AMD>", "<Darner (official)>"]);
+        assert_eq!(sum.recent[0].label, "<Darner (official)>");
+        assert_eq!(sum.total, 20 * 60);
     }
 
     #[test]

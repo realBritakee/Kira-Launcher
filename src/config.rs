@@ -37,16 +37,16 @@ pub struct Presets {
 fn parse(text: &str) -> Result<Vec<Preset>, String> {
     let file: PresetFile = serde_json::from_str(text).map_err(|e| e.to_string())?;
     if file.presets.is_empty() {
-        return Err("it lists no presets".into());
+        return Err(crate::lang::tr("cfg.err.no.presets"));
     }
     if let Some(p) = file.presets.iter().find(|p| p.id.trim().is_empty() || p.name.trim().is_empty()) {
-        return Err(format!("a preset has no id or name ({:?})", p.name));
+        return Err(crate::lang::trf("cfg.err.preset.id", &[("name", &format!("{:?}", p.name))]));
     }
     Ok(file.presets)
 }
 
 fn built_in() -> Vec<Preset> {
-    parse(BUILT_IN).expect("launcher/presets.json is valid (tested)")
+    parse(BUILT_IN).expect("launcher/presets.json is valid (tested)") // i18n: a panic for whoever fixes the bug
 }
 
 /// The presets from `file`, writing the built-in ones there when it is missing.
@@ -57,13 +57,13 @@ pub fn load_presets(file: Option<PathBuf>) -> Presets {
     if !path.is_file()
         && let Err(e) = std::fs::write(&path, BUILT_IN)
     {
-        let problem = format!("Could not write {}: {e}", path.display());
+        let problem = crate::lang::file_error("err.write", &path, e);
         return Presets { list: built_in(), file: None, problem: Some(problem) };
     }
     match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| parse(&t)) {
         Ok(list) => Presets { list, file: Some(path), problem: None },
         Err(e) => {
-            let problem = format!("{} was not taken ({e}); the built-in presets are used.", path.display());
+            let problem = crate::lang::file_error("cfg.err.presets.not.taken", &path, e);
             Presets { list: built_in(), file: Some(path), problem: Some(problem) }
         }
     }
@@ -113,6 +113,23 @@ pub struct Choices {
     /// The language of Kira's texts (`lang::CODES`, LN); missing means the Windows display language.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
+    /// The version whose "What's new" notes were shown or passed over (WN); missing means none yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub whats_new_seen: Option<String>,
+    /// The "Show What's new after an update" switch (WN); missing means on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub whats_new_after_update: Option<bool>,
+}
+
+/// What Kira's start does with the "What's new" window (WN).
+#[derive(Debug, PartialEq)]
+pub enum WhatsNew {
+    /// Nothing: the notes of this version were already seen, or the setup window comes first.
+    Nothing,
+    /// Note this version as seen without showing it (a fresh install, or the switch is off).
+    Remember,
+    /// Open the window once.
+    Open,
 }
 
 /// The recommended CNF: AMD optimized on an AMD card, the original otherwise.
@@ -155,6 +172,23 @@ impl Choices {
         }
     }
 
+    /// Whether the "What's new" window opens after an update (WN).
+    pub fn whats_new_after_update(&self) -> bool {
+        self.whats_new_after_update != Some(false)
+    }
+
+    /// What the start of `version` does with the "What's new" window: it opens once for a player who
+    /// had Kira before (setup done, game found), never on a fresh install, and not when switched off.
+    pub fn whats_new_at_start(&self, version: &str) -> WhatsNew {
+        if self.whats_new_seen.as_deref() == Some(version) {
+            return WhatsNew::Nothing;
+        }
+        if self.setup_seen != Some(true) || !self.whats_new_after_update() {
+            return WhatsNew::Remember;
+        }
+        if self.needs_setup() { WhatsNew::Nothing } else { WhatsNew::Open }
+    }
+
     /// Whether the setup window opens at Kira's start (SG): the first start, and every start while the
     /// saved game file does not exist.
     pub fn needs_setup(&self) -> bool {
@@ -195,6 +229,27 @@ pub fn kira_home() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()).map(|d| PathBuf::from(d).join("kira"))
 }
 
+/// A rename that tries again for about two seconds while another program holds `from` or `to`:
+/// a virus scanner reading a file just written or unpacked refuses it for a moment ("access
+/// denied", or "used by another process" while it reads a fresh `.js` copy).
+pub fn rename_soon(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut tries = 0;
+    loop {
+        match std::fs::rename(from, to) {
+            Err(e) if held(&e) && tries < 10 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+            result => return result,
+        }
+    }
+}
+
+/// Access denied, or Windows' sharing (32) and lock (33) violations.
+fn held(e: &std::io::Error) -> bool {
+    e.kind() == std::io::ErrorKind::PermissionDenied || matches!(e.raw_os_error(), Some(32 | 33))
+}
+
 fn choices_file() -> Option<PathBuf> {
     Some(kira_home()?.join("launcher.json"))
 }
@@ -208,16 +263,16 @@ fn read_choices(file: &Path) -> Option<Choices> {
 }
 
 pub fn save_choices(choices: &Choices) -> Result<(), String> {
-    let file = choices_file().ok_or("LOCALAPPDATA is not set.")?;
+    let file = choices_file().ok_or_else(|| crate::lang::tr("err.localappdata"))?;
     write_choices(&file, choices)
 }
 
 fn write_choices(file: &Path, choices: &Choices) -> Result<(), String> {
     let text = serde_json::to_string_pretty(choices).map_err(|e| e.to_string())?;
     if let Some(dir) = file.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
+        std::fs::create_dir_all(dir).map_err(|e| crate::lang::file_error("err.create", dir, e))?;
     }
-    std::fs::write(file, text).map_err(|e| format!("Could not save {}: {e}", file.display()))
+    std::fs::write(file, text).map_err(|e| crate::lang::file_error("err.save", file, e))
 }
 
 /// The title's saves (`data\<title>\saves`, darner-hle `Title::saves`), else the data folder.
@@ -263,6 +318,28 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// As a virus scanner reading the old copy: the target is held without sharing for 0.6 s.
+    #[test]
+    fn a_held_file_is_replaced_once_it_is_free() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join(format!("kira-launcher-held-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (new, kept) = (dir.join("copy.new"), dir.join("copy.txt"));
+        std::fs::write(&new, "new").unwrap();
+        std::fs::write(&kept, "old").unwrap();
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&kept).unwrap();
+        assert!(std::fs::rename(&new, &kept).is_err(), "a plain rename fails while the file is held");
+        let reader = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(600));
+            drop(held);
+        });
+        rename_soon(&new, &kept).unwrap();
+        reader.join().unwrap();
+        assert_eq!(std::fs::read_to_string(&kept).unwrap(), "new");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn choices_survive_a_save_and_pick_a_known_preset() {
         let dir = std::env::temp_dir().join(format!("kira-launcher-choices-{}", std::process::id()));
@@ -281,6 +358,8 @@ mod tests {
             console_window: Some(true),
             setup_seen: Some(true),
             language: Some("de".into()),
+            whats_new_seen: Some("1.3.2".into()),
+            whats_new_after_update: Some(false),
         };
         write_choices(&file, &choices).unwrap();
         assert_eq!(read_choices(&file).unwrap().language(), "de");
@@ -333,6 +412,30 @@ mod tests {
         let old: Choices = serde_json::from_str(r#"{"game":"D:\\game.exe"}"#).expect("a file from before SG still loads");
         assert_eq!(old.setup_seen, None);
         assert!(!serde_json::to_string(&Choices::default()).unwrap().contains("setup_seen"), "nothing written until closed");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_whats_new_window_opens_once_after_an_update() {
+        let dir = std::env::temp_dir().join(format!("kira-launcher-whatsnew-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("game_scarlett_master.exe");
+        std::fs::write(&exe, b"").unwrap();
+        let game = Some(exe.display().to_string());
+        let old_player = Choices { game: game.clone(), setup_seen: Some(true), ..Default::default() };
+        assert_eq!(old_player.whats_new_at_start("1.4.0"), WhatsNew::Open, "a player from before WN, first start of the update");
+        let seen = Choices { whats_new_seen: Some("1.4.0".into()), ..old_player };
+        assert_eq!(seen.whats_new_at_start("1.4.0"), WhatsNew::Nothing, "shown once");
+        assert_eq!(seen.whats_new_at_start("1.4.1"), WhatsNew::Open, "the next update shows it again");
+        let fresh = Choices { game: game.clone(), ..Default::default() };
+        assert_eq!(fresh.whats_new_at_start("1.4.0"), WhatsNew::Remember, "a fresh install: setup first, no notes");
+        let off = Choices { game: game.clone(), setup_seen: Some(true), whats_new_after_update: Some(false), ..Default::default() };
+        assert_eq!(off.whats_new_at_start("1.4.0"), WhatsNew::Remember, "switched off: noted, not shown");
+        let gone = Choices { game: Some(dir.join("gone.exe").display().to_string()), setup_seen: Some(true), ..Default::default() };
+        assert_eq!(gone.whats_new_at_start("1.4.0"), WhatsNew::Nothing, "the setup window comes first");
+        assert!(Choices::default().whats_new_after_update(), "on unless switched off");
+        let empty = serde_json::to_string(&Choices::default()).unwrap();
+        assert!(!empty.contains("whats_new"), "nothing written until chosen");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

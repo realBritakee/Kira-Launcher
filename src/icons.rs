@@ -11,6 +11,8 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::UI::Shell::SHDefExtractIconW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, HICON, ICONINFO};
 
+use crate::lang::{tr, trf};
+
 /// The first icon of `exe` at `size` pixels, as PNG bytes.
 pub fn png_of(exe: &Path, size: u32) -> Result<Vec<u8>, String> {
     let (width, height, bgra) = pixels(exe, size)?;
@@ -24,16 +26,16 @@ fn pixels(exe: &Path, size: u32) -> Result<(u32, u32, Vec<u8>), String> {
     // SAFETY: a NUL-terminated path; the icon is destroyed below.
     let result = unsafe { SHDefExtractIconW(path.as_ptr(), 0, 0, &mut icon, std::ptr::null_mut(), size) };
     if result != 0 || icon.is_null() {
-        return Err(format!("{} has no icon.", exe.display()));
+        return Err(trf("icon.none", &[("path", &exe.display())]));
     }
     // SAFETY: a valid icon; its two bitmaps are copies we delete.
     unsafe {
         let mut info: ICONINFO = std::mem::zeroed();
-        let read = if GetIconInfo(icon, &mut info) != 0 { colour_bits(info.hbmColor) } else { Err("no icon info".into()) };
+        let read = if GetIconInfo(icon, &mut info) != 0 { colour_bits(info.hbmColor) } else { Err(tr("icon.why.info")) };
         DeleteObject(info.hbmColor);
         DeleteObject(info.hbmMask);
         DestroyIcon(icon);
-        read.map_err(|e| format!("The icon of {} could not be read: {e}", exe.display()))
+        read.map_err(|e| crate::lang::file_error("icon.unread", exe, e))
     }
 }
 
@@ -41,12 +43,12 @@ fn pixels(exe: &Path, size: u32) -> Result<(u32, u32, Vec<u8>), String> {
 /// `bitmap` is a bitmap handle or null.
 unsafe fn colour_bits(bitmap: windows_sys::Win32::Graphics::Gdi::HBITMAP) -> Result<(u32, u32, Vec<u8>), String> {
     if bitmap.is_null() {
-        return Err("a black and white icon".into());
+        return Err(tr("icon.why.mono"));
     }
     unsafe {
         let mut bm: BITMAP = std::mem::zeroed();
         if GetObjectW(bitmap, size_of::<BITMAP>() as i32, (&mut bm as *mut BITMAP).cast()) == 0 {
-            return Err("no bitmap size".into());
+            return Err(tr("icon.why.size"));
         }
         let (w, h) = (bm.bmWidth.max(0) as u32, bm.bmHeight.max(0) as u32);
         let mut bmi: BITMAPINFO = std::mem::zeroed();
@@ -64,7 +66,7 @@ unsafe fn colour_bits(bitmap: windows_sys::Win32::Graphics::Gdi::HBITMAP) -> Res
         let rows = GetDIBits(dc, bitmap, 0, h, buf.as_mut_ptr().cast(), &mut bmi, DIB_RGB_COLORS);
         DeleteDC(dc);
         if rows != h as i32 {
-            return Err("the pixels could not be copied".into());
+            return Err(tr("icon.why.pixels"));
         }
         Ok((w, h, buf))
     }

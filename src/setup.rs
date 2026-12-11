@@ -9,7 +9,7 @@ pub const LABEL: &str = "setup";
 pub const CLOSED: &str = "setup-closed";
 
 fn shown(e: tauri::Error) -> String {
-    format!("The setup window could not be opened: {e}")
+    crate::lang::trf("err.setup.open", &[("error", &e)])
 }
 
 /// Opens the setup window in front of the launcher's window (an open one comes to the front).
@@ -20,7 +20,7 @@ pub fn open(app: &AppHandle) -> Result<(), String> {
         return window.set_focus().map_err(shown);
     }
     let mut builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("setup.html".into()))
-        .title("Set up Kira")
+        .title(crate::lang::tr("setup.title"))
         .inner_size(560.0, 640.0)
         .min_inner_size(440.0, 520.0)
         .center()
@@ -39,7 +39,7 @@ pub fn open(app: &AppHandle) -> Result<(), String> {
 /// Closes the setup window ("Done"); closing it marks the setup as seen (main.rs `setup_closed`).
 pub fn close(app: &AppHandle) -> Result<(), String> {
     match app.get_webview_window(LABEL) {
-        Some(window) => window.close().map_err(|e| format!("Could not close the setup window: {e}")),
+        Some(window) => window.close().map_err(|e| crate::lang::trf("err.setup.close", &[("error", &e)])),
         None => Ok(()),
     }
 }

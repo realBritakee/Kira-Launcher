@@ -29,9 +29,15 @@ Kira's own copies again.
 
 ![The Runtimes page](screenshots/runtimes.png)
 
-![The Watcher page](screenshots/watcher.png)
+![The Watcher page, PortWatch tab](screenshots/watcher.png)
 
-![The Settings page](screenshots/settings.png)
+![The Watcher page, BuildWatch tab](screenshots/buildwatch.png)
+
+![The settings page of a build](screenshots/settings.png)
+
+![The Stats page with the PC details](screenshots/stats.png)
+
+![The Crash page with an exit code looked up](screenshots/crash.png)
 
 ## Install
 

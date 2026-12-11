@@ -10,6 +10,7 @@
 use serde::Serialize;
 
 use crate::gpu::Maker;
+use crate::lang::{self, tr, trf};
 use crate::settings::{Page, Row};
 use crate::tools::{Check, Report};
 
@@ -132,7 +133,7 @@ impl Pc {
             series: series_of(&card, maker),
             vram_gb: first_number(get("gpu.vram")),
             threads: number_before(get("cpu.cores"), "threads"),
-            intel_cpu: get("cpu.name").contains("Intel"),
+            intel_cpu: get("cpu.name").contains("Intel"), // i18n: reads the CPU's own name
             vcache: get("cpu.cache").contains("3D V-Cache"),
             display: main_display(details),
             card,
@@ -146,10 +147,10 @@ impl Pc {
 
     /// One line for the analysis head.
     fn line(&self) -> String {
-        let mut parts = vec![if self.card.is_empty() { "Graphics card not read".to_owned() } else { self.card.clone() }];
-        parts.extend(self.vram_gb.map(|g| format!("{g} GB video memory")));
-        parts.extend(self.threads.map(|t| format!("{t} CPU threads")));
-        parts.extend(self.display.as_ref().map(|(w, h, _)| format!("main display {w} x {h}")));
+        let mut parts = vec![if self.card.is_empty() { tr("ana.pc.nocard") } else { self.card.clone() }];
+        parts.extend(self.vram_gb.map(|g| trf("ana.pc.vram", &[("gb", &g)])));
+        parts.extend(self.threads.map(|t| trf("ana.pc.threads", &[("count", &t)])));
+        parts.extend(self.display.as_ref().map(|(w, h, _)| trf("ana.pc.display", &[("w", w), ("h", h)])));
         parts.join(" · ")
     }
 }
@@ -180,7 +181,7 @@ fn card_family(pc: &Pc) -> String {
         (Some(Maker::Amd), Some(s)) => format!("RX {s}000"),
         (Some(Maker::Nvidia), Some(s)) => format!("RTX {s}"),
         _ if !pc.card.is_empty() => pc.card.clone(),
-        _ => "this card".to_owned(),
+        _ => tr("ana.card.this"),
     }
 }
 
@@ -189,27 +190,27 @@ fn card_family(pc: &Pc) -> String {
 fn heap_first_lane(r: &Row, pc: &Pc) -> Option<Verdict> {
     let rx6000 = pc.amd(6);
     match r.value.as_str() {
-        "on" if !rx6000 => change("default", "Leave it on default on RX 7000/9000 and other cards: there it only draws water and some lights green."),
-        "off" if rx6000 => change("default", "It fixes RX 6000 (RDNA 2) crashing (\"device removed\") soon after entering the world; default turns it on for RX 6000."),
-        "default" if rx6000 => right("default", "default turns the crash fix on for RX 6000."),
-        _ => right(&r.value, &format!("default is off on {}: the fix is for RX 6000 only.", card_family(pc))),
+        "on" if !rx6000 => change("default", &tr("ana.why.hfl.on")),
+        "off" if rx6000 => change("default", &tr("ana.why.hfl.off")),
+        "default" if rx6000 => right("default", &tr("ana.why.hfl.default")),
+        _ => right(&r.value, &trf("ana.why.hfl.other", &[("family", &card_family(pc))])),
     }
 }
 
 fn heap_nonuniform(r: &Row, pc: &Pc) -> Option<Verdict> {
     let rx6000 = pc.amd(6);
     match r.value.as_str() {
-        "on" if !rx6000 => change("default", "An RX 6000 crash fix (first cutscene, damage effects); default leaves it off on other cards."),
-        "off" if rx6000 => change("default", "The RX 6000 crash fix for the first cutscene and damage effects; default turns it on for RX 6000."),
-        _ => right(&r.value, "default turns it on for RX 6000 only, as this card needs."),
+        "on" if !rx6000 => change("default", &tr("ana.why.hnu.on")),
+        "off" if rx6000 => change("default", &tr("ana.why.hnu.off")),
+        _ => right(&r.value, &tr("ana.why.hnu.right")),
     }
 }
 
 fn amd_leave_out(r: &Row, pc: &Pc) -> Option<Verdict> {
     if r.value == "off" && pc.amd(9) {
-        return change("default", "RX 9000 crash in the gun shop, boat mission and mission cutscenes: default leaves that one shader out on RX 9000.");
+        return change("default", &tr("ana.why.alo.off"));
     }
-    (r.value != "off").then(|| right(&r.value, "default leaves the shader out on RX 9000 only.")).flatten()
+    (r.value != "off").then(|| right(&r.value, &tr("ana.why.alo.right"))).flatten()
 }
 
 fn no_live_quads(r: &Row, pc: &Pc) -> Option<Verdict> {
@@ -217,15 +218,15 @@ fn no_live_quads(r: &Row, pc: &Pc) -> Option<Verdict> {
         return None;
     }
     match r.value.as_str() {
-        "off" => change("default", "AMD crash on entering the world or seconds later: default translates the shaders named in crash reports in a safer form on AMD."),
-        "all" => hint("default", "all makes the AMD driver compile for hours at the first start; default covers the shaders named in crash reports. Keep all only if default still crashes."),
-        _ => right(&r.value, "default covers the shaders named in AMD crash reports."),
+        "off" => change("default", &tr("ana.why.nlq.off")),
+        "all" => hint("default", &tr("ana.why.nlq.all")),
+        _ => right(&r.value, &tr("ana.why.nlq.right")),
     }
 }
 
 fn defer_discards(r: &Row, _: &Pc) -> Option<Verdict> {
     if r.value == "on" {
-        return hint("off", "Only to test: on makes the AMD driver compile for over an hour at the first start.");
+        return hint("off", &tr("ana.why.defer"));
     }
     None
 }
@@ -235,9 +236,9 @@ fn wave_lanes(r: &Row, pc: &Pc) -> Option<Verdict> {
         return None;
     }
     if r.value == "32" {
-        return right("32", "32 is the value to try on an RX 9000 whose picture stays black.");
+        return right("32", &tr("ana.why.wave.right"));
     }
-    hint("32", "Only if the picture stays black: try 32 on an AMD Radeon RX 9000 card.")
+    hint("32", &tr("ana.why.wave.hint"))
 }
 
 fn fsr_fg_version(r: &Row, pc: &Pc) -> Option<Verdict> {
@@ -245,9 +246,9 @@ fn fsr_fg_version(r: &Row, pc: &Pc) -> Option<Verdict> {
         return None;
     }
     if r.value == "3.1" {
-        return right("3.1", "3.1 is the version to try on an RX 9000 whose picture with frame generation stays black.");
+        return right("3.1", &tr("ana.why.fsrfg.right"));
     }
-    hint("3.1", "Only if the picture with frame generation stays black: try 3.1 on an AMD Radeon RX 9000 card.")
+    hint("3.1", &tr("ana.why.fsrfg.hint"))
 }
 
 /// stream_budget and texture_detail: both are for a card whose memory fills.
@@ -256,26 +257,27 @@ fn memory(r: &Row, pc: &Pc) -> Option<Verdict> {
     let lowered = r.value != "default" && r.value != "full";
     let budget = r.key == "stream_budget";
     if gb >= 12 {
-        let why = format!("For a card whose memory fills; {gb} GB is far above the game's own budget (6236 MB as a Series X), so default keeps full detail.");
+        let why = trf("ana.why.mem.plenty", &[("gb", &gb), ("budget", &lang::grouped(6236))]);
         let kept = if budget { r.value.parse::<u32>().is_ok_and(|n| n >= 6236) } else { false };
         return if lowered && !kept { change("default", &why) } else { right(&r.value, &why) };
     }
     if lowered {
-        return right(&r.value, &format!("Lowered for a card whose memory fills ({gb} GB)."));
+        return right(&r.value, &trf("ana.why.mem.lowered", &[("gb", &gb)]));
     }
-    let lower = if budget { "2000" } else { "1 level down" };
-    hint(lower, &format!("Only if the VRAM row of the panel (F9) shows the {gb} GB full: the game then drops detail to fit."))
+    // Values the row writes into the file: never translated.
+    let lower = if budget { "2000" } else { "1 level down" }; // i18n: a value written into the file
+    hint(lower, &trf("ana.why.mem.hint", &[("gb", &gb)]))
 }
 
 fn cpu_cores(r: &Row, pc: &Pc) -> Option<Verdict> {
     if pc.intel_cpu && r.value == "fast" {
-        return hint("free", "Only against stutter: free lets Windows place the threads, e.g. on Intel CPUs with E-cores.");
+        return hint("free", &tr("ana.why.cores.intel"));
     }
     if pc.vcache && r.value == "fast" {
-        return right("fast", "fast runs the game on the cores with the larger cache: your 3D V-Cache.");
+        return right("fast", &tr("ana.why.cores.vcache"));
     }
     if pc.vcache && r.value == "free" {
-        return hint("fast", "fast runs the game on the cores with the larger cache (your 3D V-Cache); free is to try against stutter.");
+        return hint("fast", &tr("ana.why.cores.free"));
     }
     None
 }
@@ -283,14 +285,14 @@ fn cpu_cores(r: &Row, pc: &Pc) -> Option<Verdict> {
 fn xess_fg(r: &Row, pc: &Pc) -> Option<Verdict> {
     let amd_or_nvidia = matches!(pc.maker, Some(Maker::Amd | Maker::Nvidia));
     match r.value.as_str() {
-        "3" | "4" if amd_or_nvidia => change("2", "AMD and NVIDIA cards offer 2 frames shown for each of the game's; only Intel Arc goes up to 4."),
+        "3" | "4" if amd_or_nvidia => change("2", &tr("ana.why.xess")),
         _ => None,
     }
 }
 
 fn options_antilag2(r: &Row, pc: &Pc) -> Option<Verdict> {
     if r.value == "on" && !matches!(pc.maker, Some(Maker::Amd) | None) {
-        return change("menu", "AMD Radeon Anti-Lag 2 is for AMD cards.");
+        return change("menu", &tr("ana.why.antilag.radeon"));
     }
     None
 }
@@ -299,31 +301,31 @@ fn options_antilag2(r: &Row, pc: &Pc) -> Option<Verdict> {
 
 fn upscaler(r: &Row, pc: &Pc) -> Option<Verdict> {
     let (want, why) = match pc.maker? {
-        Maker::Amd => ("fsr", "AMD FSR on an AMD card (FSR 4 on the AMD cards that have it, else FSR 3.1), in place of the game's own, which renders at two thirds of the output size."),
-        Maker::Nvidia => ("dlss", "NVIDIA DLSS on an NVIDIA card, in place of the game's own, which renders at two thirds of the output size."),
+        Maker::Amd => ("fsr", tr("ana.why.up.fsr")),
+        Maker::Nvidia => ("dlss", tr("ana.why.up.dlss")),
         Maker::Intel => return None,
     };
-    if r.value == want { right(want, why) } else { change(want, why) }
+    if r.value == want { right(want, &why) } else { change(want, &why) }
 }
 
 fn frame_generator(r: &Row, pc: &Pc) -> Option<Verdict> {
     let dlss_ok = pc.maker == Some(Maker::Nvidia) && pc.series.is_some_and(|s| s >= 40);
     if r.value == "dlss" && !dlss_ok {
-        return change("fsr", "DLSS frame generation needs an NVIDIA RTX 40 or 50 card; AMD FSR's works on any card.");
+        return change("fsr", &tr("ana.why.fg"));
     }
     None
 }
 
 fn reflex(r: &Row, pc: &Pc) -> Option<Verdict> {
     if matches!(r.value.as_str(), "on" | "boost") && !matches!(pc.maker, Some(Maker::Nvidia) | None) {
-        return change("default", "NVIDIA Reflex is for NVIDIA cards.");
+        return change("default", &tr("ana.why.reflex"));
     }
     None
 }
 
 fn game_antilag2(r: &Row, pc: &Pc) -> Option<Verdict> {
     if r.value == "on" && !matches!(pc.maker, Some(Maker::Amd) | None) {
-        return change("default", "AMD Anti-Lag 2 is for AMD cards.");
+        return change("default", &tr("ana.why.antilag"));
     }
     None
 }
@@ -334,11 +336,8 @@ fn resolution(r: &Row, pc: &Pc) -> Option<Verdict> {
     let fits = |c: &&String| size_of(&c.replace('x', " x ")).is_some_and(|(cw, ch)| cw <= *w && ch <= *h);
     let best = r.choices.iter().filter(fits).max_by_key(|c| size_of(&c.replace('x', " x ")).map_or(0, |(cw, ch)| cw * ch))?;
     let display = name.split(", ").next().unwrap_or("");
-    let why = if *best == format!("{w}x{h}") {
-        format!("Your main display ({display}) is {w} x {h}.")
-    } else {
-        format!("The largest offered size that fits your main display ({display}, {w} x {h}).")
-    };
+    let vars: &[(&str, &dyn std::fmt::Display)] = &[("display", &display), ("w", w), ("h", h)];
+    let why = if *best == format!("{w}x{h}") { trf("ana.why.res.same", vars) } else { trf("ana.why.res.fits", vars) };
     if r.value == *best { right(best, &why) } else { change(best, &why) }
 }
 
@@ -368,7 +367,7 @@ const RULES: &[(&str, &str, Rule)] = &[
 
 fn source_of(r: &Row) -> String {
     let file = if r.file == "options" { "options.ini" } else { "settings.ini (F10)" };
-    format!("{file}, the comment of {}", r.key)
+    trf("ana.source.comment", &[("file", &file), ("key", &r.key)])
 }
 
 /// The table row for `r`, or none when the rule has nothing to say or would suggest a value the row
@@ -381,7 +380,7 @@ fn suggest(r: &Row, rule: Rule, pc: &Pc) -> Option<Suggestion> {
     let (mut kind, mut why) = (v.kind, v.why);
     if let Some(by) = r.set_by.as_deref().filter(|_| kind == "change") {
         kind = "hint";
-        why = format!("{why} {by} wins over this row: change it there.");
+        why = trf("ana.why.wins", &[("why", &why), ("by", &by)]);
     }
     Some(Suggestion { file: r.file, key: r.key.clone(), label: r.label.clone(), now: r.value.clone(), suggested: v.suggested, why, source: source_of(r), kind, rebuild: r.rebuild })
 }
@@ -407,34 +406,42 @@ fn find<'a>(report: &'a Report, id: &str) -> Option<&'a Check> {
     report.checks.iter().chain(&report.details).find(|c| c.id == id)
 }
 
+/// The steps for check `c` (read in English), in Kira's language.
 fn advice_for(c: &Check) -> Option<String> {
     let judged = c.verdict == "warn" || c.verdict == "bad";
-    let steps = match c.id.as_str() {
-        "rebar" if judged => "In the BIOS, turn on Above 4G Decoding and Resizable BAR (AMD calls it Smart Access Memory), then start Windows again.",
-        "ram" if judged => "In the BIOS, turn on the memory profile (EXPO on AMD boards, XMP on Intel boards) so the RAM runs at the speed it is made for.",
-        "page.size" if judged => "Windows Settings > System > About > Advanced system settings > Performance Settings > Advanced > Virtual memory: let Windows manage the size, on an SSD.",
-        "win.hvci" if c.detail.starts_with("On") => "Windows Security > Device security > Core isolation > Memory integrity: off, then start Windows again. Less protection; your choice.",
-        "win.power" if !(c.detail.contains("High performance") || c.detail.contains("Ultimate")) => "Windows Settings > System > Power & battery > Power mode: Best performance (or the High performance plan in Control Panel > Power Options).",
-        "win.gamemode" if c.detail.starts_with("Off") => "Windows Settings > Gaming > Game Mode: on.",
+    let key = match c.id.as_str() {
+        "rebar" if judged => "ana.steps.rebar",
+        "ram" if judged => "ana.steps.ram",
+        "page.size" if judged => "ana.steps.page",
+        "win.hvci" if c.detail.starts_with("On") => "ana.steps.hvci",
+        "win.power" if !(c.detail.contains("High performance") || c.detail.contains("Ultimate")) => "ana.steps.power", // i18n: reads the English check
+        "win.gamemode" if c.detail.starts_with("Off") => "ana.steps.gamemode", // i18n: reads the English check
         _ => return None,
     };
-    Some(steps.to_owned())
+    Some(tr(key))
 }
 
-/// The Windows and BIOS items the PC check judged, or reads as worth a look, with steps.
-pub fn advice(report: &Report) -> Vec<Advice> {
+/// The Windows and BIOS items the PC check judged, or reads as worth a look, with steps. `report` is the
+/// check in English (what is read), `shown` the same check in Kira's language (what the rows say), if
+/// that is not English.
+pub fn advice(report: &Report, shown: Option<&Report>) -> Vec<Advice> {
     let ids = ["rebar", "ram", "page.size", "win.hvci", "win.power", "win.gamemode"];
     ids.iter()
         .filter_map(|id| find(report, id))
-        .filter_map(|c| Some(Advice { id: c.id.clone(), title: c.title.clone(), now: c.detail.clone(), steps: advice_for(c)? }))
+        .filter_map(|c| {
+            let steps = advice_for(c)?;
+            let says = shown.and_then(|s| find(s, &c.id)).unwrap_or(c);
+            Some(Advice { id: c.id.clone(), title: says.title.clone(), now: says.detail.clone(), steps })
+        })
         .collect()
 }
 
-/// The whole analysis for `page`; `report` = the PC check (none when it could not run, with the reason).
-pub fn analyze(page: &Page, report: Result<&Report, String>, windows: Option<Maker>) -> Analysis {
+/// The whole analysis for `page`; `report` = the PC check in English (none when it could not run, with the
+/// reason), `shown` the same check in Kira's language when that is not English.
+pub fn analyze(page: &Page, report: Result<&Report, String>, shown: Option<&Report>, windows: Option<Maker>) -> Analysis {
     let (details, note, advice) = match &report {
-        Ok(r) => (r.details.as_slice(), None, advice(r)),
-        Err(e) => (&[][..], Some(format!("The PC check could not run ({e}), so only the card maker Windows reports is used.")), Vec::new()),
+        Ok(r) => (r.details.as_slice(), None, advice(r, shown)),
+        Err(e) => (&[][..], Some(trf("ana.note.nocheck", &[("error", e)])), Vec::new()),
     };
     let pc = Pc::read(details, windows);
     Analysis { pc: pc.line(), rows: suggestions(page, &pc), advice, note }
@@ -491,7 +498,7 @@ mod tests {
     #[test]
     fn suggestions_for_an_rx_9070_xt() {
         let report = crate::tools::parse(CHECK);
-        let a = analyze(&page("cnf-amd", OPTIONS_INI, SETTINGS_INI), Ok(&report), None);
+        let a = analyze(&page("cnf-amd", OPTIONS_INI, SETTINGS_INI), Ok(&report), None, None);
         let res = row(&a, "game", "resolution");
         assert_eq!((res.suggested.as_str(), res.kind), ("2560x1440", "change"));
         assert!(res.why.contains("Monitor A"), "{}", res.why);
@@ -515,11 +522,29 @@ mod tests {
     }
 
     #[test]
+    fn the_analysis_comes_in_kiras_language() {
+        let report = crate::tools::parse(CHECK);
+        let mut p = page("cnf-amd", OPTIONS_INI, SETTINGS_INI);
+        p.rows.iter_mut().find(|r| r.key == "upscaler").unwrap().set_by = Some("Kiras Start (LARP_UPSCALER=off)".into());
+        let a = crate::lang::within("de", || analyze(&p, Ok(&report), None, None));
+        assert_eq!(a.pc, "AMD Radeon RX 9070 XT · 16 GB Grafikspeicher · 32 CPU-Threads · Hauptbildschirm 2560 x 1440");
+        assert_eq!(row(&a, "game", "resolution").why, "Dein Hauptbildschirm (Monitor A) hat 2560 x 1440.");
+        assert!(row(&a, "game", "texture_detail").why.contains("6.236 MB"), "{}", row(&a, "game", "texture_detail").why);
+        assert!(row(&a, "game", "upscaler").why.ends_with("Kiras Start (LARP_UPSCALER=off) hat Vorrang vor dieser Zeile: Ändere es dort."));
+        assert_eq!(row(&a, "options", "heap_first_lane").source, "options.ini, der Kommentar zu heap_first_lane");
+        assert!(a.advice.iter().all(|x| !x.steps.is_empty() && !x.steps.starts_with("Windows Settings")), "{:?}", a.advice);
+        assert_eq!(row(&a, "options", "stream_budget").suggested, "default", "values written to the files stay as they are");
+        let none = crate::lang::within("de", || analyze(&p, Err("x".into()), None, None));
+        assert!(none.note.unwrap().starts_with("Der PC-Check konnte nicht laufen (x)"));
+        assert!(crate::lang::english(|| Pc::default().line()) == "Graphics card not read");
+    }
+
+    #[test]
     fn rules_follow_the_card() {
         let nvidia = "gpu.name\tinfo\tGraphics card\tNVIDIA GeForce RTX 3060\ngpu.vram\tinfo\tVideo memory\t8 GB\ndisplay.1\tinfo\tDisplay 1\tX, 1920 x 1200, 60 Hz (main display)\n";
         let report = crate::tools::parse(nvidia);
         let opts = "heap_first_lane = on\nantilag2 = on\nno_live_quads = off\nstream_budget = default\n";
-        let a = analyze(&page("cnf-amd", opts, SETTINGS_INI), Ok(&report), None);
+        let a = analyze(&page("cnf-amd", opts, SETTINGS_INI), Ok(&report), None, None);
         assert_eq!(row(&a, "game", "upscaler").suggested, "dlss");
         assert_eq!(row(&a, "game", "frame_generator").suggested, "fsr", "an RTX 30 has no DLSS frame generation");
         assert!(!a.rows.iter().any(|s| s.key == "reflex"), "Reflex on an NVIDIA card is fine");
@@ -529,7 +554,7 @@ mod tests {
         assert_eq!(row(&a, "options", "stream_budget").kind, "hint", "8 GB: lower only if F9 shows it full");
         assert_eq!(row(&a, "game", "texture_detail").kind, "right", "already lowered on 8 GB");
         let rx6000 = crate::tools::parse("gpu.name\tinfo\tGraphics card\tAMD Radeon RX 6700 XT\n");
-        let a = analyze(&page("cnf-amd", "heap_first_lane = off\nheap_nonuniform = off\n", ""), Ok(&rx6000), None);
+        let a = analyze(&page("cnf-amd", "heap_first_lane = off\nheap_nonuniform = off\n", ""), Ok(&rx6000), None, None);
         assert_eq!(row(&a, "options", "heap_first_lane").kind, "change");
         assert_eq!(row(&a, "options", "heap_nonuniform").suggested, "default");
     }
@@ -538,7 +563,7 @@ mod tests {
     fn cnf_originals_output_size_is_suggested_in_options_ini() {
         let report = crate::tools::parse(CHECK);
         let opts = crate::package::CNF_OPTIONS;
-        let a = analyze(&page("cnf", opts, SETTINGS_INI), Ok(&report), None);
+        let a = analyze(&page("cnf", opts, SETTINGS_INI), Ok(&report), None, None);
         assert_eq!(row(&a, "options", "resolution").suggested, "2560x1440");
         assert!(!a.rows.iter().any(|s| s.file == "game" && s.key == "resolution"), "options.ini's size is the one the game starts with");
     }
@@ -548,7 +573,7 @@ mod tests {
         let report = crate::tools::parse(CHECK);
         let mut p = page("cnf-amd", "", SETTINGS_INI);
         p.rows.iter_mut().find(|r| r.key == "upscaler").unwrap().set_by = Some("Kira's start (LARP_UPSCALER=off)".into());
-        let a = analyze(&p, Ok(&report), None);
+        let a = analyze(&p, Ok(&report), None, None);
         let up = row(&a, "game", "upscaler");
         assert_eq!(up.kind, "hint");
         assert!(up.why.contains("wins over this row"), "{}", up.why);
@@ -559,19 +584,23 @@ mod tests {
         let report = crate::tools::parse(CHECK);
         // A larp version whose upscaler list has no fsr: no suggestion rather than a bad value.
         let game = "[picture]\n; Upscaler. X.\n; Values: default, off, dlss. Takes effect at once.\nupscaler = default\n";
-        let a = analyze(&page("larp", "", game), Ok(&report), None);
+        let a = analyze(&page("larp", "", game), Ok(&report), None, None);
         assert!(a.rows.is_empty(), "{:?}", a.rows);
     }
 
     #[test]
     fn windows_and_bios_items_are_advice_only_when_worth_a_look() {
         let report = crate::tools::parse(CHECK);
-        let ids: Vec<String> = advice(&report).into_iter().map(|a| a.id).collect();
+        let ids: Vec<String> = advice(&report, None).into_iter().map(|a| a.id).collect();
         assert_eq!(ids, ["win.hvci", "win.power"], "ReBAR, RAM, pagefile and Game Mode are fine here");
         let bad = crate::tools::parse("rebar\tbad\tResizable BAR is off\t256 MB\nwin.gamemode\tinfo\tGame Mode\tOff\nwin.power\tinfo\tPower plan\tHigh performance\n");
-        let ids: Vec<String> = advice(&bad).into_iter().map(|a| a.id).collect();
+        let ids: Vec<String> = advice(&bad, None).into_iter().map(|a| a.id).collect();
         assert_eq!(ids, ["rebar", "win.gamemode"]);
-        let none = analyze(&page("cnf-amd", OPTIONS_INI, ""), Err("kira.exe was not found".into()), Some(Maker::Amd));
+        // The English check decides; the rows say what the check says in Kira's language.
+        let german = crate::tools::parse("rebar\tbad\tResizable BAR ist aus\t256 MB\nwin.gamemode\tinfo\tSpielmodus\tAus\nwin.power\tinfo\tEnergiesparplan\tHöchstleistung\n");
+        let shown: Vec<(String, String)> = advice(&bad, Some(&german)).into_iter().map(|a| (a.title, a.now)).collect();
+        assert_eq!(shown, [("Resizable BAR ist aus".to_owned(), "256 MB".to_owned()), ("Spielmodus".to_owned(), "Aus".to_owned())]);
+        let none = analyze(&page("cnf-amd", OPTIONS_INI, ""), Err("kira.exe was not found".into()), None, Some(Maker::Amd));
         assert!(none.note.as_deref().unwrap().contains("kira.exe was not found"));
         assert!(none.advice.is_empty());
         assert_eq!(row(&none, "options", "heap_first_lane").suggested, "default", "Windows' maker still drives the card rules");
