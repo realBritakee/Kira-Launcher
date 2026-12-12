@@ -2,6 +2,16 @@
 
 All notable changes to the Kira Launcher. Newest first.
 
+## 1.4.2 - Darner starts again, playtime counts only the game
+
+- Darner (official) is started with `run <game> --console series-x|series-s --execute`: its new base has no `play`
+  command, `--res`, `--dlss` or `--set` any more (PLAY ended with "unrecognized subcommand 'play'"). Its picture
+  settings are in its F1 menu in the game, so the Preset field is hidden for Darner and its PLAY page shows the
+  Console selection.
+- A build with its own launcher (vodka) counts only the time its game program runs, not the time the launcher is
+  open: the session starts when the game appears and ends when it is gone. Menu time and a game under one minute
+  add nothing.
+
 ## 1.4.1 - Move Kira's data to another drive, a community link
 
 - Kira's data folder (runtimes, profiles, logs, lists) can live on another drive: Settings > Folders and the

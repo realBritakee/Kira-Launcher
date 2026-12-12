@@ -1195,18 +1195,18 @@ fn cnf_start(game: &Path, series_s: bool) -> Result<Start, String> {
     Ok(Start { name: "CNF Original", exe, args, cwd: Some(folder), env, watch: None, save, said, note: Some(lang::tr("run.note.cnf")) })
 }
 
-fn start_for(runtime: &str, game: &Path, preset: &config::Preset, series_s: bool) -> Result<Start, String> {
+fn start_for(runtime: &str, game: &Path, _preset: &config::Preset, series_s: bool) -> Result<Start, String> {
     match runtime {
         "cnf-amd" => package_start("cnf-amd", "CNF AMD", lang::tr("run.note.amd"), game, series_s),
         "larp-neo" => package_start("larp-neo", "LarpCity Neo", lang::tr("run.note.neo"), game, series_s),
         "cnf" => cnf_start(game, series_s),
         "darner" => {
             let exe = runtimes::exe("darner").ok_or_else(|| not_installed("Darner (official)"))?;
-            let mut args = vec!["play".to_owned(), game.display().to_string()];
-            args.extend(runtimes::darner_args(&preset.args));
-            let said = format!("> [Darner (official), {}] darner.exe {}", preset.name, args.join(" "));
+            let args = runtimes::darner_args(game, series_s);
+            let said = format!("> [Darner (official)] darner.exe {}", args.join(" "));
             let watch = runtimes::darner_logs().map(|dir| launch::LogWatch::ByPid { dir, prefix: "darner-play-" });
-            Ok(Start { name: "Darner (official)", exe, args, cwd: None, env: Vec::new(), watch, save: None, said, note: None })
+            let note = Some(lang::tr("run.note.darner"));
+            Ok(Start { name: "Darner (official)", exe, args, cwd: None, env: Vec::new(), watch, save: None, said, note })
         }
         "larp" => {
             let exe = runtimes::exe("larp").ok_or_else(|| not_installed("LarpCity"))?;
@@ -1272,7 +1272,7 @@ fn run_label(added: Option<added::Added>, name: &str) -> String {
     added.map_or_else(|| name.to_owned(), |entry| entry.repo)
 }
 
-fn count_session(state: &State, pid: u32, runtime: &str, name: &str, profile: Option<String>) {
+fn count_session(state: &State, pid: u32, runtime: &str, name: &str, profile: Option<String>, game: &Path) {
     let Some(home) = playtime::dir() else { return };
     let label = run_label(added::find(runtime), name);
     let open = playtime::Open {
@@ -1283,6 +1283,9 @@ fn count_session(state: &State, pid: u32, runtime: &str, name: &str, profile: Op
         profile,
         log: None,
         from_log: runtime == "revictory",
+        // A build's own launcher counts from the game program's start, not from the launcher's.
+        game: added::launcher_exe(runtime).and_then(|_| game.file_name().map(|n| n.to_string_lossy().into_owned())),
+        seen: false,
     };
     if let Err(e) = playtime::begin(&home, &open) {
         lock(&state.lines).push(failed("line.session.skip", e));
@@ -1795,7 +1798,7 @@ fn play_now(state: &State, plain: bool) -> Result<u32, String> {
         }
         let pid = started.pid;
         if choices.count_playtime() {
-            count_session(state, pid, choices.runtime(), start.name, profile);
+            count_session(state, pid, choices.runtime(), start.name, profile, &game);
         }
         *run = Some(started);
         *lock(&state.run_name) = run_label(added::find(choices.runtime()), start.name);
@@ -1844,6 +1847,11 @@ fn poll(state: tauri::State<'_, State>, since: usize) -> Poll {
         && let Some(home) = playtime::dir()
     {
         playtime::upkeep(&home, log_path.as_deref(), playtime::now());
+        if let Some(game) = playtime::watched_game(&home)
+            && let Err(e) = playtime::track_game(&home, playtime::program_running(&game), playtime::now())
+        {
+            lock(&state.lines).push(failed("line.session.lost", e));
+        }
     }
     let log = shown(log_path);
     let stopped = r.stopped;

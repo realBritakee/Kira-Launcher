@@ -388,7 +388,7 @@
   "add.file": "文件",
   "add.warn": "Kira 没有检查过这个构建。它是别人的程序：安装前，Kira 只会检查 GitHub 的校验和并让 Windows Defender 扫描，仅此而已。请只安装你信任的构建。",
 
-  "play.hint.darner": "官方 Darner 构建。会使用预设，但它自己 F1 菜单中的画面设置可能优先于预设。",
+  "play.hint.darner": "官方 Darner 构建。画面设置在游戏内的 F1 菜单中。",
   "play.hint.revictory": "打开 ReVIctory 自带的启动器：在那里选择设置，然后按 PLAY。预设不适用。",
   "play.hint.cnf": "真正的 CNF，由 Kira 用其作者的源代码构建。它读取自己文件夹中的 options.ini 以及游戏内的 F10。预设不适用。",
   "play.hint.larp": "LarpCity，CNF 的分支。请在游戏中用 F10 更改它的设置。预设不适用。",
@@ -1039,6 +1039,8 @@
   "preset.cnfamd": "未使用：CNF AMD 的设置取自它的 options.ini 和 F10 菜单。",
   "preset.larp": "未使用：LarpCity 的设置取自游戏内的 F10 菜单。",
   "preset.cnf": "未使用：CNF Original 的设置取自它的 options.ini 和 F10 菜单。",
+  "preset.darner": "未使用：Darner 的设置取自游戏内的 F1 菜单。",
+  "run.note.darner": "Darner 的设置取自游戏内的 F1 菜单。预设不适用。",
   "preset.added": "未使用：已添加的构建只用它的启动命令启动。",
   "wip.tag": "制作中",
   "wip.line": "此页面仍在制作中：有些内容尚缺或会变动。",

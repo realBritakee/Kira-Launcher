@@ -388,7 +388,7 @@
   "add.file": "File",
   "add.warn": "Kira has not checked this build. It is someone else's program: before it is installed, Kira checks GitHub's checksum and has Windows Defender scan it, nothing more. Install only builds you trust.",
 
-  "play.hint.darner": "The official Darner build. Takes the preset, but its own F1 picture settings may win over it.",
+  "play.hint.darner": "The official Darner build. Its picture settings are in its F1 menu in the game.",
   "play.hint.revictory": "Opens ReVIctory's own launcher: choose its settings there and press PLAY. Presets do not apply.",
   "play.hint.cnf": "The real CNF, built by Kira from its author's source. It reads options.ini in its folder and F10 in the game. Presets do not apply.",
   "play.hint.larp": "LarpCity, a fork of CNF. Change its settings with F10 in the game. Presets do not apply.",
@@ -1039,6 +1039,8 @@
   "preset.cnfamd": "Not used: CNF AMD takes the settings from its options.ini and its F10 menu.",
   "preset.larp": "Not used: LarpCity takes the settings from its F10 menu in the game.",
   "preset.cnf": "Not used: CNF Original takes the settings from its options.ini and its F10 menu.",
+  "preset.darner": "Not used: Darner takes the settings from its F1 menu in the game.",
+  "run.note.darner": "Darner takes its settings from its F1 menu in the game. Presets do not apply.",
   "preset.added": "Not used: an added build starts with its start command only.",
   "wip.tag": "Work in progress",
   "wip.line": "This page is still being built: some things are missing or change.",

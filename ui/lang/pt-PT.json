@@ -388,7 +388,7 @@
   "add.file": "Ficheiro",
   "add.warn": "O Kira não verificou este build. É o programa de outra pessoa: antes de o instalar, o Kira verifica a soma de verificação do GitHub e pede ao Windows Defender para o analisar, nada mais. Instale apenas builds em que confia.",
 
-  "play.hint.darner": "O build oficial do Darner. Usa a predefinição, mas as definições de imagem do menu F1 dele podem prevalecer.",
+  "play.hint.darner": "O build oficial do Darner. As definições de imagem dele ficam no menu F1 no jogo.",
   "play.hint.revictory": "Abre o launcher próprio do ReVIctory: escolha lá as definições e carregue em PLAY. As predefinições não se aplicam.",
   "play.hint.cnf": "O CNF a sério, compilado pelo Kira a partir do código-fonte do autor. Lê options.ini na pasta dele e F10 no jogo. As predefinições não se aplicam.",
   "play.hint.larp": "LarpCity, um fork do CNF. Altere as definições com F10 no jogo. As predefinições não se aplicam.",
@@ -1039,6 +1039,8 @@
   "preset.cnfamd": "Não utilizado: o CNF AMD vai buscar as definições ao options.ini e ao menu F10 dele.",
   "preset.larp": "Não utilizado: o LarpCity vai buscar as definições ao menu F10 dele no jogo.",
   "preset.cnf": "Não utilizado: o CNF Original vai buscar as definições ao options.ini e ao menu F10 dele.",
+  "preset.darner": "Não utilizado: o Darner vai buscar as definições ao menu F1 dele no jogo.",
+  "run.note.darner": "O Darner vai buscar as definições ao menu F1 dele no jogo. As predefinições não se aplicam.",
   "preset.added": "Não utilizado: um build adicionado arranca apenas com o comando de arranque dele.",
   "wip.tag": "Em construção",
   "wip.line": "Esta página ainda está a ser construída: algumas coisas faltam ou mudam.",

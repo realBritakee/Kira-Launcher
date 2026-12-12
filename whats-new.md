@@ -1,10 +1,7 @@
-# 1.4.1
+# 1.4.2
 
-## Move Kira's data to another drive, a community link
+## Darner starts again, playtime counts only the game
 
-- Kira's data folder can live on another drive. Settings > Folders and the Runtime step of the setup window show where Kira keeps its runtimes, profiles, logs and lists. "Change" asks for a folder, tells you what will be moved and how much space it needs, and moves everything while a bar shows the progress. Every file is checked before the old copy is removed, and a failed move leaves your data where it was. "Use Kira's folder" moves it back.
-- The move waits while a game, an install or build, an update or a VISE change is running, and Kira says so.
-- Kira itself, its update files and the small `launcher.json` stay in `%LOCALAPPDATA%\kira`; that file remembers where the rest is.
-- LarpCity installs from its GitHub repository again (github.com/larpcity/larp). Its own site now puts a Cloudflare check in front of the source download that LarpCity's shaders need, so Install stopped with "The site refused the download". Each file's checksum from GitHub is checked.
-- A download that the site refuses for a moment (error 403 or 429, as seen on the LarpCity card) is tried again twice, after 4 and 12 seconds, before Kira shows "The site refused the download for now".
-- A link to the Kira Games community on Fluxer in the README and in the footer of the website.
+- Darner (official) starts again. Its new base has no `play` command any more, so PLAY ended with "unrecognized subcommand 'play'". Kira now starts it with `run <game> --console series-x|series-s --execute`. Its picture settings (resolution, DLSS, frame generation) are in its F1 menu in the game, so the Preset field is hidden for Darner.
+- The PLAY page of Darner shows the Console selection (Xbox Series X or S). Before, Kira passed a saved console that could not be changed there.
+- A build with its own launcher, like vodka, counts only the time its game runs. Before, every minute the launcher was open counted as playtime. The session starts when the game program appears and ends when it is gone; time in the launcher's menu and a game under one minute add nothing. Sessions saved earlier stay as they are.

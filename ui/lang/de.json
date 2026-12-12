@@ -388,7 +388,7 @@
   "add.file": "Datei",
   "add.warn": "Kira hat diesen Build nicht geprüft. Es ist das Programm von jemand anderem: Vor der Installation prüft Kira GitHubs Prüfsumme und lässt Windows Defender scannen, mehr nicht. Installiere nur Builds, denen du vertraust.",
 
-  "play.hint.darner": "Der offizielle Darner-Build. Er übernimmt das Preset, aber seine eigenen F1-Bildeinstellungen können Vorrang haben.",
+  "play.hint.darner": "Der offizielle Darner-Build. Seine Bildeinstellungen liegen in seinem F1-Menü im Spiel.",
   "play.hint.revictory": "Öffnet den eigenen Launcher von ReVIctory: Wähle dort die Einstellungen und drücke PLAY. Presets gelten nicht.",
   "play.hint.cnf": "Das echte CNF, von Kira aus dem Quellcode seines Autors gebaut. Es liest options.ini in seinem Ordner und F10 im Spiel. Presets gelten nicht.",
   "play.hint.larp": "LarpCity, ein Fork von CNF. Ändere seine Einstellungen mit F10 im Spiel. Presets gelten nicht.",
@@ -1039,6 +1039,8 @@
   "preset.cnfamd": "Nicht genutzt: CNF AMD nimmt die Einstellungen aus seiner options.ini und seinem F10-Menü.",
   "preset.larp": "Nicht genutzt: LarpCity nimmt die Einstellungen aus seinem F10-Menü im Spiel.",
   "preset.cnf": "Nicht genutzt: CNF Original nimmt die Einstellungen aus seiner options.ini und seinem F10-Menü.",
+  "preset.darner": "Nicht genutzt: Darner nimmt die Einstellungen aus seinem F1-Menü im Spiel.",
+  "run.note.darner": "Darner nimmt seine Einstellungen aus seinem F1-Menü im Spiel. Presets gelten nicht.",
   "preset.added": "Nicht genutzt: Ein hinzugefügter Build startet nur mit seinem Startbefehl.",
   "wip.tag": "In Arbeit",
   "wip.line": "Diese Seite wird noch gebaut: Manches fehlt noch oder ändert sich.",

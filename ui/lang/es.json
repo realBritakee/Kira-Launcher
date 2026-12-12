@@ -388,7 +388,7 @@
   "add.file": "Archivo",
   "add.warn": "Kira no ha comprobado esta compilación. Es un programa de otra persona: antes de instalarlo, Kira comprueba la suma de verificación de GitHub y lo analiza con Windows Defender, nada más. Instala solo compilaciones de confianza.",
 
-  "play.hint.darner": "La compilación oficial de Darner. Usa el preajuste, pero los ajustes de imagen de su propio menú F1 pueden prevalecer sobre él.",
+  "play.hint.darner": "La compilación oficial de Darner. Sus ajustes de imagen están en su menú F1 dentro del juego.",
   "play.hint.revictory": "Abre el lanzador propio de ReVIctory: elige allí sus ajustes y pulsa PLAY. Los preajustes no se aplican.",
   "play.hint.cnf": "El CNF real, compilado por Kira a partir del código de su autor. Lee options.ini en su carpeta y F10 en el juego. Los preajustes no se aplican.",
   "play.hint.larp": "LarpCity, una bifurcación de CNF. Cambia sus ajustes con F10 en el juego. Los preajustes no se aplican.",
@@ -1039,6 +1039,8 @@
   "preset.cnfamd": "No se usa: CNF AMD toma los ajustes de su options.ini y de su menú F10.",
   "preset.larp": "No se usa: LarpCity toma los ajustes de su menú F10 dentro del juego.",
   "preset.cnf": "No se usa: CNF Original toma los ajustes de su options.ini y de su menú F10.",
+  "preset.darner": "No se usa: Darner toma los ajustes de su menú F1 dentro del juego.",
+  "run.note.darner": "Darner toma sus ajustes de su menú F1 dentro del juego. Los preajustes no se aplican.",
   "preset.added": "No se usa: una compilación añadida se inicia solo con su comando de inicio.",
   "wip.tag": "En desarrollo",
   "wip.line": "Esta página aún se está construyendo: faltan cosas o cambian.",

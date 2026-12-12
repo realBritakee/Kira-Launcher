@@ -1273,9 +1273,11 @@ fn forget(shared: &Shared, i: usize) {
     });
 }
 
-/// A Kira preset's switches for darner.exe: `--picture-from-start` is Kira's own.
-pub fn darner_args(args: &[String]) -> Vec<String> {
-    args.iter().filter(|a| a.as_str() != "--picture-from-start").cloned().collect()
+/// darner.exe's command line since its new base (v2026.12.10.01): `run <game exe> --console x --execute`, as
+/// larp's. Its `play` command and the `--res`, `--dlss` and `--set` switches of Kira's presets are gone
+/// (`darner.exe` says "unrecognized subcommand 'play'"); the picture is set in its F1 menu in the game.
+pub fn darner_args(game: &Path, series_s: bool) -> Vec<String> {
+    larp_args(game, series_s)
 }
 
 /// Darner's log folder: `DARNER_HOME\logs`, else `%LOCALAPPDATA%\darner\logs` (darner-core `home`).
@@ -1635,11 +1637,14 @@ mod tests {
     }
 
     #[test]
-    fn darner_gets_the_preset_without_kiras_own_switch() {
-        let args: Vec<String> = ["--picture-from-start", "--res", "1440", "--set", "DARNER_AMD_LOSS_GUARD=off"]
-            .map(String::from)
-            .to_vec();
-        assert_eq!(darner_args(&args), ["--res", "1440", "--set", "DARNER_AMD_LOSS_GUARD=off"]);
+    fn darner_runs_the_game_with_its_run_command() {
+        let game = Path::new(r"C:\Games\Grand Theft Auto VI\game\game_scarlett_master.exe");
+        assert_eq!(
+            darner_args(game, false),
+            ["run", r"C:\Games\Grand Theft Auto VI\game\game_scarlett_master.exe", "--console", "series-x", "--execute"]
+        );
+        assert_eq!(darner_args(game, true)[3], "series-s");
+        assert!(!darner_args(game, false).iter().any(|a| a == "play" || a.starts_with("--res")), "the old play command is gone");
     }
 
     #[test]

@@ -55,6 +55,13 @@ pub struct Open {
     /// The watched program is a launcher (ReVIctory's), so the game starts when its log appears.
     #[serde(default)]
     pub from_log: bool,
+    /// The watched program is a build's own launcher: the game is this program (its file name, as
+    /// `game_scarlett_master.exe`), and the session counts only while that program runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game: Option<String>,
+    /// The game program has been seen running (the session's start is then that moment).
+    #[serde(default)]
+    pub seen: bool,
 }
 
 pub fn now() -> u64 {
@@ -114,6 +121,59 @@ pub fn upkeep(dir: &Path, log: Option<&Path>, now: u64) {
     }
 }
 
+/// The game program a build's own launcher is waited for (its file name), when the open session has one.
+pub fn watched_game(dir: &Path) -> Option<String> {
+    read_open(dir)?.game
+}
+
+/// A build with its own launcher: `up` says whether its game program runs now. The session starts when the
+/// game appears and ends when it is gone (the launcher stays open between games: its menu time is not
+/// played time); the mark then waits for the next game. The finished session when it lasted a minute.
+pub fn track_game(dir: &Path, up: bool, now: u64) -> Result<Option<Session>, String> {
+    let Some(mut open) = read_open(dir) else { return Ok(None) };
+    if open.game.is_none() || up == open.seen {
+        return Ok(None);
+    }
+    let was = open.clone();
+    open.seen = up;
+    open.start = now;
+    write_open(dir, &open)?;
+    if up {
+        return Ok(None);
+    }
+    let session = Session { start: was.start, end: now, runtime: was.runtime, label: was.label, profile: was.profile };
+    if session.secs() < MIN_SECS {
+        return Ok(None);
+    }
+    append(dir, &session)?;
+    Ok(Some(session))
+}
+
+/// Whether a program with this file name runs (asked of `tasklist`, at most every few seconds).
+pub fn program_running(name: &str) -> bool {
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    use std::sync::Mutex;
+    use std::time::Instant;
+    static LAST: Mutex<Option<(Instant, String, bool)>> = Mutex::new(None);
+    const EVERY: std::time::Duration = std::time::Duration::from_secs(4);
+    let mut last = LAST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((at, asked, answer)) = last.as_ref()
+        && asked == name
+        && at.elapsed() < EVERY
+    {
+        return *answer;
+    }
+    let out = Command::new("tasklist")
+        .args(["/FI", &format!("IMAGENAME eq {name}"), "/NH", "/FO", "CSV"]) // i18n: command
+        .stdin(Stdio::null())
+        .creation_flags(crate::launch::CREATE_NO_WINDOW)
+        .output();
+    let answer = out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).to_lowercase().contains(&format!("\"{}\"", name.to_lowercase())));
+    *last = Some((Instant::now(), name.to_owned(), answer));
+    answer
+}
+
 /// Finishes the open session when its game is gone. `own` is the process id of the run this launcher
 /// started and saw end: its end is now. Any other mark is from an earlier launcher: it is left while that
 /// process still lives, else it ends when the mark or the log was last written. A session of a launcher
@@ -134,8 +194,8 @@ fn settle_with(dir: &Path, own: Option<u32>, now: u64, running: impl Fn(&Open) -
     };
     let path = dir.join(OPEN);
     std::fs::remove_file(&path).map_err(|e| crate::lang::file_error("err.remove", &path, &e))?;
-    if open.from_log && open.log.is_none() {
-        return Ok(None);
+    if (open.from_log && open.log.is_none()) || (open.game.is_some() && !open.seen) {
+        return Ok(None); // only the launcher's menu was open
     }
     let session = Session { start: open.start, end, runtime: open.runtime, label: open.label, profile: open.profile };
     if session.secs() < MIN_SECS {
@@ -328,7 +388,49 @@ mod tests {
     }
 
     fn open(pid: u32, start: u64, profile: Option<&str>) -> Open {
-        Open { pid, start, runtime: "cnf-amd".into(), label: "CNF AMD".into(), profile: profile.map(str::to_owned), log: None, from_log: false }
+        Open { pid, start, runtime: "cnf-amd".into(), label: "CNF AMD".into(), profile: profile.map(str::to_owned), log: None, from_log: false, game: None, seen: false }
+    }
+
+    /// Real `tasklist` on this PC (a desktop session runs explorer.exe).
+    #[test]
+    #[ignore = "asks the real tasklist"]
+    fn a_running_program_is_found_by_its_file_name() {
+        assert!(program_running("Explorer.EXE"));
+        assert!(!program_running("kira-no-such-program.exe"));
+    }
+
+    #[test]
+    fn a_builds_own_launcher_counts_only_while_the_game_runs() {
+        let dir = test_dir("own-launcher");
+        let mut mark = open(40, T, None);
+        mark.runtime = "skuza-oss-vodka".into();
+        mark.game = Some("game_scarlett_master.exe".into());
+        begin(&dir, &mark).unwrap();
+        // An hour in the launcher's menu: no game yet, nothing happens.
+        assert_eq!(track_game(&dir, false, T + 3600).unwrap(), None);
+        assert_eq!(read_open(&dir).unwrap().start, T, "still waiting");
+        // The game appears: the session starts there.
+        assert_eq!(track_game(&dir, true, T + 3600).unwrap(), None);
+        assert_eq!(track_game(&dir, true, T + 4000).unwrap(), None, "running: nothing changes");
+        let seen = read_open(&dir).unwrap();
+        assert!(seen.seen && seen.start == T + 3600);
+        // It ends after 30 minutes; the launcher stays open and the mark waits for the next game.
+        let done = track_game(&dir, false, T + 3600 + 1800).unwrap().unwrap();
+        assert_eq!((done.start, done.end, done.runtime.as_str()), (T + 3600, T + 5400, "skuza-oss-vodka"));
+        let waiting = read_open(&dir).unwrap();
+        assert!(!waiting.seen && waiting.start == T + 5400);
+        // A second game of 10 minutes, then the launcher closes while it still ran: the end is the launcher's.
+        track_game(&dir, true, T + 6000).unwrap();
+        let second = settle_with(&dir, Some(40), T + 6600, |_| true).unwrap().unwrap();
+        assert_eq!(second.secs(), 600);
+        assert_eq!(load(&dir).iter().map(Session::secs).sum::<u64>(), 1800 + 600, "menu time never counted");
+        // A launcher closed without any game adds nothing.
+        begin(&dir, &mark).unwrap();
+        assert_eq!(settle_with(&dir, Some(40), T + 99_999, |_| true).unwrap(), None);
+        // A start under a minute adds nothing.
+        track_game(&dir, true, T + 100_000).unwrap();
+        assert_eq!(track_game(&dir, false, T + 100_030).unwrap(), None);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     fn set_modified(path: &Path, secs: u64) {

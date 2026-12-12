@@ -388,7 +388,7 @@
   "add.file": "Fichier",
   "add.warn": "Kira n'a pas vérifié ce build. C'est le programme de quelqu'un d'autre : avant l'installation, Kira vérifie la somme de contrôle de GitHub et le fait analyser par Windows Defender, rien de plus. N'installez que des builds de confiance.",
 
-  "play.hint.darner": "Le build officiel de Darner. Il prend le préréglage, mais les réglages d'image de son propre menu F1 peuvent l'emporter.",
+  "play.hint.darner": "Le build officiel de Darner. Ses réglages d'image sont dans son menu F1 dans le jeu.",
   "play.hint.revictory": "Ouvre le lanceur propre de ReVIctory : choisissez-y ses paramètres et appuyez sur PLAY. Les préréglages ne s'appliquent pas.",
   "play.hint.cnf": "Le vrai CNF, compilé par Kira à partir du code source de son auteur. Il lit options.ini dans son dossier et F10 dans le jeu. Les préréglages ne s'appliquent pas.",
   "play.hint.larp": "LarpCity, un fork de CNF. Modifiez ses paramètres avec F10 dans le jeu. Les préréglages ne s'appliquent pas.",
@@ -1039,6 +1039,8 @@
   "preset.cnfamd": "Non utilisé : CNF AMD prend les paramètres de son options.ini et de son menu F10.",
   "preset.larp": "Non utilisé : LarpCity prend les paramètres de son menu F10 dans le jeu.",
   "preset.cnf": "Non utilisé : CNF Original prend les paramètres de son options.ini et de son menu F10.",
+  "preset.darner": "Non utilisé : Darner prend les paramètres de son menu F1 dans le jeu.",
+  "run.note.darner": "Darner prend ses paramètres de son menu F1 dans le jeu. Les préréglages ne s'appliquent pas.",
   "preset.added": "Non utilisé : un build ajouté démarre uniquement avec sa commande de lancement.",
   "wip.tag": "En construction",
   "wip.line": "Cette page est encore en construction : certaines choses manquent ou changent.",

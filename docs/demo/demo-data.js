@@ -3,7 +3,7 @@
 'use strict';
 window.KIRA_DEMO_SAMPLES = {
  "info": {
-  "version": "1.4.1",
+  "version": "1.4.2",
   "game": "C:\\Games\\Grand Theft Auto VI\\game\\game_scarlett_master.exe",
   "game_found": true,
   "suggested_runtime": "cnf-amd",

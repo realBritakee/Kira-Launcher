@@ -388,7 +388,7 @@
   "add.file": "Dosya",
   "add.warn": "Kira bu derlemeyi denetlemedi. Bu başkasının programıdır: kurulmadan önce Kira yalnızca GitHub'ın sağlama toplamını denetler ve Windows Defender'a taratır, başka bir şey yapmaz. Yalnızca güvendiğiniz derlemeleri kurun.",
 
-  "play.hint.darner": "Resmî Darner derlemesi. Hazır ayarı kullanır, ancak kendi F1 menüsündeki görüntü ayarları onun yerine geçebilir.",
+  "play.hint.darner": "Resmî Darner derlemesi. Görüntü ayarları oyundaki F1 menüsündedir.",
   "play.hint.revictory": "ReVIctory'nin kendi başlatıcısını açar: ayarlarını orada seçin ve PLAY'e basın. Hazır ayarlar geçerli değildir.",
   "play.hint.cnf": "Gerçek CNF, Kira tarafından yazarının kaynak kodundan derlenir. Klasöründeki options.ini'yi ve oyundaki F10'u okur. Hazır ayarlar geçerli değildir.",
   "play.hint.larp": "LarpCity, CNF'nin bir çatalı. Ayarlarını oyundaki F10 ile değiştirin. Hazır ayarlar geçerli değildir.",
@@ -1039,6 +1039,8 @@
   "preset.cnfamd": "Kullanılmaz: CNF AMD ayarları options.ini'sinden ve F10 menüsünden alır.",
   "preset.larp": "Kullanılmaz: LarpCity ayarları oyundaki F10 menüsünden alır.",
   "preset.cnf": "Kullanılmaz: CNF Original ayarları options.ini'sinden ve F10 menüsünden alır.",
+  "preset.darner": "Kullanılmaz: Darner ayarları oyundaki F1 menüsünden alır.",
+  "run.note.darner": "Darner ayarlarını oyundaki F1 menüsünden alır. Hazır ayarlar geçerli değildir.",
   "preset.added": "Kullanılmaz: eklenmiş bir derleme yalnızca başlatma komutuyla başlar.",
   "wip.tag": "Yapım aşamasında",
   "wip.line": "Bu sayfa hâlâ yapım aşamasında: bazı şeyler eksik ya da değişiyor.",

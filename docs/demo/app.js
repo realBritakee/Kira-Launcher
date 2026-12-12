@@ -30,7 +30,7 @@ const RUNTIME_HINTS = {
 };
 const RUNTIME_TILES = { darner: 'D', revictory: 'RV', cnf: 'C', larp: 'LC', 'larp-neo': 'LN', 'cnf-amd': 'CA', 'cnf-group': 'C', 'larp-group': 'LC' };
 // Runtimes that take their settings from their own menu, not from Kira's presets.
-const OWN_SETTINGS = ['revictory', 'cnf', 'larp', 'larp-neo', 'cnf-amd'];
+const OWN_SETTINGS = ['revictory', 'cnf', 'larp', 'larp-neo', 'cnf-amd', 'darner'];
 // The CNF page's builds, in its order; all start as the console chosen there or on PLAY, with the save profiles.
 const CNF_IDS = ['cnf', 'larp', 'larp-neo', 'cnf-amd'];
 // The builds with Kira's settings page. LarpCity Neo has none yet: its options.ini has other keys.
@@ -150,7 +150,7 @@ function showVersions(options) {
   const found = groupOf(chosen);
   const g = found && found.members.length > 1 ? found : null;
   $('kira-version-field').hidden = !g;
-  $('console-field').hidden = (!CNF_IDS.includes(chosen) && !addedOf(chosen)) || hasOwnLauncher(chosen); // {console} of a start command
+  $('console-field').hidden = (!CNF_IDS.includes(chosen) && chosen !== 'darner' && !addedOf(chosen)) || hasOwnLauncher(chosen); // {console} of a start command
   $('profile-field').hidden = !CNF_IDS.includes(chosen);
   $('open-settings').hidden = !SETTINGS_IDS.includes(chosen);
   showConsole();
@@ -3215,7 +3215,7 @@ async function act(command, args) {
 }
 
 // Runtimes that ignore Kira's presets, and the text key that says where their settings come from.
-const PRESET_UNUSED = { revictory: 'preset.revictory', 'cnf-amd': 'preset.cnfamd', larp: 'preset.larp', cnf: 'preset.cnf' };
+const PRESET_UNUSED = { revictory: 'preset.revictory', 'cnf-amd': 'preset.cnfamd', larp: 'preset.larp', cnf: 'preset.cnf', darner: 'preset.darner' };
 
 function showPresetHint() {
   const unused = PRESET_UNUSED[chosen] || (addedOf(chosen) ? 'preset.added' : '');

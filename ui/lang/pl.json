@@ -388,7 +388,7 @@
   "add.file": "Plik",
   "add.warn": "Kira nie sprawdziła tego builda. To program kogoś innego: przed instalacją Kira sprawdza sumę kontrolną z GitHuba i każe Windows Defenderowi go przeskanować, nic więcej. Instaluj tylko buildy, którym ufasz.",
 
-  "play.hint.darner": "Oficjalny build Darnera. Korzysta z ustawienia wstępnego, ale jego własne ustawienia obrazu w menu F1 mogą mieć pierwszeństwo.",
+  "play.hint.darner": "Oficjalny build Darnera. Jego ustawienia obrazu są w menu F1 w grze.",
   "play.hint.revictory": "Otwiera własny launcher ReVIctory: wybierz tam ustawienia i naciśnij PLAY. Ustawienia wstępne nie działają.",
   "play.hint.cnf": "Prawdziwy CNF, zbudowany przez Kirę z kodu źródłowego autora. Czyta options.ini w swoim folderze i F10 w grze. Ustawienia wstępne nie działają.",
   "play.hint.larp": "LarpCity, fork CNF. Zmieniaj jego ustawienia klawiszem F10 w grze. Ustawienia wstępne nie działają.",
@@ -1039,6 +1039,8 @@
   "preset.cnfamd": "Nieużywane: CNF AMD bierze ustawienia ze swojego options.ini i menu F10.",
   "preset.larp": "Nieużywane: LarpCity bierze ustawienia ze swojego menu F10 w grze.",
   "preset.cnf": "Nieużywane: CNF Original bierze ustawienia ze swojego options.ini i menu F10.",
+  "preset.darner": "Nieużywane: Darner bierze ustawienia ze swojego menu F1 w grze.",
+  "run.note.darner": "Darner bierze ustawienia ze swojego menu F1 w grze. Ustawienia wstępne nie działają.",
   "preset.added": "Nieużywane: dodany build startuje tylko swoim poleceniem startowym.",
   "wip.tag": "W budowie",
   "wip.line": "Ta strona jest jeszcze w budowie: czegoś brakuje lub się zmienia.",
