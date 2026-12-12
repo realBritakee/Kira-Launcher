@@ -713,6 +713,8 @@ body.side-is-small .set-bar { left: var(--side-small); }
 .splash.add .splash-title { margin: 0; }
 .add-text { margin-top: 8px; font-size: 13px; color: var(--text-2); }
 .add-field { max-width: none; }
+.link-field .set-input { width: 100%; }
+.link-error.is-bad { color: var(--err); }
 .add-warn { margin-top: 16px; padding: 10px 12px; font-size: 12px; color: var(--text); border: 1px solid rgba(242, 178, 51, 0.4); border-radius: var(--r-sm); background: rgba(242, 178, 51, 0.08); }
 .splash.add .splash-actions { justify-content: flex-end; }
 

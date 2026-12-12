@@ -2,6 +2,15 @@
 
 All notable changes to the Kira Launcher. Newest first.
 
+## 1.4.4 - Runtimes from a GitHub link
+
+- Runtimes page: "Add from GitHub link" takes a repository's address. With a Windows release it installs like a
+  build from the Watcher.
+- A larp fork without a release can be built from source: one warning, then Kira downloads the newest commit, builds
+  it and adds it. "Check for updates" looks for newer commits and asks again when the build scripts changed.
+- A build with its own launcher shows its "own launcher" button right after the install, not only after a restart.
+- The PLAY page of an added build says it came from GitHub.
+
 ## 1.4.3 - Fps per session, runtimes from a zip, safer Watcher cards
 
 - "Measure fps" (off until chosen; Settings or the setup window): Stats > Playtime shows average fps and 1 % low per

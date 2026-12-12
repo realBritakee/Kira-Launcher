@@ -335,7 +335,15 @@
   // ---- added builds (R1): a Watcher card's "Install" ----
   // The release GitHub showed for the top Watcher cards on the sample day (or the launcher's refusal);
   // other cards say what the real launcher would do. An empty error text shows no red banner.
+  // A larp fork without a release, so that the link field can show the warning before a build from source.
+  const SOURCE_ONLY = {
+    id: 'pkmnplatin-vodka-amd', repo: 'PKMNPlatin/vodka-amd', tag: '', published: '', test: false, files: [], picked: null,
+    no_download: true,
+    source: { commit: 'a2871ae', date: '2026-12-12T12:00:00Z', need_gb: 8, fault: 'Frame generation is broken in this build: leave it off.' },
+  };
+
   function preview(repo) {
+    if (String(repo).toLowerCase() === 'pkmnplatin/vodka-amd') return copy(SOURCE_ONLY);
     const saved = S.previews[String(repo).toLowerCase()];
     if (!saved) {
       tell(`the real launcher reads the newest release of ${repo} from GitHub now; this demo has the top builds' releases only.`);
@@ -459,6 +467,15 @@
     async add_preview({ repo }) {
       await wait(500);
       return preview(repo);
+    },
+    async add_link_preview({ link }) {
+      await wait(500);
+      const found = /^\s*(?:https?:\/\/)?(?:www\.)?(?:github\.com\/)?([\w-]+\/[\w.-]+?)(?:\.git)?\/?\s*$/i.exec(String(link));
+      if (!found) throw `"${String(link).trim()}" is no GitHub repository.`;
+      return preview(found[1]);
+    },
+    build_fork() {
+      throw 'The demo cannot build from source: that happens in the real launcher.';
     },
     add_build({ repo, name, asset }) {
       return addBuild(repo, name, asset);

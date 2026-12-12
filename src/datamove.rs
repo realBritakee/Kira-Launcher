@@ -241,7 +241,7 @@ fn gigabytes(bytes: u64) -> String {
 }
 
 /// Free bytes on the drive that holds `path` (or its nearest existing folder).
-fn free_space(path: &Path) -> Option<u64> {
+pub(crate) fn free_space(path: &Path) -> Option<u64> {
     use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
     let mut dir = path;
     while !dir.exists() {

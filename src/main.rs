@@ -15,6 +15,7 @@ mod console;
 mod crash;
 mod datamove;
 mod feed;
+mod fork_build;
 mod fps;
 mod game;
 mod github;
@@ -648,10 +649,35 @@ fn runtime_free(state: &State) -> Result<(), String> {
     Ok(())
 }
 
+/// Installs or updates runtime `id`. A build from source (GL3) builds again: missing build tools are
+/// named first, and new or changed build scripts before they run.
 #[tauri::command]
-fn install_runtime(state: tauri::State<'_, State>, id: String) -> Result<(), String> {
+async fn install_runtime(window: tauri::Window, state: tauri::State<'_, State>, id: String) -> Result<(), String> {
     runtime_free(&state)?;
-    runtimes::install(&state.runtimes, &id)
+    let Some(a) = added::find(&id).filter(|a| a.built.is_some()) else { return runtimes::install(&state.runtimes, &id) };
+    let name = if a.name.trim().is_empty() { a.repo } else { a.name };
+    let (parent, title) = (window.clone(), name.clone());
+    let go = tauri::async_runtime::spawn_blocking(move || tools_agreed(&parent, &title))
+        .await
+        .map_err(|e| failed("err.file.dialog", e))?;
+    if !go {
+        return Ok(());
+    }
+    runtime_free(&state)?;
+    fork_build::update(&state.runtimes, &id, &state.lines, move |changed| scripts_again(&window, &name, changed))
+}
+
+/// New or changed build scripts of a fork's update: the player chooses (OK builds).
+fn scripts_again(window: &tauri::Window, name: &str, changed: &[String]) -> bool {
+    let scripts = changed.iter().map(|n| format!("  {n}")).collect::<Vec<_>>().join("\n");
+    let answer = rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Warning)
+        .set_title(lang::trf("build.scripts.title", &[("name", &name)]))
+        .set_description(lang::trf("build.scripts.text", &[("scripts", &scripts)]))
+        .set_buttons(rfd::MessageButtons::OkCancel)
+        .set_parent(window)
+        .show();
+    answer == rfd::MessageDialogResult::Ok
 }
 
 /// The first install's prompt for a Watcher card's GitHub repo (R1): its newest release and files.
@@ -660,6 +686,31 @@ async fn add_preview(repo: String) -> Result<added::Preview, String> {
     tauri::async_runtime::spawn_blocking(move || added::preview(&repo))
         .await
         .map_err(|e| failed("err.release.check", e))?
+}
+
+/// The same prompt for a GitHub link the player typed (GL1).
+#[tauri::command]
+async fn add_link_preview(link: String) -> Result<added::Preview, String> {
+    tauri::async_runtime::spawn_blocking(move || added::preview_link(&link))
+        .await
+        .map_err(|e| failed("err.release.check", e))?
+}
+
+/// The player accepted the warning (GL2): names missing build tools first, then builds the repository's
+/// source at `commit` and adds it. `false`: the player cancelled.
+#[tauri::command]
+async fn build_fork(window: tauri::Window, state: tauri::State<'_, State>, repo: String, name: String, commit: String) -> Result<bool, String> {
+    runtime_free(&state)?;
+    let title = name.clone();
+    let go = tauri::async_runtime::spawn_blocking(move || tools_agreed(&window, &title))
+        .await
+        .map_err(|e| failed("err.file.dialog", e))?;
+    if !go {
+        return Ok(false);
+    }
+    runtime_free(&state)?;
+    fork_build::start(&state.runtimes, &repo, &name, &commit, &state.lines)?;
+    Ok(true)
 }
 
 /// The player accepted the prompt: adds the build and installs file `asset`. Returns its runtime id.
@@ -803,18 +854,20 @@ fn scripts_accepted(window: &tauri::Window, zip: &Path) -> Result<bool, String> 
 /// A src.zip on a PC without every build tool: the missing ones are named with their size and source, and
 /// OK is the one click that installs them (C3b; the dialog's custom button text does not show on Windows). A package zip or a ready PC goes on.
 fn tools_accepted(window: &tauri::Window, zip: &Path) -> bool {
-    if !cnf_build::is_source(zip) {
-        return true;
-    }
+    !cnf_build::is_source(zip) || tools_agreed(window, "CNF Original")
+}
+
+/// The same question for any build from source: `true` when no tool is missing or the player says yes.
+fn tools_agreed(window: &tauri::Window, name: &str) -> bool {
     let missing = build_tools::missing(&build_tools::found());
     if missing.is_empty() {
         return true;
     }
     let tools = missing.iter().map(|t| format!("- {}", t.line())).collect::<Vec<_>>().join("\n\n");
-    let text = lang::trf("dlg.tools.text", &[("tools", &tools)]);
+    let text = lang::trf("dlg.tools.text", &[("tools", &tools), ("name", &name)]);
     let answer = rfd::MessageDialog::new()
         .set_level(rfd::MessageLevel::Info)
-        .set_title(lang::tr("dlg.tools.title"))
+        .set_title(lang::trf("dlg.tools.title", &[("name", &name)]))
         .set_description(text)
         .set_buttons(rfd::MessageButtons::OkCancel)
         .set_parent(window)
@@ -2269,6 +2322,8 @@ fn main() {
             install_zip_runtime,
             remove_runtime,
             add_preview,
+            add_link_preview,
+            build_fork,
             add_build,
             save_start,
             set_own_launcher,

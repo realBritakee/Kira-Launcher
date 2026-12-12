@@ -198,6 +198,7 @@ fn entry_for(zip: &Path, peek: &Peek, before: Option<&Added>) -> Added {
         test_releases: false,
         own_launcher: before.and_then(|b| b.own_launcher).or(m.own_launcher),
         zip: true,
+        built: None,
     }
 }
 

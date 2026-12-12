@@ -21,8 +21,9 @@ Kira's own copies again.
   installs a runtime, and sets the main options. Settings > Launcher > "Run setup again" opens it later.
 - **Play**: start the game with the runtime you picked, with your save profile.
 - **Runtimes**: install, update and remove runtimes. CNF, Darner and ReVIctory are the main ones; other builds
-  with releases can be added, or a finished zip installed ([layout](#runtime-zip-layout)). Each runtime's settings
-  can be changed in the launcher, with an analysis that suggests values for your PC.
+  with releases can be added from the Watcher or from a [GitHub link](#add-from-a-github-link), or a finished zip
+  installed ([layout](#runtime-zip-layout)). Each runtime's settings can be changed in the launcher, with an
+  analysis that suggests values for your PC.
 - **Watcher**: how far the community projects are, from PortWatch's public data.
 - **Stats**: playtime per build, a PC check (graphics card, Resizable BAR, GPU scheduling, memory speed, drive,
   page file) and live PC details. With "Measure fps" on (Settings, off by default), each session also shows average
@@ -61,6 +62,21 @@ here.
 
 **Why does my build from source look plain?** The release download carries the logo and wallpapers; the source
 does not. A build from source shows a dark background and a simple window icon. Everything else is the same.
+
+## Add from a GitHub link
+
+On the Runtimes page, **Add from GitHub link** takes `github.com/owner/name` (or `owner/name`) for a build no list
+names. GitHub only.
+
+- The repository has a release with a Windows file: Kira installs it like a build from the Watcher.
+- It has none and is a larp fork: Kira can build it from source. It warns first, then downloads the newest commit of
+  the default branch and builds it with the tools it also uses for CNF Original. The first build takes 5-15 minutes
+  and several GB of free space. "Check for updates" looks for newer commits, and Kira asks again when the build
+  scripts changed.
+- Anything else is refused with the reason.
+
+It is someone else's program that Kira has not checked. It runs on your PC while it is built and while you play;
+Windows Defender scans the result, which does not replace a review of the code.
 
 ## Runtime zip layout
 

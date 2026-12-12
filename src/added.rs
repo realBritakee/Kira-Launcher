@@ -52,6 +52,19 @@ pub struct Added {
     /// repository, and no release feed to check.
     #[serde(default)]
     pub zip: bool,
+    /// Kira built it from the repository's source (GL2, `fork_build.rs`): a newer commit is its update.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub built: Option<Built>,
+}
+
+/// What a built-from-source runtime was built from.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+pub struct Built {
+    /// The full commit id.
+    pub commit: String,
+    /// The build scripts that ran (path, sha256): an update asks again only when one changed.
+    #[serde(default)]
+    pub scripts: Vec<(String, String)>,
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -209,12 +222,17 @@ pub fn status(a: &Added) -> Status {
         launcher: found.and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())),
         installed: installed_tag(&id),
         folder: dir(&id).map(|d| d.display().to_string()),
-        page: if a.zip { String::new() } else { format!("github.com/{}/releases", a.repo) },
+        page: match (a.zip, &a.built) {
+            (true, _) => String::new(),
+            (false, Some(_)) => format!("github.com/{}", a.repo),
+            (false, None) => format!("github.com/{}/releases", a.repo),
+        },
         name,
-        feed: !a.zip,
+        feed: !a.zip && a.built.is_none(),
         test_releases: a.test_releases,
         added: true,
         zip: a.zip,
+        fault: crate::fork_build::fault(&a.repo),
         repo: (!a.zip).then_some(a.repo.clone()),
         start: a.start.clone(),
         guess: guess(&id, &a.program),
@@ -318,6 +336,8 @@ pub struct Preview {
     pub picked: Option<String>,
     /// The repository has no release with a Windows file (only source code): nothing to install.
     pub no_download: bool,
+    /// A typed link without a release that Kira can build from source (GL2).
+    pub source: Option<crate::fork_build::Source>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, PartialEq)]
@@ -357,6 +377,7 @@ pub fn preview_from(repo: &str, json: &str, maker: Option<Maker>) -> Result<Prev
         published: release.published_at.clone().unwrap_or_default(),
         test,
         no_download: false,
+        source: None,
     })
 }
 
@@ -387,6 +408,53 @@ pub fn preview(repo: &str) -> Result<Preview, String> {
     let fetched = ask(repo, false);
     let json = fetched.json.map_err(|e| limit_note(fetched.limited_until).unwrap_or(e))?;
     preview_from(repo, &json, crate::gpu::maker())
+}
+
+/// `owner/name` from what the player typed (GL1): a github.com address (any page of the repository)
+/// or `owner/name`. None for everything else, other hosts too.
+pub fn repo_of(link: &str) -> Option<String> {
+    let text = link.trim();
+    let scheme = ["https://", "http://"].into_iter().find(|p| starts_with_ignoring_case(text, p));
+    let rest = &text[scheme.map_or(0, str::len)..];
+    let host = ["github.com/", "www.github.com/"].into_iter().find(|h| starts_with_ignoring_case(rest, h));
+    if scheme.is_some() && host.is_none() {
+        return None;
+    }
+    let path = rest[host.map_or(0, str::len)..].split(['?', '#']).next()?.trim_end_matches('/');
+    let mut parts = path.split('/');
+    let (owner, name) = (parts.next()?, parts.next()?);
+    // Without github.com in front: nothing but the two names, and no other host ("gitlab.com/x").
+    if host.is_none() && (parts.next().is_some() || owner.contains('.')) {
+        return None;
+    }
+    let repo = format!("{owner}/{}", name.strip_suffix(".git").unwrap_or(name));
+    valid_repo(&repo).then_some(repo)
+}
+
+fn starts_with_ignoring_case(text: &str, start: &str) -> bool {
+    text.get(..start.len()).is_some_and(|t| t.eq_ignore_ascii_case(start))
+}
+
+/// Is `repo` the release feed of one of Kira's own runtimes?
+fn own_runtimes_repo(repo: &str) -> bool {
+    let part = format!("/repos/{}/releases", repo.to_lowercase());
+    runtimes::SOURCES.iter().any(|s| s.api.to_lowercase().contains(&part))
+}
+
+/// The prompt for a typed link (GL1): as [`preview`], and refuses a build that is there already.
+pub fn preview_link(link: &str) -> Result<Preview, String> {
+    let repo = repo_of(link).ok_or_else(|| trf("add.err.not.repo", &[("repo", &link.trim())]))?;
+    if own_runtimes_repo(&repo) {
+        return Err(trf("add.err.own", &[("repo", &repo)]));
+    }
+    if find(&id_of(&repo)).is_some_and(|a| !a.zip) {
+        return Err(trf("add.err.added", &[("repo", &repo)]));
+    }
+    let mut found = preview(&repo)?;
+    if found.no_download {
+        found.source = Some(crate::fork_build::look(&repo)?);
+    }
+    Ok(found)
 }
 
 /// The release of `answer`'s file `name`, as the install takes it.
@@ -451,6 +519,10 @@ fn set(shared: &Shared, id: &str, change: impl FnOnce(&mut Status)) {
 /// Asks GitHub for added build `id`'s newest release, on its own thread.
 pub fn check_one(shared: &Shared, id: &str, fresh: bool) {
     let Some(a) = find(id) else { return };
+    if a.built.is_some() {
+        crate::fork_build::check(shared, &a, fresh);
+        return;
+    }
     if a.zip {
         // No release feed: only the installed version is read again, and a failed install's note is cleared.
         let installed = installed_tag(id);
@@ -563,8 +635,12 @@ pub fn install(shared: &Shared, id: &str) -> Result<(), String> {
                 s.update = false;
                 s.note = adopted;
                 if let Some(a) = entry {
-                    s.start = a.start.clone();
-                    s.guess = guess(&id, &a.program);
+                    // The files are there now: the card learns the program's guess and a launcher beside it.
+                    let now = status(&a);
+                    s.own_launcher = now.own_launcher;
+                    s.launcher = now.launcher;
+                    s.start = now.start;
+                    s.guess = now.guess;
                 }
             }
             Err(e) => {
@@ -1132,6 +1208,24 @@ mod tests {
         }
         assert_eq!(id_of("TShadoFR/Leila"), "tshadofr-leila");
         assert!(preview("not a repo").unwrap_err().contains("no GitHub repository"));
+    }
+
+    #[test]
+    fn a_typed_link_names_a_github_repository_or_nothing() {
+        for link in [
+            "https://github.com/skuza-oss/vodka",
+            " http://www.GitHub.com/skuza-oss/vodka/ ",
+            "github.com/skuza-oss/vodka.git",
+            "https://github.com/skuza-oss/vodka/releases/tag/v1?x=1#y",
+            "skuza-oss/vodka",
+        ] {
+            assert_eq!(repo_of(link).as_deref(), Some("skuza-oss/vodka"), "{link}");
+        }
+        for link in ["", "vodka", "https://gitlab.com/a/b", "gitlab.com/a", "https://git.gtahub.st/a/b", "a/b/c", "https://github.com/a", "github.com/../x", "ä/ö"] {
+            assert_eq!(repo_of(link), None, "{link}");
+        }
+        assert!(preview_link("https://gitlab.com/a/b").unwrap_err().contains("no GitHub repository"));
+        assert!(preview_link("LarpCity/larp").unwrap_err().contains("own runtimes"));
     }
 
     #[test]

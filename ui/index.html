@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Kira Launcher</title>
-  <link rel="stylesheet" href="style.css?v=59">
+  <link rel="stylesheet" href="style.css?v=60">
 </head>
 <body>
   <aside class="side" id="side">
@@ -160,6 +160,7 @@
             </div>
           </div>
           <div class="rt-check">
+            <button class="btn" id="rt-link" type="button" data-i18n="rt.link.button">Add from GitHub link</button>
             <button class="btn" id="rt-zip" type="button" data-i18n="rt.zip.button">Install from zip</button>
             <button class="btn" id="runtimes-check" type="button" data-i18n="rt.check">Check for updates</button>
           </div>
@@ -186,7 +187,7 @@
 
         <section class="rt-group" id="rt-group-added" hidden>
           <h3 class="section-title section-next" data-i18n="side.added">Added</h3>
-          <p class="row-desc" data-i18n="rt.added.desc">Builds you installed from a Watcher card or a zip file. Someone else's programs: Kira compared GitHub's checksum where there is one and had Windows Defender scan them.</p>
+          <p class="row-desc" data-i18n="rt.added.desc">Builds you installed from a Watcher card, a GitHub link or a zip file. Someone else's programs: Kira compared GitHub's checksum where there is one and had Windows Defender scan them.</p>
           <div class="cnf-cards" id="added-cards"></div>
         </section>
       </div>
@@ -814,6 +815,26 @@
     </div>
   </div>
 
+  <!-- GL1: a typed GitHub link; the prompt below follows it. -->
+  <div class="splash-back" id="link-box" hidden>
+    <form class="splash add" id="link-form" role="dialog" aria-modal="true" aria-labelledby="link-title">
+      <button class="splash-close" id="link-close" type="button" aria-label="Cancel" data-i18n-label="common.cancel">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+      <h2 class="splash-title" id="link-title" data-i18n="rt.link.button">Add from GitHub link</h2>
+      <p class="add-text" data-i18n="link.text">A build no list names: paste its GitHub page. Kira reads its newest release, or builds it from source if it is a larp fork.</p>
+      <div class="field add-field link-field">
+        <label class="field-label" for="link-url" data-i18n="link.label">GitHub link</label>
+        <input class="set-input" id="link-url" type="text" placeholder="github.com/owner/name" data-i18n-ph="link.placeholder" spellcheck="false" autocomplete="off" maxlength="300">
+        <p class="field-hint link-error" id="link-error" aria-live="polite"></p>
+      </div>
+      <div class="splash-actions">
+        <button class="btn" id="link-cancel" type="button" data-i18n="common.cancel">Cancel</button>
+        <button class="btn btn-accent" id="link-ok" type="submit" data-i18n="link.ok">Continue</button>
+      </div>
+    </form>
+  </div>
+
   <!-- R1: the one prompt before a Watcher build is added and installed. -->
   <div class="splash-back" id="add-box" hidden>
     <div class="splash add" role="dialog" aria-modal="true" aria-labelledby="add-title">
@@ -822,12 +843,12 @@
       </button>
       <h2 class="splash-title" id="add-title" data-i18n="add.title">Install this build?</h2>
       <p class="add-text" id="add-text"></p>
-      <div class="field add-field">
+      <div class="field add-field" id="add-field">
         <label class="field-label" for="add-file" data-i18n="add.file">File</label>
         <select class="select" id="add-file"></select>
         <p class="field-hint" id="add-file-hint"></p>
       </div>
-      <p class="add-warn" data-i18n="add.warn">Kira has not checked this build. It is someone else's program: before it is installed, Kira checks GitHub's checksum and has Windows Defender scan it, nothing more. Install only builds you trust.</p>
+      <p class="add-warn" id="add-warn" data-i18n="add.warn">Kira has not checked this build. It is someone else's program: before it is installed, Kira checks GitHub's checksum and has Windows Defender scan it, nothing more. Install only builds you trust.</p>
       <div class="splash-actions">
         <button class="btn" id="add-cancel" type="button" data-i18n="common.cancel">Cancel</button>
         <button class="btn btn-accent" id="add-ok" type="button" data-i18n="common.install">Install</button>
@@ -839,6 +860,6 @@
   <script src="i18n.js?v=3"></script>
   <script src="datafolder.js?v=1"></script>
   <script src="fps.js?v=1"></script>
-  <script src="app.js?v=82"></script>
+  <script src="app.js?v=83"></script>
 </body>
 </html>

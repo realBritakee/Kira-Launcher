@@ -93,7 +93,7 @@ pub fn version_name(list: &[Entry]) -> String {
 }
 
 /// The source's build scripts (relative paths inside the source): every `build.rs` and `.cargo/config.toml`.
-fn script_names(list: &[Entry], prefix: &str) -> Vec<String> {
+pub(crate) fn script_names(list: &[Entry], prefix: &str) -> Vec<String> {
     let mut names: Vec<String> = list
         .iter()
         .filter_map(|e| e.name.strip_prefix(prefix))
@@ -157,11 +157,7 @@ pub fn build(shared: &Shared, i: usize, zip: &Path, lines: &Arc<Mutex<Lines>>) -
     note(shared, i, &tr("rt.p.rust.version"));
     crate::build_tools::toolchain(&rust, &dir, lines)?;
     let downloads = home()?.join("downloads");
-    let sdl = downloads.join(format!("SDL3-{SDL_VERSION}-win32-x64.zip"));
-    pinned(shared, i, &format!("SDL {SDL_VERSION}"), SDL_URL, &sdl, SDL_SHA256, crate::update::sha256)?;
-    let nupkg = downloads.join(format!("microsoft.direct3d.d3d12.{}.nupkg", crate::runtimes::D3D12_VERSION));
-    let what = trf("rt.p.d3d12", &[("version", &crate::runtimes::D3D12_VERSION)]);
-    pinned(shared, i, &what, crate::runtimes::D3D12_PACKAGE, &nupkg, crate::runtimes::D3D12_PACKAGE_SHA512, crate::update::sha512)?;
+    let (sdl, nupkg) = runtime_downloads(shared, i, &downloads)?;
     cargo_build(shared, i, &dir, &dxc, &rust, lines)?;
     let stage = job.join("package");
     let shaders = new_package(&dir, &stage, &sdl, &nupkg)?;
@@ -179,6 +175,27 @@ fn note(shared: &Shared, i: usize, text: &str) {
     });
 }
 
+/// SDL's zip and Microsoft's D3D12 package in `downloads`, each fetched once and checked.
+pub(crate) fn runtime_downloads(shared: &Shared, i: usize, downloads: &Path) -> Result<(PathBuf, PathBuf), String> {
+    let sdl = downloads.join(format!("SDL3-{SDL_VERSION}-win32-x64.zip"));
+    pinned(shared, i, &format!("SDL {SDL_VERSION}"), SDL_URL, &sdl, SDL_SHA256, crate::update::sha256)?;
+    let nupkg = downloads.join(format!("microsoft.direct3d.d3d12.{}.nupkg", crate::runtimes::D3D12_VERSION));
+    let what = trf("rt.p.d3d12", &[("version", &crate::runtimes::D3D12_VERSION)]);
+    pinned(shared, i, &what, crate::runtimes::D3D12_PACKAGE, &nupkg, crate::runtimes::D3D12_PACKAGE_SHA512, crate::update::sha512)?;
+    Ok((sdl, nupkg))
+}
+
+/// `SDL3.dll` and `D3D12\D3D12Core.dll` out of those two, into `into` (`D3D12\` is there).
+pub(crate) fn runtime_files(sdl: &Path, nupkg: &Path, unpacked: &Path, into: &Path) -> Result<(), String> {
+    let _ = std::fs::remove_dir_all(unpacked);
+    crate::runtimes::untar(sdl, &["SDL3.dll"], unpacked)?;
+    crate::runtimes::untar(nupkg, &[crate::runtimes::D3D12_CORE], unpacked)?;
+    copy(&unpacked.join("SDL3.dll"), &into.join("SDL3.dll"))?;
+    copy(&unpacked.join(crate::runtimes::D3D12_CORE), &into.join(r"D3D12\D3D12Core.dll"))?;
+    let _ = std::fs::remove_dir_all(unpacked);
+    Ok(())
+}
+
 /// `url` into `to` unless it is there with its checksum already (a cache between builds).
 fn pinned(shared: &Shared, i: usize, what: &str, url: &str, to: &Path, want: &str, hash: crate::runtimes::Hasher) -> Result<(), String> {
     if crate::runtimes::has_hash(to, want, hash) {
@@ -189,7 +206,7 @@ fn pinned(shared: &Shared, i: usize, what: &str, url: &str, to: &Path, want: &st
 
 /// `cargo build --release --locked -p larp` with a static C runtime (no MSVC DLLs beside larp.exe).
 /// Its lines go into the log panel; the card counts the parts compiled.
-fn cargo_build(shared: &Shared, i: usize, dir: &Path, dxc: &Path, rust: &Rust, lines: &Arc<Mutex<Lines>>) -> Result<(), String> {
+pub(crate) fn cargo_build(shared: &Shared, i: usize, dir: &Path, dxc: &Path, rust: &Rust, lines: &Arc<Mutex<Lines>>) -> Result<(), String> {
     let parts = std::fs::read_to_string(dir.join("Cargo.lock")).map(|t| t.matches("[[package]]").count()).unwrap_or(0);
     note(shared, i, &tr("rt.p.cargo.start"));
     push(lines, format!("> cargo build --release --locked -p larp (in {})", dir.display())); // i18n: command
@@ -254,13 +271,7 @@ fn new_package(dir: &Path, stage: &Path, sdl: &Path, nupkg: &Path) -> Result<usi
         return Err(trf("cnf.err.shaders", &[("compiled", &compiled), ("sources", &sources), ("path", &built.display())]));
     }
     copy_tree(&built, &bin.join("shader-replace"))?;
-    let unpacked = stage.with_file_name("extras");
-    let _ = std::fs::remove_dir_all(&unpacked);
-    crate::runtimes::untar(sdl, &["SDL3.dll"], &unpacked)?;
-    crate::runtimes::untar(nupkg, &[crate::runtimes::D3D12_CORE], &unpacked)?;
-    copy(&unpacked.join("SDL3.dll"), &bin.join("SDL3.dll"))?;
-    copy(&unpacked.join(crate::runtimes::D3D12_CORE), &bin.join(r"D3D12\D3D12Core.dll"))?;
-    let _ = std::fs::remove_dir_all(&unpacked);
+    runtime_files(sdl, nupkg, &stage.with_file_name("extras"), &bin)?;
     copy(&dir.join("LICENSE"), &stage.join("LICENSE"))?;
     Ok(compiled)
 }
@@ -269,7 +280,7 @@ fn count(folder: &Path, ext: &str) -> usize {
     std::fs::read_dir(folder).into_iter().flatten().flatten().filter(|e| e.path().extension().is_some_and(|x| x == ext)).count()
 }
 
-fn copy(from: &Path, to: &Path) -> Result<(), String> {
+pub(crate) fn copy(from: &Path, to: &Path) -> Result<(), String> {
     std::fs::copy(from, to).map(drop).map_err(|e| file_error("err.copy", from, e))
 }
 

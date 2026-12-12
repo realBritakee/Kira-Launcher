@@ -706,8 +706,31 @@ async function addFlow(button) {
   if (preview && !preview.no_download) openAddBox(preview, button.dataset.name);
 }
 
+// GL2: a typed link without a release asks once before Kira builds the source.
+function openBuildBox(p, name) {
+  const source = p.source;
+  addPending = { repo: p.repo, name, commit: source.commit };
+  $('add-title').textContent = t('build.title', { name });
+  $('add-text').textContent = t('build.text', { repo: p.repo, commit: source.commit.slice(0, 7), date: shortDate(source.date), space: source.need_gb });
+  $('add-field').hidden = true;
+  $('add-warn').textContent = source.fault || '';
+  $('add-warn').hidden = !source.fault;
+  $('add-ok').textContent = t('build.ok');
+  $('add-ok').disabled = false;
+  $('add-box').hidden = false;
+  $('add-cancel').focus();
+}
+
 function openAddBox(p, name) {
+  if (p.source) {
+    openBuildBox(p, name);
+    return;
+  }
   addPending = { repo: p.repo, name };
+  $('add-field').hidden = false;
+  $('add-warn').textContent = t('add.warn');
+  $('add-warn').hidden = false;
+  $('add-ok').textContent = t('common.install');
   $('add-title').textContent = t('add.title.name', { name: name || p.repo });
   $('add-text').textContent = t(p.test ? 'add.text.test' : 'add.text', { repo: p.repo, tag: p.tag, date: shortDate(p.published) });
   const select = $('add-file');
@@ -740,8 +763,51 @@ $('add-ok').addEventListener('click', () => {
   const pending = addPending;
   const asset = $('add-file').value;
   closeAddBox();
-  if (pending && asset) act('add_build', { repo: pending.repo, name: pending.name, asset });
+  if (pending && pending.commit) act('build_fork', { repo: pending.repo, name: pending.name, commit: pending.commit });
+  else if (pending && asset) act('add_build', { repo: pending.repo, name: pending.name, asset });
 });
+
+// GL1: a GitHub link typed on the Runtimes page leads into the same prompt as a Watcher card.
+function openLinkBox() {
+  $('link-url').value = '';
+  $('link-error').textContent = '';
+  $('link-error').classList.remove('is-bad');
+  $('link-ok').disabled = false;
+  $('link-box').hidden = false;
+  $('link-url').focus();
+}
+
+function closeLinkBox() {
+  $('link-box').hidden = true;
+}
+
+async function readLink(event) {
+  event.preventDefault();
+  if ($('link-ok').disabled) return;
+  $('link-ok').disabled = true;
+  $('link-error').textContent = t('link.reading');
+  $('link-error').classList.remove('is-bad');
+  let preview = null;
+  let said = '';
+  try {
+    preview = await invoke('add_link_preview', { link: $('link-url').value });
+  } catch (e) {
+    said = String(e);
+  }
+  if ($('link-box').hidden) return; // closed while GitHub was asked
+  if (preview && preview.no_download && !preview.source) said = t('link.no.download', { repo: preview.repo });
+  $('link-ok').disabled = false;
+  $('link-error').textContent = said;
+  $('link-error').classList.toggle('is-bad', Boolean(said));
+  if (said || !preview) return;
+  closeLinkBox();
+  openAddBox(preview, preview.repo.split('/')[1]);
+}
+
+$('link-form').addEventListener('submit', readLink);
+$('link-cancel').addEventListener('click', closeLinkBox);
+$('link-close').addEventListener('click', closeLinkBox);
+$('link-box').addEventListener('keydown', (e) => { if (e.key === 'Escape') closeLinkBox(); });
 
 // The share of a download done, in percent (installing shows a full bar).
 function progressShare(r) {
@@ -892,8 +958,9 @@ function showRuntimeCards(list) {
     ui.state.textContent = runtimeText(r);
     ui.state.classList.toggle('is-bad', r.phase === 'failed');
     const gone = r.added && !r.zip ? takenDown(r.repo) : null;
-    ui.taken.hidden = !gone;
-    ui.taken.textContent = gone ? takenDownNote(gone) : '';
+    const warning = gone ? takenDownNote(gone) : r.fault || ''; // GL2: a fault the player is told about
+    ui.taken.hidden = !warning;
+    ui.taken.textContent = warning;
     if (ui.path) ui.path.textContent = r.installed ? r.folder : r.page;
     ui.bar.hidden = !working;
     ui.fill.style.width = `${progressShare(r)}%`;
@@ -3899,6 +3966,7 @@ function wire() {
     act('check_runtimes', { ask: true });
     checkVise(true);
   });
+  $('rt-link').addEventListener('click', openLinkBox);
   $('rt-zip').addEventListener('click', () => act('install_zip_runtime', { id: null }));
   $('error-close').addEventListener('click', () => showError(''));
   for (const select of document.querySelectorAll('[data-console]')) {

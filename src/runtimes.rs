@@ -530,6 +530,8 @@ pub struct Status {
     pub added: bool,
     /// The added build came from a zip the player chose (RU1): no GitHub repo, no release feed.
     pub zip: bool,
+    /// A fault of this build the player is told about (`fork_build.rs`).
+    pub fault: Option<String>,
     /// An added build's GitHub repo, `owner/name`.
     pub repo: Option<String>,
     /// An added build's start command as the player saved it (none: Play stays off).
@@ -869,7 +871,7 @@ fn install_root(shared: &Shared, i: usize, src: &Source, root: &Path, target: &P
 
 /// AMD's FSR files into `into`: taken from `old` (the version installed before) when their checksum
 /// fits, else downloaded (the files and checksums CNF's own libraries.ps1 names, FidelityFX 2.4.0).
-fn fsr_files(shared: &Shared, i: usize, into: &Path, old: &Path) -> Result<(), String> {
+pub(crate) fn fsr_files(shared: &Shared, i: usize, into: &Path, old: &Path) -> Result<(), String> {
     std::fs::create_dir_all(into).map_err(|e| file_error("err.create", into, e))?;
     for (name, want) in FSR_FILES {
         let (file, before) = (into.join(name), old.join(name));
