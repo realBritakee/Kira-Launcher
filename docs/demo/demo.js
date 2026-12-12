@@ -40,9 +40,9 @@
     sessions: [
       { start: NOW - 6 * DAY, secs: 5400, runtime: 'cnf-amd', label: 'CNF AMD optimized', profile: 'Default' },
       { start: NOW - 3 * DAY, secs: 7500, runtime: 'cnf-amd', label: 'CNF AMD optimized', profile: 'Default' },
-      { start: NOW - 2 * DAY, secs: 1800, runtime: 'larp', label: 'LarpCity', profile: 'Default' },
-      { start: NOW - DAY - 7200, secs: 11400, runtime: 'cnf-amd', label: 'CNF AMD optimized', profile: 'Default' },
-      { start: NOW - 5400, secs: 3900, runtime: 'cnf-amd', label: 'CNF AMD optimized', profile: 'Default' },
+      { start: NOW - 2 * DAY, secs: 1800, runtime: 'larp', label: 'LarpCity', profile: 'Default', fps: { avg: 44, low: 27, frame_gen: { on: 2 } } },
+      { start: NOW - DAY - 7200, secs: 11400, runtime: 'cnf-amd', label: 'CNF AMD optimized', profile: 'Default', fps: { avg: 41, low: 29, frame_gen: 'off' } },
+      { start: NOW - 5400, secs: 3900, runtime: 'cnf-amd', label: 'CNF AMD optimized', profile: 'Default', fps: { avg: 39, low: 26, frame_gen: 'off' } },
     ],
   };
 
@@ -203,6 +203,9 @@
   ];
   const crashes = [crashSample(3 * 3600, 'CNF AMD optimized', 3221225477, 'play.log'), crashSample(30 * 3600, 'CNF AMD optimized', 2289696773, 'play.log')];
 
+  // Measuring fps (SS): nothing is downloaded or changed in the demo.
+  const fps = { on: false, downloaded: false, member: false };
+
   // What the launcher's playtime_summary answers, worked out from the sample sessions.
   function playtimeNow() {
     if (!playtime.on) return { enabled: false, summary: null };
@@ -215,6 +218,13 @@
       Object.assign(r, { secs: r.secs + s.secs, sessions: r.sessions + 1, last_secs: s.secs, last_end: s.start + s.secs });
     }
     runtimes.sort((a, b) => b.secs - a.secs);
+    // As the launcher: a mean weighted by length. The samples have one kind of frame generation per build.
+    for (const r of runtimes) {
+      const measured = sorted.filter((s) => s.runtime === r.id && s.fps);
+      const secs = measured.reduce((sum, s) => sum + s.secs, 0);
+      const mean = (key) => measured.reduce((sum, s) => sum + s.fps[key] * s.secs, 0) / secs;
+      r.fps = secs ? [{ avg: mean('avg'), low: mean('low'), frame_gen: measured[0].fps.frame_gen }] : [];
+    }
     return {
       enabled: true,
       summary: {
@@ -223,7 +233,7 @@
         profiles: names.map((name) => ({ name, secs: sorted.filter((s) => s.profile === name).reduce((sum, s) => sum + s.secs, 0) })),
         gone: 0,
         recent: sorted.slice(-10).reverse().map((s) => ({
-          start: s.start, end: s.start + s.secs, secs: s.secs, label: s.label, profile: s.profile, gone: false,
+          start: s.start, end: s.start + s.secs, secs: s.secs, label: s.label, profile: s.profile, gone: false, fps: s.fps,
         })),
       },
     };
@@ -331,6 +341,9 @@
       tell(`the real launcher reads the newest release of ${repo} from GitHub now; this demo has the top builds' releases only.`);
       throw '';
     }
+    if ('err' in saved && /has no release with a Windows download/.test(saved.err)) {
+      return { id: String(repo).toLowerCase().replace('/', '-'), repo, tag: '', published: '', test: false, files: [], picked: null, no_download: true };
+    }
     if ('err' in saved) throw saved.err;
     return copy(saved.ok);
   }
@@ -430,6 +443,11 @@
       Object.assign(r, { phase: 'installing', note: 'Building CNF Original: 312 of 540 parts' });
       later(1500, () => finishInstall(r, r.installed || 'cnf-2026-12-07'));
       return true;
+    },
+    install_zip_runtime() {
+      runtimeFree();
+      tell('Kira would ask for a runtime zip that holds kira-runtime.json, show what it read from it and install it; the demo skips that.');
+      return false;
     },
     remove_runtime({ id }) {
       runtimeFree();
@@ -671,6 +689,21 @@
     },
     set_playtime({ on }) {
       playtime.on = !!on;
+      return null;
+    },
+    fps_state() {
+      return { on: fps.on, playtime: playtime.on, downloaded: fps.downloaded, member: fps.member, active: fps.member };
+    },
+    set_measure_fps({ on }) {
+      fps.on = !!on;
+      return null;
+    },
+    download_presentmon() {
+      fps.downloaded = true;
+      return null;
+    },
+    set_fps_permission({ allow }) {
+      fps.member = !!allow;
       return null;
     },
     set_hide_while_playing({ on }) {

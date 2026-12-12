@@ -15,6 +15,7 @@ mod console;
 mod crash;
 mod datamove;
 mod feed;
+mod fps;
 mod game;
 mod github;
 mod gpu;
@@ -27,17 +28,20 @@ mod package;
 mod pc;
 mod playtime;
 mod vise;
+mod zips;
 mod portwatch;
 mod profiles;
 mod runtimes;
 mod settings;
 mod setup;
 mod sound;
+mod starts;
 mod tools;
 mod tray;
 mod update;
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
@@ -57,6 +61,8 @@ struct State {
     runtimes: runtimes::Shared,
     /// The move of Kira's data folder (FD1b).
     datamove: datamove::Shared,
+    /// Counts the sessions that got their fps numbers, so the page reads them again (SS).
+    measured: Arc<AtomicUsize>,
 }
 
 #[derive(Serialize)]
@@ -96,10 +102,13 @@ struct Poll {
     exit: Option<i32>,
     /// The last run ended by the player's Stop.
     stopped: bool,
+    /// Set once, in the poll that found the run's start command does not fit: the added build to fix.
+    misfit: Option<String>,
     log: Option<String>,
     run_name: String,
     update: update::Status,
     runtimes: Vec<runtimes::Status>,
+    measured: usize,
 }
 
 fn shown(path: Option<PathBuf>) -> Option<String> {
@@ -713,6 +722,62 @@ async fn install_runtime_file(window: tauri::Window, state: tauri::State<'_, Sta
     Ok(true)
 }
 
+/// Installs a runtime from a zip the player picks (RU1): the zip holds `kira-runtime.json`. The player is
+/// told what Kira read from it and that the program is unchecked; an older version than the installed one
+/// says so. `id` is the card an update was started from: another zip's runtime is refused there.
+#[tauri::command]
+async fn install_zip_runtime(window: tauri::Window, state: tauri::State<'_, State>, id: Option<String>) -> Result<bool, String> {
+    runtime_free(&state)?;
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        let zip = rfd::FileDialog::new()
+            .set_title(lang::tr("dlg.zip.pick"))
+            .add_filter(lang::tr("dlg.zip.filter"), &["zip"])
+            .set_parent(&window)
+            .pick_file()?;
+        let answer = zips::peek(&zip).and_then(|peek| {
+            let found = zips::runtime_id(&peek.manifest.id);
+            if id.as_deref().is_some_and(|card| card != found) {
+                return Err(lang::trf("zip.err.other.card", &[("id", &peek.manifest.id)]));
+            }
+            Ok(zip_accepted(&window, &peek).then_some((zip, peek)))
+        });
+        Some(answer)
+    })
+    .await
+    .map_err(|e| failed("err.file.dialog", e))?;
+    let Some((zip, peek)) = picked.transpose()?.flatten() else { return Ok(false) };
+    if game_running(&mut lock(&state.run)) {
+        return Err(lang::tr("err.game.in.folder"));
+    }
+    let shared = state.runtimes.clone();
+    tauri::async_runtime::spawn_blocking(move || zips::install(&shared, &zip, &peek))
+        .await
+        .map_err(|e| failed("err.install", e))??;
+    Ok(true)
+}
+
+/// What Kira read from the zip's manifest, and the one question before it installs someone else's program.
+fn zip_accepted(window: &tauri::Window, peek: &zips::Peek) -> bool {
+    let m = &peek.manifest;
+    let before = zips::installed_before(peek);
+    let start = m.start.clone().unwrap_or_else(|| lang::tr("dlg.zip.start.guess"));
+    let mut text = lang::trf("dlg.zip.text", &[("name", &m.name), ("version", &m.version), ("program", &m.program), ("start", &start)]);
+    if let Some(old) = before {
+        let installed = added::installed_tag(&added::id_of(&old.repo)).unwrap_or_default();
+        let key = if zips::older(&m.version, &installed) { "dlg.zip.older" } else { "dlg.zip.update" };
+        text.push_str("\n\n");
+        text.push_str(&lang::trf(key, &[("installed", &installed)]));
+    }
+    rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Warning)
+        .set_title(lang::tr("dlg.zip.title"))
+        .set_description(text)
+        .set_buttons(rfd::MessageButtons::OkCancel)
+        .set_parent(window)
+        .show()
+        == rfd::MessageDialogResult::Ok
+}
+
 /// A src.zip whose build scripts are all ones Kira has read goes on; otherwise the player is told which
 /// ones are new and chooses (OK builds anyway). A package zip goes on without asking.
 fn scripts_accepted(window: &tauri::Window, zip: &Path) -> Result<bool, String> {
@@ -930,10 +995,19 @@ fn settle(state: &State, run: &mut Option<launch::Run>) {
         return;
     }
     restore_vise(state);
-    if let Some(home) = playtime::dir()
-        && let Err(e) = playtime::settle(&home, run.as_ref().map(|r| r.pid), playtime::now())
-    {
-        lock(&state.lines).push(failed("line.session.lost", e));
+    if let Some(home) = playtime::dir() {
+        let mark = playtime::read_open(&home);
+        match playtime::settle(&home, run.as_ref().map(|r| r.pid), playtime::now()) {
+            // The session is over (counted or not), so its recording is too.
+            Ok(done) => {
+                if let Some(mark) = mark
+                    && playtime::read_open(&home).is_none()
+                {
+                    end_recording(state, &home, done, mark.log.filter(|_| mark.game.is_none()));
+                }
+            }
+            Err(e) => lock(&state.lines).push(failed("line.session.lost", e)),
+        }
     }
     let Ok(root) = profiles_root() else { return };
     let Some((id, name)) = profiles::playing(&root) else { return };
@@ -1242,16 +1316,17 @@ fn start_for(runtime: &str, game: &Path, _preset: &config::Preset, series_s: boo
 fn added_start(id: &str, game: &Path, series_s: bool) -> Result<Start, String> {
     let entry = added::find(id).ok_or_else(|| lang::trf("err.no.runtime", &[("id", &id)]))?;
     let folder = added::dir(id).ok_or_else(no_localappdata)?;
-    added::exe(id).ok_or_else(|| not_installed(&entry.repo))?;
+    added::exe(id).ok_or_else(|| not_installed(if entry.zip { &entry.name } else { &entry.repo }))?;
     if let Some(exe) = added::launcher_exe(id) {
         return Ok(own_launcher_start(&entry.repo, exe, folder, id));
     }
     let line = entry.start.ok_or_else(|| lang::tr("err.start.missing"))?;
     let (exe, args) = added::command(&folder, &line, game, if series_s { "series-s" } else { "series-x" })?;
+    let env = starts::env_for(&entry.repo, &line, &entry.program, game);
     let said = format!("> [{}] {}", entry.repo, line);
     let note = Some(lang::tr("run.note.added"));
     let name = "Added build"; // i18n: data (run_label shows the repository's name instead)
-    Ok(Start { name, exe, args, cwd: Some(folder), env: Vec::new(), watch: None, save: launch::new_log(&format!("{id}-")), said, note })
+    Ok(Start { name, exe, args, cwd: Some(folder), env, watch: None, save: launch::new_log(&format!("{id}-")), said, note })
 }
 
 /// An added build with its own launcher: Kira opens that launcher with no arguments, as for ReVIctory; the
@@ -1292,6 +1367,39 @@ fn count_session(state: &State, pid: u32, runtime: &str, name: &str, profile: Op
     }
 }
 
+/// Starts recording the frames for the open session ("Measure fps"). The game runs either way; why it is
+/// not measured goes to the log.
+fn start_recording(state: &State, home: &Path, exe: &Path, game: &Path) {
+    let Some(open) = playtime::read_open(home) else { return };
+    let names = fps::programs(open.game.as_deref(), open.from_log, exe, game);
+    if names.is_empty() {
+        return;
+    }
+    // A build's launcher and ReVIctory start the game later: PresentMon must wait for it.
+    let ends_with_them = open.game.is_none() && !open.from_log;
+    if let Err(e) = fps::record(home, &names, ends_with_them) {
+        lock(&state.lines).push(failed("line.fps.failed", e));
+    }
+}
+
+/// Ends the recording, if one runs, and writes its numbers into the finished session (`None`: the session
+/// was not counted, so they are dropped). Reading happens off the window's thread.
+fn end_recording(state: &State, home: &Path, session: Option<playtime::Session>, log: Option<String>) {
+    let Some(recording) = fps::stop(home) else { return };
+    let Some(session) = session else { return recording.discard() };
+    let (home, lines, measured) = (home.to_path_buf(), state.lines.clone(), state.measured.clone());
+    std::thread::spawn(move || {
+        let kept = recording.numbers().and_then(|(avg, low)| {
+            let frame_gen = log.and_then(|path| std::fs::File::open(path).ok()).and_then(|f| fps::frame_gen(std::io::BufReader::new(f)));
+            playtime::measured(&home, &session, playtime::Measured { avg, low, frame_gen })
+        });
+        match kept {
+            Ok(()) => drop(measured.fetch_add(1, Ordering::Release)),
+            Err(e) => lock(&lines).push(failed("line.fps.failed", e)),
+        }
+    });
+}
+
 /// What PLAY, the save profiles page and Stats show; nothing while "Count playtime" is off.
 #[derive(Serialize)]
 struct PlaytimePage {
@@ -1321,8 +1429,57 @@ fn set_playtime(state: tauri::State<'_, State>, on: bool) -> Result<(), String> 
     config::save_choices(&choices)?;
     if !on && let Some(home) = playtime::dir() {
         playtime::discard_open(&home);
+        if let Some(recording) = fps::stop(&home) {
+            recording.discard();
+        }
     }
     Ok(())
+}
+
+/// What the "Measure fps" switch and its buttons show (SS).
+#[derive(Serialize)]
+struct FpsPage {
+    on: bool,
+    /// Measuring needs "Count playtime": the numbers are kept with the session.
+    playtime: bool,
+    downloaded: bool,
+    member: bool,
+    active: bool,
+}
+
+async fn fps_work<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work).await.map_err(|e| failed("err.fps.check", e))?
+}
+
+#[tauri::command]
+async fn fps_state(state: tauri::State<'_, State>) -> Result<FpsPage, String> {
+    let (on, playtime) = {
+        let choices = lock(&state.choices);
+        (choices.measure_fps(), choices.count_playtime())
+    };
+    let downloaded = playtime::dir().is_some_and(|home| fps::downloaded(&home));
+    let permission = fps_work(fps::permission).await?;
+    Ok(FpsPage { on, playtime, downloaded, member: permission.member, active: permission.active })
+}
+
+/// The "Measure fps" switch.
+#[tauri::command]
+fn set_measure_fps(state: tauri::State<'_, State>, on: bool) -> Result<(), String> {
+    let mut choices = lock(&state.choices);
+    choices.measure_fps = Some(on);
+    config::save_choices(&choices)
+}
+
+#[tauri::command]
+async fn download_presentmon() -> Result<(), String> {
+    let home = playtime::dir().ok_or_else(|| lang::tr("rt.err.no.folder"))?;
+    fps_work(move || fps::download(&home)).await
+}
+
+/// "Allow measuring" and "Remove permission": Windows asks the player.
+#[tauri::command]
+async fn set_fps_permission(allow: bool) -> Result<(), String> {
+    fps_work(move || fps::set_permission(allow)).await
 }
 
 #[tauri::command]
@@ -1799,6 +1956,11 @@ fn play_now(state: &State, plain: bool) -> Result<u32, String> {
         let pid = started.pid;
         if choices.count_playtime() {
             count_session(state, pid, choices.runtime(), start.name, profile, &game);
+            if choices.measure_fps()
+                && let Some(home) = playtime::dir()
+            {
+                start_recording(state, &home, &start.exe, &game);
+            }
         }
         *run = Some(started);
         *lock(&state.run_name) = run_label(added::find(choices.runtime()), start.name);
@@ -1831,7 +1993,8 @@ fn poll(state: tauri::State<'_, State>, since: usize) -> Poll {
     settle(&state, &mut run);
     let Some(r) = run.as_mut() else {
         let run_name = runtimes::shown_run(&run_name);
-        return Poll { lines, next, running: false, pid: None, exit: None, stopped: false, log: None, run_name, update, runtimes };
+        let measured = state.measured.load(Ordering::Acquire);
+        return Poll { lines, next, running: false, pid: None, exit: None, stopped: false, misfit: None, log: None, run_name, update, runtimes, measured };
     };
     let exit = r.ended();
     let log_path = lock(&r.log).clone();
@@ -1847,16 +2010,53 @@ fn poll(state: tauri::State<'_, State>, since: usize) -> Poll {
         && let Some(home) = playtime::dir()
     {
         playtime::upkeep(&home, log_path.as_deref(), playtime::now());
-        if let Some(game) = playtime::watched_game(&home)
-            && let Err(e) = playtime::track_game(&home, playtime::program_running(&game), playtime::now())
-        {
-            lock(&state.lines).push(failed("line.session.lost", e));
+        if let Some(game) = playtime::watched_game(&home) {
+            track_own_launcher(&state, &home, &game);
         }
     }
+    let misfit = if exit.is_some() { run_misfit(&state, r, &run_name) } else { None };
     let log = shown(log_path);
     let stopped = r.stopped;
     let run_name = runtimes::shown_run(&run_name);
-    Poll { lines, next, running: exit.is_none(), pid: Some(r.pid), exit, stopped, log, run_name, update, runtimes }
+    let measured = state.measured.load(Ordering::Acquire);
+    Poll { lines, next, running: exit.is_none(), pid: Some(r.pid), exit, stopped, misfit, log, run_name, update, runtimes, measured }
+}
+
+/// A build with its own launcher: its session and recording end when the game program closes, and a new
+/// recording waits for the next game.
+fn track_own_launcher(state: &State, home: &Path, game: &str) {
+    let seen = || playtime::read_open(home).is_some_and(|open| open.seen);
+    let was = seen();
+    match playtime::track_game(home, playtime::program_running(game), playtime::now()) {
+        Ok(done) => {
+            if was && !seen() {
+                end_recording(state, home, done, None);
+                if lock(&state.choices).measure_fps() {
+                    start_recording(state, home, Path::new(game), Path::new(game));
+                }
+            }
+        }
+        Err(e) => lock(&state.lines).push(failed("line.session.lost", e)),
+    }
+}
+
+/// An added build's run that ended within seconds with a usage text (WYc): its start command does not fit.
+/// Writes what it printed and a hint to the log, once per run; gives the build's id so the page opens the
+/// Runtimes page at its card.
+fn run_misfit(state: &State, r: &mut launch::Run, label: &str) -> Option<String> {
+    let lasted = r.lasted_settled().filter(|_| !r.misfit_checked)?;
+    r.misfit_checked = true;
+    let id = added::id_of(label);
+    let entry = added::find(&id).filter(|_| added::launcher_exe(&id).is_none())?;
+    let (output, _) = lock(&state.lines).since(r.output_from);
+    let shown = launch::misfit_output(lasted, r.stopped, &output)?;
+    let mut lines = lock(&state.lines);
+    lines.push(lang::trf("run.misfit", &[("name", &entry.repo), ("secs", &lasted.as_secs())]));
+    for line in shown {
+        lines.push(format!("    {line}"));
+    }
+    lines.push(lang::tr("run.misfit.fix"));
+    Some(id)
 }
 
 /// A run ended with an error: one line in `crashes.log` for the Crash page (`-1` stays a code too).
@@ -2009,6 +2209,7 @@ fn main() {
         presets: config::load_presets(config::presets_file()),
         update: update::Shared::default(),
         datamove: datamove::Shared::default(),
+        measured: Arc::default(),
     };
     update::check(&state.update, false);
     restore_vise(&state); // Kira was closed during a run without mods
@@ -2065,6 +2266,7 @@ fn main() {
             set_test_releases,
             install_runtime,
             install_runtime_file,
+            install_zip_runtime,
             remove_runtime,
             add_preview,
             add_build,
@@ -2121,6 +2323,10 @@ fn main() {
             install_update,
             playtime_summary,
             set_playtime,
+            fps_state,
+            set_measure_fps,
+            download_presentmon,
+            set_fps_permission,
             crash_info,
             crash_lookup,
             crash_report,
@@ -2205,7 +2411,7 @@ mod tests {
     /// The command names app.js, changelog.js, console.js and setup.js pass as text to `invoke`, `act` or `profAct`.
     fn page_calls() -> Vec<String> {
         let mut found = Vec::new();
-        for script in ["app.js", "changelog.js", "console.js", "datafolder.js", "setup.js"] {
+        for script in ["app.js", "changelog.js", "console.js", "datafolder.js", "fps.js", "setup.js"] {
             let text = read(&Path::new(env!("CARGO_MANIFEST_DIR")).join("ui").join(script));
             for call in ["invoke('", "act('", "profAct('"] {
                 for (at, _) in text.match_indices(call) {

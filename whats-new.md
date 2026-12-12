@@ -1,7 +1,10 @@
-# 1.4.2
+# 1.4.3
 
-## Darner starts again, playtime counts only the game
+## Fps per session, runtimes from a zip, safer Watcher cards
 
-- Darner (official) starts again. Its new base has no `play` command any more, so PLAY ended with "unrecognized subcommand 'play'". Kira now starts it with `run <game> --console series-x|series-s --execute`. Its picture settings (resolution, DLSS, frame generation) are in its F1 menu in the game, so the Preset field is hidden for Darner.
-- The PLAY page of Darner shows the Console selection (Xbox Series X or S). Before, Kira passed a saved console that could not be changed there.
-- A build with its own launcher, like vodka, counts only the time its game runs. Before, every minute the launcher was open counted as playtime. The session starts when the game program appears and ends when it is gone; time in the launcher's menu and a game under one minute add nothing. Sessions saved earlier stay as they are.
+- New: "Measure fps" (off until you switch it on, in Settings or the setup window). Stats > Playtime then shows average fps and 1 % low for each session and each build, kept apart for runs with and without frame generation. Kira downloads Intel's PresentMon with a button and asks Windows once for the permission to measure; sign out and in once after that. "Remove permission" takes it back.
+- New: "Install from zip" on the Runtimes page installs a finished runtime zip with a `kira-runtime.json`. It is someone else's program that Kira has not checked; Windows Defender scans it.
+- ReVIve, DarlingLucia and kilo-nvidia get their own start commands, and Kira guesses better for other added builds. A start command that does not fit is now said in plain words.
+- A Watcher build without a Windows download says so, and Install is off.
+- A build that was taken offline (copyright notice or terms) has a red note and cannot be installed. An installed one keeps working.
+- A second plugin loader next to VISE is named on the CNF card, the Mods page and PLAY.

@@ -1,0 +1,17 @@
+{
+  "starts": [
+    {
+      "repo": "VictoryX-dev/VictoryX",
+      "start": "\"revive.exe\" --play --console {console}"
+    },
+    {
+      "repo": "Praisser/DarlingLucia",
+      "start": "\"Play-DarlingLucia.cmd\" \"{game_dir}\""
+    },
+    {
+      "repo": "Kiloutre/kilo-nvidia",
+      "start": "\"{program}\"",
+      "env": { "VICTORY_GAME_DIR": "{game_dir}" }
+    }
+  ]
+}

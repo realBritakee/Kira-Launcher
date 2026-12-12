@@ -115,6 +115,14 @@
           </div>
           <div class="su-opt">
             <div class="su-opt-text">
+              <span class="su-opt-name" data-i18n="opt.fps">Measure fps</span>
+              <span class="su-meta" data-i18n="setup.opt.fps.desc">Average fps and 1 % low for each game session, measured with Intel's PresentMon.</span>
+              <div id="su-fps-box" hidden></div>
+            </div>
+            <button class="switch" id="su-fps" type="button" role="switch" aria-checked="false" aria-label="Measure fps" data-i18n-label="opt.fps" disabled><span class="switch-knob"></span></button>
+          </div>
+          <div class="su-opt">
+            <div class="su-opt-text">
               <span class="su-opt-name" data-i18n="setup.opt.mods">Mods</span>
               <span class="su-meta" id="su-mods-text" data-i18n="setup.opt.mods.none">Mods run through VISE, which the Mods page adds once the runtime is installed.</span>
             </div>
@@ -132,6 +140,7 @@
   </footer>
   <script src="i18n.js"></script>
   <script src="datafolder.js"></script>
+  <script src="fps.js"></script>
   <script src="setup.js"></script>
 </body>
 </html>

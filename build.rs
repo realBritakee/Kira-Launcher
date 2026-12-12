@@ -29,6 +29,7 @@ const PAGE: &[&str] = &[
     "setup.html",
     "setup.js",
     "datafolder.js",
+    "fps.js",
     "i18n.js",
     "lang/en.json",
     "lang/de.json",

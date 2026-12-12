@@ -413,7 +413,8 @@ async function start() {
   $('su-rt-other').addEventListener('click', () => { rt.open = !rt.open; drawRuntimes(); });
   $('su-hide').addEventListener('click', (e) => flip(e.currentTarget, 'set_hide_while_playing'));
   $('su-console').addEventListener('click', (e) => flip(e.currentTarget, 'set_console_window'));
-  $('su-playtime').addEventListener('click', (e) => flip(e.currentTarget, 'set_playtime'));
+  const fps = Fps.mount($('su-fps'), $('su-fps-box'), () => $('su-options').classList.add('is-done'));
+  $('su-playtime').addEventListener('click', (e) => flip(e.currentTarget, 'set_playtime').then(fps.refresh));
   $('su-mods').addEventListener('click', (e) => flip(e.currentTarget, 'set_vise', { runtime: rt.chosen }));
   $('su-done').addEventListener('click', () => invoke('setup_done').catch((e) => showError('su-opt-error', e)));
   $('su-back').addEventListener('click', () => showStep(Math.max(0, step - 1)));

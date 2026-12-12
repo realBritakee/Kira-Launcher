@@ -43,6 +43,8 @@ const PAGES = ['play', 'runtimes', 'watcher', 'stats', 'settings', 'cnfset', 'pr
 let pageNow = 'play';
 // Settings > Folders > Kira's data folder (datafolder.js), mounted once the page is wired.
 let dataFolder = null;
+// The "Measure fps" switch in Settings (fps.js).
+let fpsSwitch = null;
 
 function el(tag, cls, text) {
   const node = document.createElement(tag);
@@ -308,7 +310,7 @@ function fillSideList(list, side) {
 function runtimeHint(pick) {
   if (!pick || !pick.ok) return '';
   const a = addedOf(pick.id);
-  if (a) return t('play.hint.added', { repo: a.repo });
+  if (a) return a.zip ? t('play.hint.zip') : t('play.hint.added', { repo: a.repo });
   // CNF Original has no Version field (one build): its NVIDIA note stands under its name.
   if (pick.id === 'cnf' && cardMaker() === 'amd') return `${t(RUNTIME_HINTS.cnf)} ${t('cnf.v.original.nvidia')}`;
   return RUNTIME_HINTS[pick.id] ? t(RUNTIME_HINTS[pick.id]) : '';
@@ -547,6 +549,7 @@ function showRuntimes(list, running) {
   runtimeList = list;
   const working = list.some((r) => ['checking', 'downloading', 'installing'].includes(r.phase));
   $('runtimes-check').disabled = working;
+  $('rt-zip').disabled = working || last.running || busy;
   showRuntimeCards(list);
   showInstallButtons();
 }
@@ -604,10 +607,36 @@ function installText(r) {
   return r.release ? t('rt.install.tag', { tag: r.release.tag }) : t('common.install');
 }
 
+// WP: a build PortWatch lists as taken off GitHub (board.nuked): its card says so and Install stays off.
+function takenDown(repo) {
+  if (!repo || !board || !board.nuked) return null;
+  const key = repo.toLowerCase();
+  return board.nuked.find((n) => n.repo.toLowerCase() === key) || null;
+}
+
+function takenDownNote(n) {
+  const known = { dmca: 'add.taken.dmca', tos: 'add.taken.tos' };
+  const cause = Object.hasOwn(known, n.cause) ? t(known[n.cause]) : n.cause || t('add.taken.other');
+  return t('add.taken.note', { date: n.date ? dayOf(n.date) : '?', cause });
+}
+
 function showInstallButton(id, button) {
   const r = runtimeList.find((x) => x.id === id);
   if (!r && button.dataset.repo) {
+    const gone = takenDown(button.dataset.repo);
+    if (gone) {
+      button.textContent = t('add.taken.down');
+      button.disabled = true;
+      button.title = takenDownNote(gone);
+      return;
+    }
     const waiting = !!button.dataset.wait;
+    if (noDownload.has(button.dataset.repo)) {
+      button.textContent = t('add.no.download');
+      button.disabled = true;
+      button.title = t('add.no.download.title', { repo: button.dataset.repo });
+      return;
+    }
     button.textContent = waiting ? t('common.checking') : t('common.install');
     button.disabled = waiting || last.running || busy;
     button.title = t('rt.add.title', { repo: button.dataset.repo });
@@ -647,8 +676,11 @@ function addButton(repo, name) {
 function cardActions(runtime, links, repo, name) {
   const install = runtime ? installButton(runtime) : addButton(repo, name);
   const buttons = [install, ...links.map((l) => linkButton(l.label, l.url))].filter(Boolean);
+  const gone = runtime ? null : takenDown(repo);
+  if (gone && gone.url) buttons.push(linkButton(t('add.taken.notice'), gone.url));
   if (!buttons.length) return null;
   const actions = el('div', 'lab-actions');
+  if (gone) actions.append(el('span', 'taken-note', takenDownNote(gone)));
   actions.append(...buttons);
   return actions;
 }
@@ -656,6 +688,8 @@ function cardActions(runtime, links, repo, name) {
 // R1: the one prompt before a build is added: its release, the file Kira takes (or a choice when
 // it cannot tell), and that Kira has not checked it. Updates later ask nothing.
 let addPending = null;
+// Repos GitHub showed no Windows download for (WX): their card says so and Install stays off.
+const noDownload = new Set();
 
 async function addFlow(button) {
   button.dataset.wait = '1';
@@ -667,8 +701,9 @@ async function addFlow(button) {
     showError(String(e));
   }
   delete button.dataset.wait;
+  if (preview && preview.no_download) noDownload.add(button.dataset.repo);
   showInstallButtons();
-  if (preview) openAddBox(preview, button.dataset.name);
+  if (preview && !preview.no_download) openAddBox(preview, button.dataset.name);
 }
 
 function openAddBox(p, name) {
@@ -773,7 +808,10 @@ const recommendedCnf = () => BEST_FOR[cardMaker()] || 'larp';
 // RC: one card for every runtime (CNF's four, Darner, ReVIctory and the added builds). CNF's carry their own
 // texts (CNF_TEXT); the others show their name and where they come from.
 const tileText = (r) => RUNTIME_TILES[r.id] || r.name.slice(0, 2);
-const sourceOf = (r) => (r.repo ? `github.com/${r.repo}` : r.page.replace(/^https?:\/\//, '').replace(/\/$/, ''));
+const sourceOf = (r) => {
+  if (r.zip) return t('rt.zip.source');
+  return r.repo ? `github.com/${r.repo}` : r.page.replace(/^https?:\/\//, '').replace(/\/$/, '');
+};
 const pageGroupOf = (r) => (r.added ? 'added' : ({ cnf: 'cnf', larp: 'larp', 'larp-neo': 'larp', 'cnf-amd': 'larp' })[r.id] || 'other');
 
 function runtimeCard(r) {
@@ -793,6 +831,8 @@ function runtimeCard(r) {
   const desc = el('p', 'cnf-desc');
   desc.hidden = !text;
   const state = el('p', 'row-desc');
+  const taken = el('p', 'row-desc is-bad'); // WP: the build was taken off GitHub; it stays installed
+  taken.hidden = true;
   const bar = el('div', 'progress');
   const fill = el('span', 'progress-fill');
   bar.append(fill);
@@ -802,19 +842,20 @@ function runtimeCard(r) {
   settings.addEventListener('click', () => openSettings(r.id));
   const remove = removeButton(r.id);
   // A build from a file updates from a file too: the install button says Play once it is installed.
-  const again = el('button', 'btn', t('rt.from.file'));
+  // RU1: a runtime from a zip updates from a zip too (the manifest's id must be this card's).
+  const again = el('button', 'btn', t(r.zip ? 'rt.zip.update' : 'rt.from.file'));
   again.type = 'button';
   again.hidden = true;
-  again.addEventListener('click', () => act('install_runtime_file', { id: r.id }));
+  again.addEventListener('click', () => act(r.zip ? 'install_zip_runtime' : 'install_runtime_file', { id: r.id }));
   actions.append(settings, again, remove);
   const choices = releaseChoices(r);
   const modLoader = VISE_IDS.includes(r.id) ? viseBox(r.id) : null;
   const start = r.added ? startField(r) : null; // R1: an added build's start command (or its own launcher)
   const path = text ? null : el('span', 'row-path');
-  card.append(head, desc, choices.box, ...(start ? [start.box] : []), state, ...(path ? [path] : []), bar, actions, ...(modLoader ? [modLoader.box] : []));
+  card.append(head, desc, choices.box, ...(start ? [start.box] : []), taken, state, ...(path ? [path] : []), bar, actions, ...(modLoader ? [modLoader.box] : []));
   const group = pageGroupOf(r);
   $(CARD_LIST[r.id] || `${group}-cards`).append(card);
-  return { card, group, find: `${name} ${source}`.toLowerCase(), tile, tags, desc, choices, start, path, state, bar, fill, remove, settings, again, vise: modLoader };
+  return { card, group, find: `${name} ${source}`.toLowerCase(), tile, tags, desc, choices, start, path, state, taken, bar, fill, remove, settings, again, vise: modLoader };
 }
 
 // The tile shows the build's own program icon once the sidebar has loaded it.
@@ -850,6 +891,9 @@ function showRuntimeCards(list) {
     if (ui.start) showStartField(ui.start, r);
     ui.state.textContent = runtimeText(r);
     ui.state.classList.toggle('is-bad', r.phase === 'failed');
+    const gone = r.added && !r.zip ? takenDown(r.repo) : null;
+    ui.taken.hidden = !gone;
+    ui.taken.textContent = gone ? takenDownNote(gone) : '';
     if (ui.path) ui.path.textContent = r.installed ? r.folder : r.page;
     ui.bar.hidden = !working;
     ui.fill.style.width = `${progressShare(r)}%`;
@@ -872,7 +916,7 @@ function showRuntimeCards(list) {
     ui.tags.replaceChildren(...tags);
     ui.remove.hidden = !r.installed || working;
     ui.settings.hidden = !SETTINGS_IDS.includes(id) || !r.installed || working;
-    ui.again.hidden = !FROM_FILE.includes(id) || !r.installed || working;
+    ui.again.hidden = !(FROM_FILE.includes(id) || r.zip) || !r.installed || working;
     ui.again.disabled = last.running || busy;
     ui.remove.textContent = removeLabel(id);
     ui.remove.disabled = last.running || busy;
@@ -1169,6 +1213,8 @@ async function loadBoard(again, refresh) {
     board = await invoke('portwatch', { refresh: !!refresh });
     showBoard();
     if (buildWatch) showBuildWatchList(); // its cards take PortWatch's links of the same runtime
+    showInstallButtons(); // WP: the taken-down marks may have arrived after the cards
+    showRuntimeCards(runtimeList);
   } catch (e) {
     if (!board) $('pw-lead').textContent = t('pw.failed', { error: String(e) });
   }
@@ -1792,13 +1838,24 @@ function setBwFilter(button) {
   showBuildWatchList();
 }
 
+// An added build's start command did not fit (its run ended within seconds with a usage text): the Runtimes
+// page opens at its card; the log says what it printed.
+function showMisfit(id) {
+  showPage('runtimes');
+  const card = document.querySelector(`#page-runtimes [data-id="${CSS.escape(id)}"]`);
+  if (card) card.scrollIntoView({ block: 'center' });
+}
+
 function setRun(p) {
   const started = p.running && !last.running;
   const changed = p.running !== last.running;
   last = { running: p.running, exit: p.exit, stopped: p.stopped, run_name: p.run_name, pid: p.pid };
+  if (p.misfit) showMisfit(p.misfit);
   if (started) setDrawer(true);
   if (changed) updateMedia();
-  if (changed && !p.running) loadPlaytime(); // the session that just ended is in the file by now
+  // The session that just ended is in the file by now; its fps numbers follow a little later.
+  if ((changed && !p.running) || p.measured !== measuredSeen) loadPlaytime();
+  measuredSeen = p.measured;
   if (changed) for (const id of VISE_IDS) loadViseOf(id); // VISE's log and its state (a run without mods switches it)
   if (p.running) refreshViseLog();
   $('preset').disabled = p.running;
@@ -2515,7 +2572,12 @@ function viseStateText(id, info) {
   const version = info.installed.version || t('vise.unknown');
   const power = info.installed.enabled ? t('vise.on') : t('vise.off.state');
   const update = newest && info.installed.version !== newest ? ` · ${t('vise.available', { version: newest })}` : '';
-  return t('vise.installed', { version, power }) + update;
+  return t('vise.installed', { version, power }) + update + otherLoaderText(info.installed);
+}
+
+// WP: ViceASI's DLL beside VISE: a plugin would load twice. Play stays on.
+function otherLoaderText(inst) {
+  return inst.others && inst.others.length ? ` · ${t('vise.other', { files: inst.others.join(', ') })}` : '';
 }
 
 function showViseCard(id) {
@@ -2552,7 +2614,7 @@ function showVisePlay() {
   $('play-plain').hidden = !(inst && inst.enabled);
   if (!inst) return;
   if (!inst.enabled) {
-    line.textContent = last.running ? t('vise.play.off.once') : t('vise.play.off');
+    line.textContent = (last.running ? t('vise.play.off.once') : t('vise.play.off')) + otherLoaderText(inst);
     return;
   }
   const log = vise.log[chosen] || {};
@@ -2561,7 +2623,7 @@ function showVisePlay() {
   else if (log.matched && log.plugins.length) text += ` · ${t('vise.log.loaded', { count: log.plugins.length })}`;
   else if (log.matched) text += ` · ${t('vise.log.noplugins')}`;
   else text += ` · ${t('vise.log.failed', { problem: log.problem || t('vise.log.unknown') })}`;
-  line.textContent = text;
+  line.textContent = text + otherLoaderText(inst);
 }
 
 function showVise() {
@@ -2905,6 +2967,7 @@ function refreshViseLog() {
 
 // ---- Playtime (T1): shown on PLAY, on the save profiles page and on Stats; Settings > Launcher switches it ----
 let playtime = { enabled: true, summary: null };
+let measuredSeen = 0; // how many sessions had their fps numbers when the page last looked
 
 // "12 h 30 min", "45 min": hours, never days.
 function hoursText(secs) {
@@ -2976,9 +3039,22 @@ function showPlaytimeSwitch() {
   $('playtime-switch').setAttribute('aria-checked', String(playtime.enabled));
 }
 
-function playtimeRow(label, value) {
+// "42 fps, 1 % low 19 fps · Frame Gen 2x"; nothing about frame generation when the run's log could not tell.
+function fpsText(m) {
+  const text = t('stats.fps', { avg: Math.round(m.avg), low: Math.round(m.low) });
+  const made = m.frame_gen;
+  if (!made) return text;
+  if (made === 'off') return `${text} · ${t('stats.fps.nofg')}`;
+  if (made === 'part') return `${text} · ${t('stats.fps.partfg')}`;
+  return `${text} · ${t('stats.fps.fg', { n: made.on })}`;
+}
+
+// A label and its value; measured fps stand on their own lines under the value.
+function playtimeRow(label, value, fps = []) {
   const row = el('div', 'detail-row');
-  row.append(el('span', 'detail-label', label), el('span', 'detail-value', value));
+  const cell = el('span', fps.length ? 'detail-value is-stack' : 'detail-value', fps.length ? '' : value);
+  if (fps.length) cell.append(el('span', '', value), ...fps.map((line) => el('span', 'detail-sub', line)));
+  row.append(el('span', 'detail-label', label), cell);
   return row;
 }
 
@@ -2994,7 +3070,8 @@ function showStatsPlaytime() {
   const totals = el('div', 'detail-group');
   totals.append(el('h3', 'detail-head', t('stats.total')), playtimeRow(t('stats.all'), hoursText(sum.total)));
   for (const r of sum.runtimes) {
-    totals.append(playtimeRow(r.label, `${hoursText(r.secs)} · ${t('stats.sessions', { count: r.sessions })}`));
+    const fps = (r.fps || []).map((m) => t('stats.fps.average', { fps: fpsText(m) }));
+    totals.append(playtimeRow(r.label, `${hoursText(r.secs)} · ${t('stats.sessions', { count: r.sessions })}`, fps));
   }
   if (sum.gone) totals.append(playtimeRow(t('stats.deleted'), t('stats.kept', { time: hoursText(sum.gone) })));
   const recent = el('div', 'detail-group');
@@ -3002,9 +3079,10 @@ function showStatsPlaytime() {
   for (const s of sum.recent) {
     let profile = t('stats.noprofile');
     if (s.profile) profile = s.gone ? t('stats.profile.deleted', { name: s.profile }) : s.profile;
-    recent.append(playtimeRow(stamp(s.start * 1000), `${s.label} · ${profile} · ${hoursText(s.secs)}`));
+    recent.append(playtimeRow(stamp(s.start * 1000), `${s.label} · ${profile} · ${hoursText(s.secs)}`, s.fps ? [fpsText(s.fps)] : []));
   }
-  $('playtime-rows').replaceChildren(totals, recent);
+  const measured = sum.runtimes.some((r) => r.fps && r.fps.length);
+  $('playtime-rows').replaceChildren(totals, recent, ...(measured ? [el('p', 'detail-note', t('stats.fps.note'))] : []));
 }
 
 function zipFacts(z) {
@@ -3547,6 +3625,7 @@ function startMedia() {
   $('playtime-switch').addEventListener('click', async () => {
     await act('set_playtime', { on: !playtime.enabled });
     await loadPlaytime();
+    if (fpsSwitch) fpsSwitch.refresh();
   });
   $('hide-switch').addEventListener('click', async () => {
     if (await act('set_hide_while_playing', { on: !hideWhilePlaying }) === undefined) return;
@@ -3798,6 +3877,7 @@ function wire() {
   wireMods();
   wireCrash();
   dataFolder = DataFolder.mount($('data-folder'), () => act('check_runtimes'));
+  fpsSwitch = Fps.mount($('fps-switch'), $('fps-box'));
   $('kira-version').addEventListener('change', () => chooseRuntime($('kira-version').value));
   $('preset').addEventListener('change', () => {
     showPresetHint();
@@ -3819,6 +3899,7 @@ function wire() {
     act('check_runtimes', { ask: true });
     checkVise(true);
   });
+  $('rt-zip').addEventListener('click', () => act('install_zip_runtime', { id: null }));
   $('error-close').addEventListener('click', () => showError(''));
   for (const select of document.querySelectorAll('[data-console]')) {
     select.addEventListener('change', () => chooseConsole(select.value));
@@ -3833,6 +3914,7 @@ function wire() {
     showInfo(await invoke('info'));
     if (dataFolder) dataFolder.refresh();
     loadPlaytime();
+    if (fpsSwitch) fpsSwitch.refresh();
     showPage('play');
   }).catch((e) => showError(String(e)));
   $('open-settings').addEventListener('click', () => openSettings(chosen));

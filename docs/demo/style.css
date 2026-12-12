@@ -274,6 +274,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .detail-label { color: var(--text-2); }
 .detail-value { display: flex; align-items: baseline; gap: 8px; min-width: 0; overflow-wrap: anywhere; user-select: text; }
 .detail-value .dot { transform: translateY(-1px); }
+.detail-value.is-stack { flex-direction: column; align-items: flex-start; gap: 2px; }
+.detail-sub { font-size: 13px; color: var(--text-2); }
 .detail-row.is-ok .dot { background: var(--ok); }
 .detail-row.is-warn .dot { background: var(--warn); }
 .detail-row.is-bad .dot { background: var(--err); }
@@ -302,6 +304,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .df-error { margin: 0; overflow-wrap: anywhere; }
 .df .progress { margin-top: 0; width: 100%; }
 .df-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
+.fps-box { margin-top: 8px; }
+.fps-box[hidden] { display: none; }
+/* With buttons under its text, the fps switch stays beside its name. */
+.row:has(.fps-box:not([hidden])), .su-opt:has(.fps-box:not([hidden])) { align-items: flex-start; }
 .su-data { margin-top: 18px; display: flex; flex-direction: column; gap: 3px; }
 
 /* PortWatch news strip on PLAY: as many 220 px cards as fit right of the title block;
@@ -465,6 +471,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .meter-head span:last-child { color: var(--text-2); margin-left: auto; text-align: right; }
 .meter-box .meter { height: 5px; }
 .lab-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; } /* wraps on narrow windows instead of running out of the card */
+.lab-actions .taken-note { flex: 1 0 100%; font-size: 13px; color: var(--err-text); text-align: right; }
 
 /* Runtimes page: the CNF section (a console choice, one card per build, the one for this card first),
    then the other runtimes as rows. */
@@ -475,7 +482,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .rt-bar .field { margin-top: 0; }
 .rt-search { flex: 1 1 220px; max-width: 320px; }
 .rt-search .set-input { width: 100%; }
-.rt-check { margin-left: auto; }
+.rt-check { margin-left: auto; display: flex; flex-wrap: wrap; gap: 12px; }
 .rt-group[hidden] { display: none; }
 .cnf-cards { display: flex; flex-direction: column; gap: 12px; margin-top: 18px; }
 .cnf-card[hidden] { display: none; }

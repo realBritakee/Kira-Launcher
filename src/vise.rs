@@ -71,6 +71,39 @@ pub struct Installed {
     pub version: Option<String>,
     /// VISE's `xinput1_4.dll` is in place (off: `xinput1_4.dll.off`).
     pub enabled: bool,
+    /// Another plugin loader's DLL beside the program (ViceASI's `dinput8.dll`, `winmm.dll` or
+    /// `version.dll`): plugins would load twice. Empty when none is found.
+    pub others: Vec<String>,
+}
+
+/// The DLL names ViceASI installs under (its README, release v1.1.0).
+const OTHER_LOADERS: [&str; 3] = ["dinput8.dll", "winmm.dll", "version.dll"];
+/// Written in the loader's own file, or in the `ViceASI.ini` that names it.
+const OTHER_LOADER_MARK: &str = "ViceASI";
+/// How much of a DLL is read when looking for the mark.
+const MARK_READ: u64 = 8 * 1024 * 1024;
+
+fn carries_mark(file: &Path) -> bool {
+    use std::io::Read;
+    let Ok(open) = std::fs::File::open(file) else { return false };
+    let mut bytes = Vec::new();
+    if open.take(MARK_READ).read_to_end(&mut bytes).is_err() {
+        return false;
+    }
+    let ascii = OTHER_LOADER_MARK.as_bytes();
+    let wide: Vec<u8> = OTHER_LOADER_MARK.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    [ascii, &wide[..]].iter().any(|mark| bytes.windows(mark.len()).any(|w| w == *mark))
+}
+
+/// ViceASI's DLLs beside the program in `target`: a `ViceASI.ini` there names them all, else a DLL
+/// counts when its bytes carry the loader's name. A `winmm.dll` of any other mod is left alone.
+pub fn other_loaders(target: &Path) -> Vec<String> {
+    let ini = target.join("ViceASI.ini").is_file();
+    let found = |name: &str| {
+        let file = target.join(name);
+        file.is_file() && (ini || carries_mark(&file))
+    };
+    OTHER_LOADERS.into_iter().filter(|name| found(name)).map(str::to_owned).collect()
 }
 
 fn hash(file: &Path) -> Result<String, String> {
@@ -186,7 +219,7 @@ pub fn installed(target: &Path) -> Option<Installed> {
     }
     let version = read_manifest(&target.join(MANIFEST)).map(|m| m.version).filter(|v| !v.is_empty());
     let enabled = target.join(PROXY).is_file() && proxy_is_ours(target, &load_record(target));
-    Some(Installed { version, enabled })
+    Some(Installed { version, enabled, others: other_loaders(target) })
 }
 
 /// Every file of VISE's own in `target` (what Kira wrote, the manifest's bundled plugins and the
@@ -659,12 +692,41 @@ mod tests {
     }
 
     #[test]
+    fn a_second_plugin_loader_is_named_but_another_mods_dll_is_not() {
+        let tmp = Tmp::new("others");
+        let (ini, mark, wide, foreign, none) = (tmp.dir("ini"), tmp.dir("mark"), tmp.dir("wide"), tmp.dir("foreign"), tmp.dir("none"));
+        write(&ini, "dinput8.dll", "any bytes");
+        write(&ini, "ViceASI.ini", "[General]");
+        write(&mark, "winmm.dll", "MZ..ViceASI loader..");
+        let utf16: Vec<u8> = "ViceASI".encode_utf16().flat_map(u16::to_le_bytes).collect();
+        std::fs::write(wide.join("version.dll"), [b"MZ".as_slice(), &utf16].concat()).unwrap();
+        write(&foreign, "winmm.dll", "MZ..some other mod..");
+        write(&foreign, "xinput1_4.dll", "ViceASI is only a word here");
+        assert_eq!(other_loaders(&ini), ["dinput8.dll"], "the ini names the DLLs that are there");
+        assert_eq!(other_loaders(&mark), ["winmm.dll"]);
+        assert_eq!(other_loaders(&wide), ["version.dll"]);
+        assert!(other_loaders(&foreign).is_empty(), "a foreign winmm.dll is not ViceASI");
+        assert!(other_loaders(&none).is_empty());
+        assert!(other_loaders(&tmp.dir("missing").join("nope")).is_empty());
+    }
+
+    #[test]
+    fn installed_lists_the_second_loader() {
+        let tmp = Tmp::new("others-installed");
+        let (root, target) = (tmp.dir("b"), tmp.dir("bin"));
+        bundle(&root, "0.3.2", "a");
+        install(&root, &target).unwrap();
+        write(&target, "winmm.dll", "ViceASI");
+        assert_eq!(installed(&target).unwrap().others, ["winmm.dll"]);
+    }
+
+    #[test]
     fn a_fresh_install_writes_vises_files_and_a_record() {
         let tmp = Tmp::new("fresh");
         let (root, target) = (tmp.dir("b"), tmp.dir("bin"));
         bundle(&root, "0.3.2", "a");
         let got = install(&root, &target).unwrap();
-        assert_eq!(got, Installed { version: Some("0.3.2".into()), enabled: true });
+        assert_eq!(got, Installed { version: Some("0.3.2".into()), enabled: true, others: vec![] });
         assert_eq!(read(&target, PROXY), "proxy-a");
         assert_eq!(read(&target, "plugins/vise-menu.asi"), "menu-a");
         assert!(target.join("mods").join("stream").is_dir());
@@ -815,7 +877,7 @@ mod tests {
         let bin = target.join("bin");
         assert_eq!(read(&bin, "larp.exe"), "new larp");
         assert_eq!(read(&target, "data/save.bin"), "save");
-        assert_eq!(installed(&bin), Some(Installed { version: Some("0.3.2".into()), enabled: true }));
+        assert_eq!(installed(&bin), Some(Installed { version: Some("0.3.2".into()), enabled: true, others: vec![] }));
         assert_eq!(read(&bin, "plugins/third-party.asi"), "theirs");
         assert_eq!(read(&bin, "scripts/own.luau"), "own");
         assert!(!target.with_file_name("rt.old").exists());

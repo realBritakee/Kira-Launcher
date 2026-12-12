@@ -10,7 +10,7 @@ use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 /// No console window for kira.exe or taskkill (the launcher shows the output).
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -54,6 +54,33 @@ pub struct Run {
     pub stopped: bool,
     /// The crash page has been told how this run ended (once per run).
     pub noted: bool,
+    /// Index of the first line this program wrote (what it printed, not what Kira said before).
+    pub output_from: usize,
+    /// When the run began and when it was first seen ended.
+    started: Instant,
+    ended_at: Option<Instant>,
+    /// The "start command does not fit" check has been made (once per run).
+    pub misfit_checked: bool,
+}
+
+/// A run that ends sooner than this and printed a usage text was started with a command that does not fit.
+const QUICK: Duration = Duration::from_secs(10);
+/// Words of a program's usage text or its complaint about the arguments it got.
+const USAGE_WORDS: [&str; 5] = ["usage", "unrecognized", "unknown option", "unknown argument", "unexpected argument"]; // i18n: match
+/// Output lines the message shows.
+const MISFIT_LINES: usize = 5;
+/// How long after its end a run's last output lines are given time to arrive.
+const OUTPUT_WAIT: Duration = Duration::from_millis(250);
+
+/// The first lines of `output` when a run that lasted `ran` and was not stopped printed a usage text
+/// (its start command does not fit); `None` otherwise.
+pub fn misfit_output(ran: Duration, stopped: bool, output: &[String]) -> Option<Vec<String>> {
+    let text: Vec<&String> = output.iter().filter(|l| !l.trim().is_empty()).collect();
+    let says_usage = text.iter().any(|l| {
+        let l = l.to_lowercase();
+        USAGE_WORDS.iter().any(|w| l.contains(w))
+    });
+    (!stopped && ran < QUICK && says_usage).then(|| text.into_iter().take(MISFIT_LINES).cloned().collect())
 }
 
 /// Which file in `dir` is this run's log.
@@ -100,6 +127,7 @@ pub fn start(
         Some(path) => Some(Arc::new(Mutex::new(open_log(path)?))),
         None => None,
     };
+    let output_from = lines.lock().unwrap_or_else(|e| e.into_inner()).next();
     let mut child = cmd.spawn().map_err(|e| file_error("err.start", exe, e))?;
     let pid = child.id();
     if let Some(out) = child.stdout.take() {
@@ -112,17 +140,27 @@ pub fn start(
     if let Some(watch) = watch {
         follow_log(pid, watch, lines.clone(), log.clone());
     }
-    Ok(Run { child, pid, log, stopped: false, noted: false })
+    Ok(Run { child, pid, log, stopped: false, noted: false, output_from, started: Instant::now(), ended_at: None, misfit_checked: false })
 }
 
 impl Run {
     /// `Some(code)` once kira.exe has ended (`-1` without a code).
     pub fn ended(&mut self) -> Option<i32> {
-        match self.child.try_wait() {
+        let code = match self.child.try_wait() {
             Ok(Some(status)) => Some(status.code().unwrap_or(-1)),
             Ok(None) => None,
             Err(_) => Some(-1),
+        };
+        if code.is_some() {
+            self.ended_at.get_or_insert_with(Instant::now);
         }
+        code
+    }
+
+    /// How long the run lasted, once it has been seen ended and its last output lines had time to arrive.
+    pub fn lasted_settled(&self) -> Option<Duration> {
+        let ended = self.ended_at.filter(|t| t.elapsed() >= OUTPUT_WAIT)?;
+        Some(ended - self.started)
     }
 
     /// Ends kira.exe and every process it started, by its process id.
@@ -284,6 +322,21 @@ mod tests {
         assert_eq!(lines.next(), next, "a run's first line is the index before its start");
         let (from_start, _) = lines.since(0);
         assert_eq!(from_start.first().map(String::as_str), Some("10"));
+    }
+
+    #[test]
+    fn a_quick_end_with_a_usage_text_means_the_start_command_does_not_fit() {
+        let out = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let usage = out(&["error: unexpected argument '--play' found", "", "Usage: revive.exe run <EXE>", "a", "b", "c", "d"]);
+        let secs = Duration::from_secs;
+        let shown = misfit_output(secs(1), false, &usage).unwrap();
+        assert_eq!(shown.len(), MISFIT_LINES, "the first lines, without the empty one");
+        assert_eq!(shown[0], "error: unexpected argument '--play' found");
+        assert_eq!(misfit_output(secs(1), false, &out(&["Usage: tool [options]"])).map(|l| l.len()), Some(1), "exit code does not matter");
+        assert_eq!(misfit_output(secs(30), false, &usage), None, "a long run is no misfit");
+        assert_eq!(misfit_output(secs(1), true, &usage), None, "Stop is no misfit");
+        assert_eq!(misfit_output(secs(1), false, &out(&["Loading shaders", "crashed"])), None, "no usage text: a crash");
+        assert_eq!(misfit_output(secs(1), false, &[]), None, "no output");
     }
 
     #[test]

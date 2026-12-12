@@ -35,6 +35,14 @@ pub struct Entry {
     time: u16,
 }
 
+#[cfg(test)]
+impl Entry {
+    /// An entry with only a name, for tests that look at names.
+    pub fn named(name: &str) -> Entry {
+        Entry { name: name.to_owned(), date: 0, time: 0 }
+    }
+}
+
 /// The entries of a zip, read from its central directory (no unpacking).
 pub fn entries(bytes: &[u8]) -> Result<Vec<Entry>, String> {
     const END: &[u8] = b"PK\x05\x06";

@@ -101,6 +101,9 @@ pub struct Choices {
     /// The "Count playtime" switch (T1); missing means on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub playtime: Option<bool>,
+    /// The "Measure fps" switch (SS); missing means off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub measure_fps: Option<bool>,
     /// The "Hide Kira while the game runs" switch (Z1); missing means off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hide_while_playing: Option<bool>,
@@ -155,6 +158,11 @@ impl Choices {
     /// Whether Kira records and shows playtime (T1).
     pub fn count_playtime(&self) -> bool {
         self.playtime != Some(false)
+    }
+
+    /// Whether Kira measures fps while a session is counted (SS).
+    pub fn measure_fps(&self) -> bool {
+        self.measure_fps == Some(true)
     }
 
     /// Whether Kira goes to the tray while the game runs (Z1).
@@ -440,6 +448,7 @@ mod tests {
             builds: BTreeMap::from([("larp".into(), "nvidia".into())]),
             test_releases: BTreeMap::from([("larp".into(), true), ("darner".into(), false)]),
             playtime: Some(false),
+            measure_fps: Some(true),
             hide_while_playing: Some(true),
             console_window: Some(true),
             setup_seen: Some(true),

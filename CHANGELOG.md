@@ -2,6 +2,22 @@
 
 All notable changes to the Kira Launcher. Newest first.
 
+## 1.4.3 - Fps per session, runtimes from a zip, safer Watcher cards
+
+- "Measure fps" (off until chosen; Settings or the setup window): Stats > Playtime shows average fps and 1 % low per
+  session and per build, kept apart by frame generation. Only frames that reached the screen count, generated ones
+  included. Kira downloads Intel's PresentMon 2.6.1 (MIT, checksum checked) with a button, and one Windows prompt
+  adds your account to "Performance Log Users" (sign out and in once; "Remove permission" takes it back). Only the
+  two numbers are kept; the recording is deleted after the game ends.
+- Runtimes page: "Install from zip" installs a finished zip with a `kira-runtime.json` (layout in the README):
+  one question, a Defender scan, then a card with start command, update and remove.
+- Added builds: known start commands for ReVIve, DarlingLucia and kilo-nvidia, a better guess for others, and a
+  message with the program's own output when a start command does not fit.
+- A Watcher card whose repository has no Windows file says "No download on GitHub" and Install is off.
+- A build PortWatch lists as taken offline shows a red note with the notice and cannot be installed; an installed one
+  keeps working.
+- A second plugin loader next to VISE is named on the CNF card, the Mods page and PLAY.
+
 ## 1.4.2 - Darner starts again, playtime counts only the game
 
 - Darner (official) is started with `run <game> --console series-x|series-s --execute`: its new base has no `play`

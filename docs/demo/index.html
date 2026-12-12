@@ -5,7 +5,7 @@
   <meta name="robots" content="noindex">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Kira Launcher</title>
-  <link rel="stylesheet" href="style.css?v=58">
+  <link rel="stylesheet" href="style.css?v=59">
 </head>
 <body>
   <aside class="side" id="side">
@@ -160,7 +160,10 @@
               <button class="chip" type="button" data-style="compact" data-i18n="rt.style.compact">Compact rows</button>
             </div>
           </div>
-          <button class="btn rt-check" id="runtimes-check" type="button" data-i18n="rt.check">Check for updates</button>
+          <div class="rt-check">
+            <button class="btn" id="rt-zip" type="button" data-i18n="rt.zip.button">Install from zip</button>
+            <button class="btn" id="runtimes-check" type="button" data-i18n="rt.check">Check for updates</button>
+          </div>
         </div>
         <p class="lab-empty" id="rt-none" hidden data-i18n="rt.none">No runtime matches this search and filter.</p>
 
@@ -184,7 +187,7 @@
 
         <section class="rt-group" id="rt-group-added" hidden>
           <h3 class="section-title section-next" data-i18n="side.added">Added</h3>
-          <p class="row-desc" data-i18n="rt.added.desc">Builds you installed from a Watcher card. Someone else's programs: Kira only checked GitHub's checksum and had Windows Defender scan them.</p>
+          <p class="row-desc" data-i18n="rt.added.desc">Builds you installed from a Watcher card or a zip file. Someone else's programs: Kira compared GitHub's checksum where there is one and had Windows Defender scan them.</p>
           <div class="cnf-cards" id="added-cards"></div>
         </section>
       </div>
@@ -683,6 +686,14 @@
           </div>
           <div class="row">
             <div class="row-text">
+              <span class="row-name" data-i18n="opt.fps">Measure fps</span>
+              <span class="row-desc" data-i18n="settings.fps.desc">Kira records each game session with Intel's PresentMon and shows average fps and 1 % low on Stats.</span>
+              <div id="fps-box" hidden></div>
+            </div>
+            <button class="switch" id="fps-switch" type="button" role="switch" aria-checked="false" aria-label="Measure fps" data-i18n-label="opt.fps" disabled><span class="switch-knob"></span></button>
+          </div>
+          <div class="row">
+            <div class="row-text">
               <span class="row-name" data-i18n="opt.hide">Hide Kira while the game runs</span>
               <span class="row-desc" data-i18n="settings.hide.desc">After a start Kira's window goes to an icon in the taskbar's notification area. Click it to bring Kira back, or right-click it to stop the game. Kira comes back by itself when the game ends.</span>
             </div>
@@ -830,6 +841,7 @@
   <script src="demo.js"></script>
   <script src="i18n.js?v=3"></script>
   <script src="datafolder.js?v=1"></script>
-  <script src="app.js?v=76"></script>
+  <script src="fps.js?v=1"></script>
+  <script src="app.js?v=82"></script>
 </body>
 </html>

@@ -359,7 +359,7 @@ mod tests {
     }
 
     const PAGES: &[&str] = &["setup.html", "index.html", "changelog.html", "console.html"];
-    const SCRIPTS: &[&str] = &["setup.js", "app.js", "datafolder.js", "i18n.js", "changelog.js", "console.js"];
+    const SCRIPTS: &[&str] = &["setup.js", "app.js", "datafolder.js", "fps.js", "i18n.js", "changelog.js", "console.js"];
 
     #[test]
     fn every_key_the_pages_use_is_in_english() {

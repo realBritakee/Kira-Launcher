@@ -48,6 +48,10 @@ pub struct Added {
     /// The player's tick "This build has its own launcher"; it wins over what Kira found. None: Kira decides.
     #[serde(default)]
     pub own_launcher: Option<bool>,
+    /// It came from a zip the player chose (RU1, `zips.rs`): `repo` is `zip/<manifest id>`, no GitHub
+    /// repository, and no release feed to check.
+    #[serde(default)]
+    pub zip: bool,
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -76,7 +80,7 @@ pub fn list() -> Vec<Added> {
 }
 
 /// Changes the list and writes `runtimes.json`.
-fn store(change: impl FnOnce(&mut Vec<Added>)) -> Result<(), String> {
+pub(crate) fn store(change: impl FnOnce(&mut Vec<Added>)) -> Result<(), String> {
     let mut guard = LIST.lock().unwrap_or_else(|e| e.into_inner());
     let list = guard.get_or_insert_with(|| file().map(|f| read(&f)).unwrap_or_default());
     change(list);
@@ -173,7 +177,7 @@ pub fn set_own_launcher(shared: &Shared, id: &str, on: bool) -> Result<(), Strin
     Ok(())
 }
 
-fn installed_tag(id: &str) -> Option<String> {
+pub(crate) fn installed_tag(id: &str) -> Option<String> {
     exe(id)?;
     let text = std::fs::read_to_string(dir(id)?.join("version.txt")).ok()?;
     Some(text.lines().next().unwrap_or("").trim().to_owned()).filter(|t| !t.is_empty())
@@ -184,7 +188,15 @@ fn guess(id: &str, program: &str) -> Option<String> {
     if program.is_empty() {
         return None;
     }
-    Some(guess_for(&dir(id)?, program, crate::gpu::maker()))
+    let folder = dir(id)?;
+    Some(known_start(&folder, find(id)?.repo.as_str(), program).unwrap_or_else(|| guess_for(&folder, program, crate::gpu::maker())))
+}
+
+/// The start command Kira knows for `repo` (`starts.json`), when its program is in `folder`.
+fn known_start(folder: &Path, repo: &str, program: &str) -> Option<String> {
+    let line = crate::starts::start_for(repo, program)?;
+    command(folder, &line, Path::new(r"C:\game\game.exe"), "series-x").ok()?;
+    Some(line)
 }
 
 /// The Runtimes page's entry of an added build.
@@ -197,12 +209,13 @@ pub fn status(a: &Added) -> Status {
         launcher: found.and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())),
         installed: installed_tag(&id),
         folder: dir(&id).map(|d| d.display().to_string()),
-        page: format!("github.com/{}/releases", a.repo),
+        page: if a.zip { String::new() } else { format!("github.com/{}/releases", a.repo) },
         name,
-        feed: true,
+        feed: !a.zip,
         test_releases: a.test_releases,
         added: true,
-        repo: Some(a.repo.clone()),
+        zip: a.zip,
+        repo: (!a.zip).then_some(a.repo.clone()),
         start: a.start.clone(),
         guess: guess(&id, &a.program),
         id,
@@ -303,6 +316,8 @@ pub struct Preview {
     pub files: Vec<FileInfo>,
     /// The file Kira takes; none when the player picks.
     pub picked: Option<String>,
+    /// The repository has no release with a Windows file (only source code): nothing to install.
+    pub no_download: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, PartialEq)]
@@ -329,7 +344,7 @@ pub fn preview_from(repo: &str, json: &str, maker: Option<Maker>) -> Result<Prev
         Some(r) => (r, false),
         None => match newest(json, true)? {
             Some(r) => (r, true),
-            None => return Err(trf("add.err.no.download", &[("repo", &repo)])),
+            None => return Ok(Preview { id: id_of(repo), repo: repo.to_owned(), no_download: true, ..Preview::default() }),
         },
     };
     let files: Vec<&Asset> = release.assets.iter().filter(|a| windows_file(&a.name)).collect();
@@ -341,6 +356,7 @@ pub fn preview_from(repo: &str, json: &str, maker: Option<Maker>) -> Result<Prev
         tag: release.tag_name.clone(),
         published: release.published_at.clone().unwrap_or_default(),
         test,
+        no_download: false,
     })
 }
 
@@ -365,7 +381,7 @@ pub fn preview(repo: &str) -> Result<Preview, String> {
     if !valid_repo(repo) {
         return Err(trf("add.err.not.repo", &[("repo", &repo)]));
     }
-    if runtimes::source(&id_of(repo)).is_some() {
+    if runtimes::source(&id_of(repo)).is_some() || find(&id_of(repo)).is_some_and(|a| a.zip) {
         return Err(trf("add.err.own", &[("repo", &repo)]));
     }
     let fetched = ask(repo, false);
@@ -421,7 +437,7 @@ pub fn check_from(json: &str, a: &Added, maker: Option<Maker>) -> Checked {
 
 // --- the list of statuses -------------------------------------------------------------------
 
-fn slot(shared: &Shared, id: &str) -> Option<usize> {
+pub(crate) fn slot(shared: &Shared, id: &str) -> Option<usize> {
     let list = shared.lock().unwrap_or_else(|e| e.into_inner());
     list.iter().position(|s| s.added && s.id == id)
 }
@@ -435,6 +451,18 @@ fn set(shared: &Shared, id: &str, change: impl FnOnce(&mut Status)) {
 /// Asks GitHub for added build `id`'s newest release, on its own thread.
 pub fn check_one(shared: &Shared, id: &str, fresh: bool) {
     let Some(a) = find(id) else { return };
+    if a.zip {
+        // No release feed: only the installed version is read again, and a failed install's note is cleared.
+        let installed = installed_tag(id);
+        set(shared, id, |s| {
+            s.installed = installed;
+            if s.phase == Phase::Failed {
+                s.phase = Phase::Checked;
+                s.note = None;
+            }
+        });
+        return;
+    }
     set(shared, id, |s| {
         s.phase = Phase::Checking;
         s.note = None;
@@ -686,7 +714,7 @@ fn program_in(root: &Path, entry: &Added) -> Result<PathBuf, String> {
 
 /// The new version in place: a first install moves in whole; an update copies its files over the
 /// old folder, so the files the build made itself (settings, caches) stay.
-fn place(staged: &Path, target: &Path) -> Result<(), String> {
+pub(crate) fn place(staged: &Path, target: &Path) -> Result<(), String> {
     if !target.exists() {
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent).map_err(|e| file_error("err.create", parent, e))?;
@@ -728,26 +756,33 @@ pub fn remove(shared: &Shared, id: &str) -> Result<(), String> {
 }
 
 /// A relative path that stays inside the build's folder.
-fn inside(path: &str) -> Option<PathBuf> {
+pub(crate) fn inside(path: &str) -> Option<PathBuf> {
     let p = PathBuf::from(path.trim());
     let ok = !path.trim().is_empty() && p.components().all(|c| matches!(c, Component::Normal(_)));
     ok.then_some(p)
 }
 
-/// The package's own start script: a `play*.ps1`, `.cmd` or `.bat` in its top folder, `scripts\` or
-/// `bin\` (victory-bogdy: `scripts\PLAY_AMD.ps1`); with several, the one naming this PC's card maker.
+/// Names a start script begins with, best first: `play` before `start`, `run` and `launch`.
+const SCRIPT_PREFIXES: [&str; 4] = ["play", "start", "run", "launch"];
+
+/// The package's own start script: a `play*`, else a `start*`, `run*` or `launch*` `.ps1`, `.cmd` or
+/// `.bat` in its top folder, `scripts\` or `bin\` (victory-bogdy: `scripts\PLAY_AMD.ps1`); with
+/// several of the best kind, the one naming this PC's card maker.
 fn play_script(root: &Path, maker: Option<Maker>) -> Option<PathBuf> {
-    let mut found: Vec<PathBuf> = Vec::new();
+    let mut found: Vec<(usize, PathBuf)> = Vec::new();
     for sub in ["", "scripts", "bin"] {
         let Ok(entries) = std::fs::read_dir(root.join(sub)) else { continue };
         for entry in entries.flatten().filter(|e| e.path().is_file()) {
             let name = entry.file_name().to_string_lossy().to_lowercase();
             let script = [".ps1", ".cmd", ".bat"].iter().any(|e| name.ends_with(e));
-            if script && name.starts_with("play") {
-                found.push(Path::new(sub).join(entry.file_name()));
+            let rank = SCRIPT_PREFIXES.iter().position(|p| name.starts_with(p));
+            if let (true, Some(rank)) = (script, rank) {
+                found.push((rank, Path::new(sub).join(entry.file_name())));
             }
         }
     }
+    let best = found.iter().map(|(rank, _)| *rank).min()?;
+    let mut found: Vec<PathBuf> = found.into_iter().filter(|(rank, _)| *rank == best).map(|(_, p)| p).collect();
     found.sort();
     if found.len() > 1
         && let Some((_, word)) = MAKER_WORDS.iter().find(|(m, _)| Some(*m) == maker)
@@ -792,9 +827,12 @@ fn script_args(text: &str) -> Vec<String> {
 }
 
 /// Kira's guess at the start command of the build in `root` whose program is `program`: the package's
-/// own play script when it has one, else the program as VIctory forks take it.
+/// own start script when it has one, else the program as it is when it names itself a launcher,
+/// else the program as VIctory forks take it.
 pub fn guess_for(root: &Path, program: &str, maker: Option<Maker>) -> String {
-    let Some(script) = play_script(root, maker) else { return guess_start(program) };
+    let Some(script) = play_script(root, maker) else {
+        return if names_launcher(program) { format!("\"{program}\"") } else { guess_start(program) };
+    };
     let shown = script.display().to_string();
     if !shown.to_lowercase().ends_with(".ps1") {
         return format!("\"{shown}\"");
@@ -802,6 +840,12 @@ pub fn guess_for(root: &Path, program: &str, maker: Option<Maker>) -> String {
     let text = std::fs::read_to_string(root.join(&script)).unwrap_or_default();
     let args = script_args(&text);
     if args.is_empty() { format!("\"{shown}\"") } else { format!("\"{shown}\" {}", args.join(" ")) }
+}
+
+/// The program's own file name says it is a launcher (`vodka-launcher.exe`): it takes no arguments.
+fn names_launcher(program: &str) -> bool {
+    let stem = Path::new(program).file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
+    stem.contains("launcher")
 }
 
 /// Kira's guess at the start command of a build whose program is `program`.
@@ -880,15 +924,23 @@ fn to_adopt(saved: Option<&str>, installed: bool, guess: Option<String>) -> Opti
     guess.filter(|g| !g.trim().is_empty())
 }
 
+/// `saved` is only Kira's earlier VIctory-form guess, and a known command of `repo` differs from it: the
+/// player never wrote it, so the known command replaces it.
+fn is_old_guess(saved: &str, repo: &str, program: &str, now: Option<&str>) -> bool {
+    crate::starts::lookup(repo).is_some() && saved == guess_start(program) && now.is_some_and(|n| n != saved)
+}
+
 /// Saves Kira's guess as added build `id`'s start command when none is saved yet and its program is
 /// there, so PLAY works right after the install; the player can change it on the Runtimes page.
 /// Returns the card's note when it did.
-fn adopt_guess(shared: &Shared, id: &str) -> Option<String> {
+pub(crate) fn adopt_guess(shared: &Shared, id: &str) -> Option<String> {
     let entry = find(id)?;
     if launcher_exe(id).is_some() {
         return None; // its own launcher starts it: no start command to guess
     }
-    let line = to_adopt(entry.start.as_deref(), installed_tag(id).is_some(), guess(id, &entry.program))?;
+    let guess = guess(id, &entry.program);
+    let saved = entry.start.as_deref().filter(|s| !is_old_guess(s, &entry.repo, &entry.program, guess.as_deref()));
+    let line = to_adopt(saved, installed_tag(id).is_some(), guess)?;
     save_start(shared, id, &line).ok()?;
     Some(trf("add.note.guess", &[("line", &line)]))
 }
@@ -998,12 +1050,64 @@ mod tests {
     }
 
     #[test]
+    fn the_fallback_guess_takes_any_start_script_then_a_launcher_program_as_it_is() {
+        let root = std::env::temp_dir().join(format!("kira-added-fallback-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("scripts")).unwrap();
+        std::fs::write(root.join("tool.exe"), b"MZ").unwrap();
+        std::fs::write(root.join("install.cmd"), "echo no").unwrap();
+        assert_eq!(guess_for(&root, "tool.exe", None), guess_start("tool.exe"), "an install script is no start script");
+        std::fs::write(root.join("Run-It.cmd"), "echo run").unwrap();
+        assert_eq!(guess_for(&root, "tool.exe", None), "\"Run-It.cmd\"", "a run script is taken");
+        std::fs::write(root.join("scripts").join("Start.bat"), "echo start").unwrap();
+        assert_eq!(guess_for(&root, "tool.exe", None), r#""scripts\Start.bat""#, "start comes before run");
+        std::fs::write(root.join("play.cmd"), "echo play").unwrap();
+        assert_eq!(guess_for(&root, "tool.exe", None), "\"play.cmd\"", "play comes first");
+        std::fs::remove_file(root.join("play.cmd")).unwrap();
+        std::fs::remove_file(root.join("Run-It.cmd")).unwrap();
+        std::fs::remove_file(root.join("scripts").join("Start.bat")).unwrap();
+        assert_eq!(guess_for(&root, "vodka-launcher.exe", None), "\"vodka-launcher.exe\"", "a launcher takes no arguments");
+        assert!(guess_for(&root, "vodka.exe", None).contains("--console"), "other programs keep the VIctory form");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_known_build_starts_by_its_known_command_while_its_program_is_there() {
+        let root = std::env::temp_dir().join(format!("kira-added-known-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let revive = "VictoryX-dev/VictoryX";
+        assert_eq!(known_start(&root, revive, "revive.exe"), None, "its program is not there yet");
+        std::fs::write(root.join("revive.exe"), b"MZ").unwrap();
+        let line = known_start(&root, revive, "revive.exe").unwrap();
+        assert_eq!(line, r#""revive.exe" --play --console {console}"#);
+        let (exe, args) = command(&root, &line, Path::new(r"C:\g\game.exe"), "series-s").unwrap();
+        assert!(exe.ends_with("revive.exe"));
+        assert_eq!(args, ["--play", "--console", "series-s"]);
+        assert_eq!(known_start(&root, "someone/else", "revive.exe"), None, "an unknown build keeps the guess");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn only_kiras_own_old_guess_is_replaced_by_a_known_command() {
+        let old = guess_start("revive.exe");
+        let new = Some(r#""revive.exe" --play --console {console}"#);
+        let repo = "VictoryX-dev/VictoryX";
+        assert!(is_old_guess(&old, repo, "revive.exe", new), "the VIctory-form guess is Kira's, not the player's");
+        assert!(!is_old_guess("\"revive.exe\" --launch", repo, "revive.exe", new), "the player's own command stays");
+        assert!(!is_old_guess(&old, "someone/else", "revive.exe", new), "no known entry");
+        assert!(!is_old_guess(&old, repo, "revive.exe", Some(&old)), "nothing better to take");
+    }
+
+    #[test]
     fn a_repo_with_only_test_releases_offers_its_newest_and_one_without_windows_files_none() {
         let x = preview_from("VictoryX-dev/VictoryX", VICTORYX, Some(Maker::Amd)).unwrap();
         assert_eq!((x.tag.as_str(), x.test), ("2026.12.08-r8", true));
         assert_eq!(x.picked.as_deref(), Some("VictoryX-AMD-2026.12.08-r8-df9a8bd.zip"));
-        let err = preview_from("Zetsukae/Northstar", NORTHSTAR, Some(Maker::Amd)).unwrap_err();
-        assert!(err.contains("no release with a Windows download"), "{err}");
+        let none = preview_from("Zetsukae/Northstar", NORTHSTAR, Some(Maker::Amd)).unwrap();
+        assert!(none.no_download && none.files.is_empty() && none.tag.is_empty(), "{none:?}");
+        assert_eq!(none.id, "zetsukae-northstar");
+        assert!(!x.no_download);
     }
 
     #[test]

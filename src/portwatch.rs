@@ -71,6 +71,8 @@ pub struct Board {
     pub news: Vec<News>,
     pub headlines: Vec<Press>,
     pub takedowns: Vec<Takedown>,
+    /// Builds taken off GitHub (`nukedBuilds`): their cards say so and Install stays off.
+    pub nuked: Vec<Nuked>,
     /// PortWatch Lab, the race (lab.rs); `None` when it could not be fetched yet.
     pub lab: Option<crate::lab::Lab>,
     pub lab_note: Option<String>,
@@ -141,6 +143,19 @@ pub struct Takedown {
     pub gta6: bool,
     /// Names of the ports on the board that the notice named.
     pub ports: Vec<String>,
+}
+
+/// A build taken off GitHub, from tracker.json's `nukedBuilds`.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Nuked {
+    /// `owner/name` as written.
+    pub repo: String,
+    pub name: String,
+    pub date: String,
+    /// `dmca` (copyright notice) or `tos` (GitHub's terms); anything else is shown as written.
+    pub cause: String,
+    /// The notice, when it is a web link.
+    pub url: Option<String>,
 }
 
 /// One port's place on the scale.
@@ -334,6 +349,13 @@ fn takedown(v: &Value, ports: &[Port]) -> Option<Takedown> {
     })
 }
 
+/// One `nukedBuilds` entry; without a repository (`owner/name`) it cannot mark a card and is skipped.
+fn nuked(v: &Value) -> Option<Nuked> {
+    let repo = Some(text(v, "repo")).filter(|r| r.split('/').count() == 2 && !r.contains(char::is_whitespace))?;
+    let name = Some(text(v, "name")).filter(|n| !n.is_empty()).unwrap_or_else(|| repo.clone());
+    Some(Nuked { name, date: text(v, "at"), cause: text(v, "cause"), url: link(v, "url"), repo })
+}
+
 fn list<T>(root: &Value, key: &str, each: impl Fn(&Value) -> Option<T>) -> Vec<T> {
     root.get(key).and_then(Value::as_array).map(|l| l.iter().filter_map(each).collect()).unwrap_or_default()
 }
@@ -362,7 +384,8 @@ pub fn parse(json: &str) -> Result<Board, String> {
     headlines.sort_by(|a, b| b.date.cmp(&a.date));
     let mut takedowns = list(&root, "dmca", |v| takedown(v, &ports));
     takedowns.sort_by(|a, b| b.date.cmp(&a.date));
-    let mut board = Board { updated: text(&root, "updated"), ports, news, headlines, takedowns, ..Board::default() };
+    let nuked = list(&root, "nukedBuilds", nuked);
+    let mut board = Board { updated: text(&root, "updated"), ports, news, headlines, takedowns, nuked, ..Board::default() };
     headline(&mut board);
     Ok(board)
 }
@@ -462,7 +485,8 @@ fn links(board: &Board) -> impl Iterator<Item = &str> {
     let sources = board.news.iter().flat_map(|n| n.sources.iter().map(|s| s.url.as_str()));
     let press = board.headlines.iter().map(|h| h.url.as_str());
     let lab = board.lab.iter().flat_map(|l| l.builds.iter().flat_map(|b| b.url.as_deref().into_iter().chain(b.site.as_ref().map(|s| s.url.as_str()))));
-    ports.chain(sources).chain(press).chain(board.takedowns.iter().map(|t| t.url.as_str())).chain(lab)
+    let notices = board.nuked.iter().filter_map(|n| n.url.as_deref());
+    ports.chain(sources).chain(press).chain(board.takedowns.iter().map(|t| t.url.as_str())).chain(notices).chain(lab)
 }
 
 pub fn on_board(board: &Board, url: &str) -> bool {
@@ -586,6 +610,28 @@ mod tests {
         let done = serde_json::json!({"loads": 1, "boots": 1, "menu": 1, "world": 1, "playable": 1, "story": 1, "render": 1, "fps": 60, "stability": "stable"});
         assert_eq!(score(&done, &Value::Null, None), Score { score: 100.0, step: 6, tracks: [1.0; 4] });
         assert_eq!(score(&Value::Null, &Value::Null, Some(120.0)).score, 100.0);
+    }
+
+    #[test]
+    fn builds_taken_off_github_come_from_nuked_builds_and_odd_entries_are_skipped() {
+        let json = serde_json::json!({"nukedBuilds": [
+            {"lab": "victory-nvidia", "name": "VIctory-NVIDIA", "repo": "trustno1-coder/VIctory-NVIDIA", "at": "2026-12-01",
+             "cause": "dmca", "url": "https://github.com/github/dmca/blob/master/2026/12/x.md", "last": {"score": 60.6}},
+            {"name": "No repo", "at": "2026-12-01"},
+            {"repo": "no-slash"},
+            {"repo": "a/b/c"},
+            {"repo": "owner/Plain", "cause": "tos", "url": "javascript:alert(1)"},
+            "text", 5, null
+        ]});
+        let b = parse(&json.to_string()).unwrap();
+        assert_eq!(b.nuked.len(), 2);
+        let first = &b.nuked[0];
+        assert_eq!((first.repo.as_str(), first.date.as_str(), first.cause.as_str()), ("trustno1-coder/VIctory-NVIDIA", "2026-12-01", "dmca"));
+        assert_eq!(first.url.as_deref(), Some("https://github.com/github/dmca/blob/master/2026/12/x.md"));
+        let plain = &b.nuked[1];
+        assert_eq!((plain.name.as_str(), plain.cause.as_str(), plain.url.as_deref()), ("owner/Plain", "tos", None));
+        assert!(on_board(&b, first.url.as_deref().unwrap()), "the notice link may be opened");
+        assert!(parse("{}").unwrap().nuked.is_empty());
     }
 
     #[test]

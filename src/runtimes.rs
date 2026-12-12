@@ -278,8 +278,15 @@ pub fn shown_name(src: &Source) -> String {
 }
 
 /// A run's stored name in Kira's language: crashes.log and playtime.json keep the English start name
-/// (or PLAY's English name); an added build's repository and any other name stay as stored.
+/// (or PLAY's English name); an added build's repository and any other name stay as stored. A runtime
+/// from a zip has no repository: its stored `zip/<id>` reads as its manifest's name.
 pub fn shown_run(stored: &str) -> String {
+    if stored.starts_with("zip/")
+        && let Some(a) = crate::added::find(&crate::added::id_of(stored))
+        && !a.name.trim().is_empty()
+    {
+        return a.name.trim().to_owned();
+    }
     SOURCES
         .iter()
         .find(|s| s.name == stored || crate::lang::english(|| tr(s.key)) == stored)
@@ -521,6 +528,8 @@ pub struct Status {
     pub only_test: bool,
     /// A build the player added from a Watcher card (R1, `added.rs`).
     pub added: bool,
+    /// The added build came from a zip the player chose (RU1): no GitHub repo, no release feed.
+    pub zip: bool,
     /// An added build's GitHub repo, `owner/name`.
     pub repo: Option<String>,
     /// An added build's start command as the player saved it (none: Play stays off).

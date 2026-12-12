@@ -32,6 +32,28 @@ pub struct Session {
     /// The save profile the start used; none for builds without profiles.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<String>,
+    /// What "Measure fps" saw (SS); none for a session that was not measured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fps: Option<Measured>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Measured {
+    pub avg: f32,
+    pub low: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame_gen: Option<FrameGen>,
+}
+
+/// Frame generation during a measured session.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FrameGen {
+    Off,
+    /// On the whole time, this many pictures per picture of the game (2, 4).
+    On(u8),
+    /// Switched during the session.
+    Part,
 }
 
 impl Session {
@@ -141,7 +163,7 @@ pub fn track_game(dir: &Path, up: bool, now: u64) -> Result<Option<Session>, Str
     if up {
         return Ok(None);
     }
-    let session = Session { start: was.start, end: now, runtime: was.runtime, label: was.label, profile: was.profile };
+    let session = Session { start: was.start, end: now, runtime: was.runtime, label: was.label, profile: was.profile, fps: None };
     if session.secs() < MIN_SECS {
         return Ok(None);
     }
@@ -197,7 +219,7 @@ fn settle_with(dir: &Path, own: Option<u32>, now: u64, running: impl Fn(&Open) -
     if (open.from_log && open.log.is_none()) || (open.game.is_some() && !open.seen) {
         return Ok(None); // only the launcher's menu was open
     }
-    let session = Session { start: open.start, end, runtime: open.runtime, label: open.label, profile: open.profile };
+    let session = Session { start: open.start, end, runtime: open.runtime, label: open.label, profile: open.profile, fps: None };
     if session.secs() < MIN_SECS {
         return Ok(None);
     }
@@ -205,7 +227,15 @@ fn settle_with(dir: &Path, own: Option<u32>, now: u64, running: impl Fn(&Open) -
     Ok(Some(session))
 }
 
+/// The sessions file is written from the window and from the thread that reads a recording.
+static FILE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn file_lock() -> std::sync::MutexGuard<'static, ()> {
+    FILE.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 fn append(dir: &Path, session: &Session) -> Result<(), String> {
+    let _held = file_lock();
     let path = dir.join(SESSIONS);
     let line = serde_json::to_string(session).map_err(|e| e.to_string())?;
     let mut file = std::fs::OpenOptions::new().create(true).append(true).open(&path).map_err(|e| crate::lang::file_error("err.open", &path, &e))?;
@@ -228,15 +258,26 @@ pub fn rename_profile(dir: &Path, from: &str, to: &str) -> Result<(), String> {
         open.profile = Some(to.to_owned());
         write_open(dir, &open)?;
     }
+    rewrite(dir, |s| {
+        s.profile.as_deref().is_some_and(same).then(|| Session { profile: Some(to.to_owned()), ..s.clone() })
+    })
+}
+
+/// Writes a measurement into the finished session.
+pub fn measured(dir: &Path, session: &Session, fps: Measured) -> Result<(), String> {
+    rewrite(dir, |s| (s == session).then(|| Session { fps: Some(fps), ..s.clone() }))
+}
+
+/// Replaces the session lines `change` answers for; every other line, also an unreadable one, stays.
+fn rewrite(dir: &Path, change: impl Fn(&Session) -> Option<Session>) -> Result<(), String> {
+    let _held = file_lock();
     let path = dir.join(SESSIONS);
     let Ok(text) = std::fs::read_to_string(&path) else { return Ok(()) };
     let mut out = String::new();
     let mut changed = false;
     for line in text.lines() {
-        let moved = serde_json::from_str::<Session>(line).ok().filter(|s| s.profile.as_deref().is_some_and(same));
-        match moved {
-            Some(mut s) => {
-                s.profile = Some(to.to_owned());
+        match serde_json::from_str::<Session>(line).ok().and_then(|s| change(&s)) {
+            Some(s) => {
                 out.push_str(&serde_json::to_string(&s).map_err(|e| e.to_string())?);
                 changed = true;
             }
@@ -274,6 +315,8 @@ pub struct RuntimeTime {
     pub sessions: usize,
     pub last_secs: u64,
     pub last_end: u64,
+    /// The measured sessions' numbers, one per kind of frame generation.
+    pub fps: Vec<Measured>,
 }
 
 #[derive(Debug, Serialize)]
@@ -291,6 +334,26 @@ pub struct Recent {
     pub profile: Option<String>,
     /// The session's profile was deleted since.
     pub gone: bool,
+    pub fps: Option<Measured>,
+}
+
+/// The mean of the measured sessions, weighted by their length, kept apart by frame generation: numbers
+/// with and without it do not compare.
+fn averages(sessions: &[&Session]) -> Vec<Measured> {
+    let mut kinds: Vec<(Option<FrameGen>, f64, f64, f64)> = Vec::new();
+    for s in sessions {
+        let Some(m) = s.fps else { continue };
+        let at = kinds.iter().position(|k| k.0 == m.frame_gen).unwrap_or_else(|| {
+            kinds.push((m.frame_gen, 0.0, 0.0, 0.0));
+            kinds.len() - 1
+        });
+        let weight = s.secs().max(1) as f64;
+        let kind = &mut kinds[at];
+        kind.1 += f64::from(m.avg) * weight;
+        kind.2 += f64::from(m.low) * weight;
+        kind.3 += weight;
+    }
+    kinds.into_iter().map(|(frame_gen, avg, low, weight)| Measured { avg: (avg / weight) as f32, low: (low / weight) as f32, frame_gen }).collect()
 }
 
 impl Summary {
@@ -311,7 +374,7 @@ pub fn summary(sessions: &[Session], profiles: &[String]) -> Summary {
     let mut runtimes: Vec<RuntimeTime> = Vec::new();
     for s in &sorted {
         let at = runtimes.iter().position(|r| r.id == s.runtime).unwrap_or_else(|| {
-            runtimes.push(RuntimeTime { id: s.runtime.clone(), label: String::new(), secs: 0, sessions: 0, last_secs: 0, last_end: 0 });
+            runtimes.push(RuntimeTime { id: s.runtime.clone(), label: String::new(), secs: 0, sessions: 0, last_secs: 0, last_end: 0, fps: Vec::new() });
             runtimes.len() - 1
         });
         let r = &mut runtimes[at];
@@ -319,6 +382,9 @@ pub fn summary(sessions: &[Session], profiles: &[String]) -> Summary {
         r.secs += s.secs();
         r.sessions += 1;
         (r.last_secs, r.last_end) = (s.secs(), s.end);
+    }
+    for r in &mut runtimes {
+        r.fps = averages(&sorted.iter().copied().filter(|s| s.runtime == r.id).collect::<Vec<_>>());
     }
     runtimes.sort_by_key(|r| std::cmp::Reverse(r.secs));
     let exists = |name: &str| profiles.iter().any(|p| p.eq_ignore_ascii_case(name));
@@ -341,6 +407,7 @@ pub fn summary(sessions: &[Session], profiles: &[String]) -> Summary {
             label: s.label.clone(),
             profile: s.profile.clone(),
             gone: s.profile.as_deref().is_some_and(|p| !exists(p)),
+            fps: s.fps,
         })
         .collect();
     Summary { total: sorted.iter().map(|s| s.secs()).sum(), runtimes, profiles: by_profile, gone, recent }
@@ -537,7 +604,42 @@ mod tests {
     }
 
     fn session(runtime: &str, label: &str, start: u64, mins: u64, profile: Option<&str>) -> Session {
-        Session { start, end: start + mins * 60, runtime: runtime.into(), label: label.into(), profile: profile.map(str::to_owned) }
+        Session { start, end: start + mins * 60, runtime: runtime.into(), label: label.into(), profile: profile.map(str::to_owned), fps: None }
+    }
+
+    #[test]
+    fn a_measurement_is_written_into_its_session_only() {
+        let dir = test_dir("measured");
+        let (first, second) = (session("larp", "LarpCity", T, 10, None), session("larp", "LarpCity", T + 10_000, 10, None));
+        append(&dir, &first).unwrap();
+        append(&dir, &second).unwrap();
+        let fps = Measured { avg: 42.0, low: 18.5, frame_gen: Some(FrameGen::On(2)) };
+        measured(&dir, &second, fps).unwrap();
+        let all = load(&dir);
+        assert_eq!((all[0].fps, all[1].fps), (None, Some(fps)));
+        let text = std::fs::read_to_string(dir.join(SESSIONS)).unwrap();
+        assert!(text.contains(r#""frame_gen":{"on":2}"#) && !text.lines().next().unwrap().contains("fps"), "{text}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_builds_average_is_weighted_by_length_and_kept_apart_by_frame_generation() {
+        let run = |start, mins, avg, frame_gen| Session {
+            fps: Some(Measured { avg, low: avg / 2.0, frame_gen }),
+            ..session("larp", "LarpCity", start, mins, None)
+        };
+        let all = [
+            run(T, 10, 30.0, Some(FrameGen::Off)),
+            run(T + 10_000, 30, 50.0, Some(FrameGen::Off)),
+            run(T + 20_000, 10, 80.0, Some(FrameGen::On(2))),
+            session("larp", "LarpCity", T + 30_000, 90, None),
+        ];
+        let sum = summary(&all, &[]);
+        assert_eq!(
+            sum.runtimes[0].fps,
+            [Measured { avg: 45.0, low: 22.5, frame_gen: Some(FrameGen::Off) }, Measured { avg: 80.0, low: 40.0, frame_gen: Some(FrameGen::On(2)) }],
+        );
+        assert_eq!((sum.recent[0].fps, sum.recent[1].fps), (None, all[2].fps), "an unmeasured session shows nothing");
     }
 
     #[test]
