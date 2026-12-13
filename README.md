@@ -21,8 +21,8 @@ Kira's own copies again.
   installs a runtime, and sets the main options. Settings > Launcher > "Run setup again" opens it later.
 - **Play**: start the game with the runtime you picked, with your save profile.
 - **Runtimes**: install, update and remove runtimes. CNF, Darner and ReVIctory are the main ones; other builds
-  with releases can be added from the Watcher or from a [GitHub link](#add-from-a-github-link), or a finished zip
-  installed ([layout](#runtime-zip-layout)). Each runtime's settings can be changed in the launcher, with an
+  with releases can be added from the Watcher or from a [GitHub link](#add-from-a-github-link), or any runtime zip
+  installed ([how](#runtime-zip-layout)). Each runtime's settings can be changed in the launcher, with an
   analysis that suggests values for your PC.
 - **Keys**: change a runtime's keys and mouse buttons by pressing them, in its settings. Kira writes into the
   runtime's own key file.
@@ -82,10 +82,16 @@ Windows Defender scans the result, which does not replace a review of the code.
 
 ## Runtime zip layout
 
-On the Runtimes page, **Install from zip** installs a finished runtime from a zip file. The zip holds a file
-named `kira-runtime.json` at its top, or in the one folder at its top. Kira reads it, shows what it found and says
-the program is someone else's and unchecked before it installs anything. Windows Defender scans the files first.
-A zip without this file is refused.
+On the Runtimes page, **Install from zip** installs a finished runtime from any zip file. Kira shows what it
+found and says the program is someone else's and unchecked before it installs anything. Windows Defender scans
+the files first.
+
+Nothing has to be added to the zip. Kira takes the name and version from the file name (`MyRuntime-1.2.zip`), finds
+the program, and uses the package's own start script (`play.cmd` or similar) when it has one. Such a script runs in
+its own window, so you can answer its questions. A newer zip with the same name updates the runtime.
+
+Runtime makers can add a file named `kira-runtime.json` at the zip's top, or in the one folder at its top, to set
+these things themselves:
 
 ```json
 {

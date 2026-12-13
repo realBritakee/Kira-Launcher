@@ -1,11 +1,12 @@
-//! A runtime from a zip (RU1): the player chooses a finished zip that holds `kira-runtime.json`, and Kira
-//! installs it as a runtime card. The manifest (format 1) names the runtime, its version, its program and,
-//! optionally, its start command. It is stored as an added build (`added.rs`) with `zip` set, so its card,
+//! A runtime from a zip (RU1): the player chooses a finished zip and Kira installs it as a runtime card.
+//! An optional `kira-runtime.json` (format 1) names the runtime, its version, its program and its start
+//! command; without it Kira takes the name and version from the zip's file name and finds the program and
+//! start script as for an added build. It is stored as an added build (`added.rs`) with `zip` set, so its card,
 //! start command, own-launcher tick, removal and PLAY entry are the ones of an added build. Nothing is
 //! built from source here, nothing is downloaded, and there is no checksum (the file is local): Windows
 //! Defender scans the unpacked zip, and Kira says before the install that the program is unchecked.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
@@ -36,12 +37,14 @@ pub struct Manifest {
     pub own_launcher: Option<bool>,
 }
 
-/// What a chosen zip holds: its manifest and the folder inside the zip the manifest sits in.
+/// What a chosen zip holds: its manifest and the folder inside the zip the runtime sits in.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Peek {
     pub manifest: Manifest,
     /// "" at the top, else `<folder>/`.
     pub prefix: String,
+    /// The zip has no `kira-runtime.json`: Kira made the manifest from the zip's names.
+    pub plain: bool,
 }
 
 /// The runtime id a manifest id gets.
@@ -91,31 +94,41 @@ fn safe_name(name: &str) -> bool {
     !name.is_empty() && !name.starts_with('/') && !name.contains(':') && !name.split('/').any(|part| part == "..")
 }
 
-/// The folder of the manifest in `list` ("" or `<folder>/`), after every name was checked.
-fn locate(list: &[Entry]) -> Result<String, String> {
+/// The folder of the manifest in `list` ("" or `<folder>/`), after every name was checked; `None`
+/// without a manifest.
+fn locate(list: &[Entry]) -> Result<Option<String>, String> {
     if let Some(bad) = list.iter().find(|e| !safe_name(&e.name)) {
         return Err(trf("zip.err.unsafe", &[("name", &bad.name)]));
     }
     fn one_folder(name: &str) -> Option<&str> {
         name.strip_suffix(MANIFEST).filter(|p| p.is_empty() || (p.ends_with('/') && p.matches('/').count() == 1))
     }
-    list.iter()
-        .filter_map(|e| one_folder(&e.name))
-        .min_by_key(|p| p.len())
-        .map(str::to_owned)
-        .ok_or_else(|| tr("zip.err.no.manifest"))
+    Ok(list.iter().filter_map(|e| one_folder(&e.name)).min_by_key(|p| p.len()).map(str::to_owned))
 }
 
-/// Reads the manifest of `zip` and checks that its program is in the zip, without unpacking the rest.
-pub fn peek(zip: &Path) -> Result<Peek, String> {
-    let bytes = std::fs::read(zip).map_err(|e| file_error("err.read", zip, e))?;
-    let list = entries(&bytes)?;
-    let prefix = locate(&list)?;
-    let member = format!("{prefix}{MANIFEST}");
+/// A new folder name in the temp folder for one look into a zip.
+fn scratch() -> PathBuf {
     static CALLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let temp = std::env::temp_dir().join(format!("kira-zip-peek-{}-{call}", std::process::id()));
     let _ = std::fs::remove_dir_all(&temp);
+    temp
+}
+
+/// What `zip` holds, without unpacking it all: its manifest, or what Kira reads from its names.
+pub fn peek(zip: &Path) -> Result<Peek, String> {
+    let bytes = std::fs::read(zip).map_err(|e| file_error("err.read", zip, e))?;
+    let list = entries(&bytes)?;
+    match locate(&list)? {
+        Some(prefix) => with_manifest(zip, &list, prefix),
+        None => without_manifest(zip, &list),
+    }
+}
+
+/// Reads the manifest of `zip` and checks that its program is in the zip.
+fn with_manifest(zip: &Path, list: &[Entry], prefix: String) -> Result<Peek, String> {
+    let member = format!("{prefix}{MANIFEST}");
+    let temp = scratch();
     let text = runtimes::untar(zip, &[member.as_str()], &temp).and_then(|()| {
         let file = temp.join(&member);
         let size = std::fs::metadata(&file).map_err(|e| file_error("err.read", &file, e))?.len();
@@ -130,7 +143,122 @@ pub fn peek(zip: &Path) -> Result<Peek, String> {
     if !list.iter().any(|e| e.name.to_lowercase() == wanted) {
         return Err(trf("zip.err.no.program", &[("program", &manifest.program)]));
     }
-    Ok(Peek { manifest, prefix })
+    Ok(Peek { manifest, prefix, plain: false })
+}
+
+/// The one folder all of the zip's files sit in (`<folder>/`), else "".
+fn top_folder(list: &[Entry]) -> String {
+    let first = list.first().and_then(|e| e.name.split_once('/')).map(|(folder, _)| format!("{folder}/"));
+    first.filter(|folder| list.iter().all(|e| e.name.starts_with(folder.as_str()))).unwrap_or_default()
+}
+
+/// A version's text at the start of `text`: digits, with `.` or `-` only between two digits.
+fn version_length(text: &str) -> usize {
+    let bytes = text.as_bytes();
+    let digit = |i: usize| bytes.get(i).is_some_and(u8::is_ascii_digit);
+    let mut end = 0;
+    while digit(end) || (end > 0 && matches!(bytes.get(end), Some(b'.' | b'-')) && digit(end + 1)) {
+        end += 1;
+    }
+    end
+}
+
+/// `GimzzyLarpV4.7` is ("GimzzyLarp", "4.7"): the file name's last `v1.2` or `-1.2`, and the name
+/// without it. A browser's ` (2)` of a second download is dropped.
+fn name_and_version(stem: &str) -> (String, Option<String>) {
+    let separator = |c: char| matches!(c, '-' | '_' | ' ' | '.' | '(' | ')');
+    let stem = match stem.rsplit_once(" (") {
+        Some((name, n)) if n.strip_suffix(')').is_some_and(|n| n.parse::<u32>().is_ok()) => name,
+        _ => stem,
+    };
+    let mut found: Option<(usize, usize, usize)> = None; // name's end, version's start and end
+    let mut at = 0;
+    while at < stem.len() {
+        let length = version_length(&stem[at..]);
+        if length == 0 {
+            at += stem[at..].chars().next().map_or(1, char::len_utf8);
+            continue;
+        }
+        let (start, end) = (at, at + length);
+        at = end;
+        let dotted = stem[start..end].contains('.') || stem[start..end].contains('-');
+        if stem[end..].chars().next().is_some_and(|c| !separator(c)) {
+            continue;
+        }
+        let before = &stem[..start];
+        let cut = match before.strip_suffix(['v', 'V']) {
+            Some(rest) if rest.is_empty() || rest.ends_with(separator) || before.ends_with('V') || dotted => Some(rest.len()),
+            _ if before.ends_with(separator) && (dotted || end == stem.len()) => Some(start),
+            _ => None,
+        };
+        if let Some(cut) = cut {
+            found = Some((cut, start, end));
+        }
+    }
+    let Some((cut, start, end)) = found else { return (stem.trim_matches(separator).to_owned(), None) };
+    let parts = [stem[..cut].trim_matches(separator), stem[end..].trim_matches(separator)];
+    let name = parts.iter().filter(|p| !p.is_empty()).copied().collect::<Vec<_>>().join("-");
+    (name, Some(stem[start..end].to_owned()))
+}
+
+/// The runtime id of a zip without a manifest: the name's letters and digits, so `GIMZZY-larp` and
+/// `GimzzyLarp` are the same runtime.
+fn id_from(name: &str) -> String {
+    let id: String = name.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).take(40).collect();
+    if id.len() >= 3 { id } else { format!("runtime{id}") }
+}
+
+/// Reads a zip without a manifest: name and version from its file name (else the date of its newest
+/// file), the program and the start command as for an added build.
+fn without_manifest(zip: &Path, list: &[Entry]) -> Result<Peek, String> {
+    let prefix = top_folder(list);
+    let stem = zip.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let (mut name, version) = name_and_version(&stem);
+    if name.is_empty() {
+        name = if prefix.is_empty() { stem.clone() } else { prefix.trim_end_matches('/').to_owned() };
+    }
+    let name: String = name.chars().take(60).collect();
+    let version = version.unwrap_or_else(|| list.iter().map(Entry::day).max().unwrap_or_default());
+    let id = id_from(&name);
+    let installed = added::find(&runtime_id(&id)).filter(|a| a.zip).map(|a| a.program).unwrap_or_default();
+    let entry = Added { repo: format!("zip/{id}"), program: installed, ..Added::default() };
+    let temp = scratch();
+    let found = look_into(zip, list, &prefix, &entry, &temp);
+    let _ = std::fs::remove_dir_all(&temp);
+    let (program, start) = found?;
+    let manifest = Manifest { format: 1, id, name, version, program, start: Some(start), own_launcher: None };
+    Ok(Peek { manifest, prefix, plain: true })
+}
+
+/// The program and start command of a zip without a manifest. `temp` gets empty files with the zip's
+/// program and script names, which is all the two guesses look at; only a `.ps1` start script is
+/// unpacked, for the parameters it asks for.
+fn look_into(zip: &Path, list: &[Entry], prefix: &str, entry: &Added, temp: &Path) -> Result<(String, String), String> {
+    let tree = temp.join("tree");
+    for found in list {
+        let Some(name) = found.name.strip_prefix(prefix) else { continue };
+        let lower = name.to_lowercase();
+        if ![".exe", ".ps1", ".cmd", ".bat"].iter().any(|e| lower.ends_with(e)) {
+            continue;
+        }
+        let path = tree.join(name);
+        let folder = path.parent().unwrap_or(&tree);
+        std::fs::create_dir_all(folder).map_err(|e| file_error("err.create", folder, e))?;
+        std::fs::write(&path, b"").map_err(|e| file_error("err.write", &path, e))?;
+    }
+    let program = added::program_in(&tree, entry).map_err(|_| tr("zip.err.no.exe"))?;
+    let maker = crate::gpu::maker();
+    let script = added::play_script(&tree, maker).filter(|s| s.extension().is_some_and(|e| e.eq_ignore_ascii_case("ps1")));
+    if let Some(script) = script {
+        let member = format!("{prefix}{}", script.display().to_string().replace('\\', "/"));
+        let unpacked = temp.join("script");
+        runtimes::untar(zip, &[member.as_str()], &unpacked)?;
+        let from = unpacked.join(&member);
+        std::fs::copy(&from, tree.join(&script)).map_err(|e| file_error("err.copy", &from, e))?;
+    }
+    let program = program.display().to_string();
+    let start = added::guess_for(&tree, &program, maker);
+    Ok((program, start))
 }
 
 /// The version's numbers (`1.2.10` is 1, 2, 10), for comparing two versions.
@@ -199,6 +327,7 @@ fn entry_for(zip: &Path, peek: &Peek, before: Option<&Added>) -> Added {
         own_launcher: before.and_then(|b| b.own_launcher).or(m.own_launcher),
         zip: true,
         built: None,
+        window: peek.plain,
     }
 }
 
@@ -264,8 +393,6 @@ mod tests {
         Entry::named(name)
     }
 
-    use std::path::PathBuf;
-
     #[test]
     fn a_good_manifest_is_read_and_cleaned() {
         let m = parse(GOOD).unwrap();
@@ -300,12 +427,12 @@ mod tests {
     #[test]
     fn the_manifest_is_found_at_the_top_or_one_folder_down_only() {
         let at = |names: &[&str]| locate(&names.iter().map(|n| entry(n)).collect::<Vec<_>>());
-        assert_eq!(at(&["kira-runtime.json", "my.exe"]), Ok(String::new()));
-        assert_eq!(at(&["pack/kira-runtime.json", "pack/my.exe"]), Ok("pack/".to_owned()));
-        assert_eq!(at(&["pack/kira-runtime.json", "kira-runtime.json"]), Ok(String::new()), "the top one wins");
-        assert!(at(&["a/b/kira-runtime.json"]).is_err(), "two folders down is not looked at");
-        assert!(at(&["my.exe", "readme.txt"]).is_err());
-        assert!(at(&["xkira-runtime.json"]).is_err(), "only the exact file name");
+        assert_eq!(at(&["kira-runtime.json", "my.exe"]), Ok(Some(String::new())));
+        assert_eq!(at(&["pack/kira-runtime.json", "pack/my.exe"]), Ok(Some("pack/".to_owned())));
+        assert_eq!(at(&["pack/kira-runtime.json", "kira-runtime.json"]), Ok(Some(String::new())), "the top one wins");
+        assert_eq!(at(&["a/b/kira-runtime.json"]), Ok(None), "two folders down is not looked at");
+        assert_eq!(at(&["my.exe", "readme.txt"]), Ok(None));
+        assert_eq!(at(&["xkira-runtime.json"]), Ok(None), "only the exact file name");
     }
 
     #[test]
@@ -333,7 +460,7 @@ mod tests {
 
     #[test]
     fn the_players_start_command_and_tick_stay_on_an_update() {
-        let peek = Peek { manifest: parse(GOOD).unwrap(), prefix: String::new() };
+        let peek = Peek { manifest: parse(GOOD).unwrap(), prefix: String::new(), plain: false };
         let before = Added { repo: "zip/my-runtime".into(), start: Some("\"mine.exe\"".into()), own_launcher: Some(true), zip: true, ..Added::default() };
         let updated = entry_for(Path::new(r"C:\x\my.zip"), &peek, Some(&before));
         assert_eq!((updated.start.as_deref(), updated.own_launcher), (Some("\"mine.exe\""), Some(true)));
@@ -467,13 +594,72 @@ mod tests {
     #[test]
     fn a_zip_without_the_manifest_or_the_program_is_refused() {
         let dir = temp("refuse");
-        let none = pack(&dir, &[("bin/my.exe", MZ)]);
-        assert_eq!(peek(&none), Err(tr("zip.err.no.manifest")));
+        let none = pack(&dir, &[("readme.txt", b"x")]);
+        assert_eq!(peek(&none), Err(tr("zip.err.no.exe")));
         let m = manifest("1.0.0");
         let no_exe = pack(&temp("refuse2"), &[("kira-runtime.json", m.as_bytes()), ("readme.txt", b"x")]);
         assert_eq!(peek(&no_exe), Err(trf("zip.err.no.program", &[("program", &"bin\\my.exe")])));
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(temp("refuse2"));
+    }
+
+    #[test]
+    fn name_and_version_come_from_the_file_name() {
+        for (stem, name, version) in [
+            ("GimzzyLarpV4.7", "GimzzyLarp", Some("4.7")),
+            ("GIMZZY-larp-V4.5.1", "GIMZZY-larp", Some("4.5.1")),
+            ("larp-amd-4.6 (2)", "larp-amd", Some("4.6")),
+            ("tool-v1.3.0-amd", "tool-amd", Some("1.3.0")),
+            ("my runtime 2", "my runtime", Some("2")),
+            ("nightly-2026-12-13", "nightly", Some("2026-12-13")),
+            ("GTA6-tool-v2", "GTA6-tool", Some("2")),
+            ("tool-x64", "tool-x64", None),
+            ("rev2", "rev2", None),
+            ("my-runtime", "my-runtime", None),
+        ] {
+            assert_eq!(name_and_version(stem), (name.to_owned(), version.map(str::to_owned)), "{stem}");
+        }
+    }
+
+    #[test]
+    fn an_id_is_made_from_the_name_and_always_allowed() {
+        assert_eq!(id_from("GIMZZY-larp"), id_from("GimzzyLarp"));
+        for name in ["GimzzyLarp", "a", "", "日本", &"long name ".repeat(9)] {
+            assert!(valid_id(&id_from(name)), "{name}: {}", id_from(name));
+        }
+    }
+
+    #[test]
+    fn a_zip_without_a_manifest_is_read_from_its_names() {
+        let dir = temp("plain");
+        let packed = pack(&dir, &[("Kira Test V1.2/bin/larp.exe", MZ), ("Kira Test V1.2/play.cmd", b"@echo off"), ("Kira Test V1.2/play-quick.cmd", b"@echo off")]);
+        let zip = dir.join("KiraTestOnlyV1.2.zip");
+        std::fs::rename(packed, &zip).unwrap();
+        let p = peek(&zip).unwrap();
+        assert!(p.plain);
+        assert_eq!(p.prefix, "Kira Test V1.2/");
+        let m = &p.manifest;
+        assert_eq!((m.id.as_str(), m.name.as_str(), m.version.as_str()), ("kiratestonly", "KiraTestOnly", "1.2"));
+        assert_eq!((m.program.as_str(), m.start.as_deref()), ("bin\\larp.exe", Some("\"play.cmd\"")));
+        assert!(entry_for(&zip, &p, None).window, "its script opens in its own window");
+        let target = dir.join("runtimes").join("zip-kiratestonly");
+        unpack_into(&zip, &p, &target, &|_| Ok(()), &|_| {}).unwrap();
+        assert!(target.join("play.cmd").is_file() && target.join("bin").join("larp.exe").is_file());
+        assert_eq!(std::fs::read_to_string(target.join("version.txt")).unwrap(), "1.2");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_zip_without_a_version_takes_its_newest_files_day_and_a_script_its_parameters() {
+        let dir = temp("plain-ps1");
+        let script = b"param([string]$GameDir)";
+        let zip = pack(&dir, &[("tool.exe", MZ), ("play.ps1", script)]);
+        let p = peek(&zip).unwrap();
+        assert_eq!(p.prefix, "");
+        assert_eq!(p.manifest.start.as_deref(), Some("\"play.ps1\" -GameDir \"{game_dir}\""));
+        let day = &p.manifest.version;
+        assert!(day.len() == 10 && day.starts_with("20") && day.matches('-').count() == 2, "{day}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The zip the runtime template's `make-zip.ps1` makes installs: `KIRA_TEMPLATE_ZIP=<path> cargo test

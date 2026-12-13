@@ -126,7 +126,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* pages */
 .page { position: relative; flex: 1; min-height: 0; }
 .page[hidden] { display: none; }
-.page-rows { overflow: auto; padding: var(--top-h) 48px 40px 56px; }
+/* The scrolling box starts below the title bar, so nothing shows through behind the top menu. */
+.page-rows { overflow: auto; margin-top: var(--top-h); padding: 0 48px 40px 56px; }
 .column { max-width: 860px; }
 .page-title { font-family: var(--f-brand); font-size: 32px; font-weight: 700; margin-top: 16px; }
 .page-lead { margin-top: 10px; color: var(--text-2); font-size: 15px; }

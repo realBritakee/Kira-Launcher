@@ -55,6 +55,10 @@ pub struct Added {
     /// Kira built it from the repository's source (GL2, `fork_build.rs`): a newer commit is its update.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub built: Option<Built>,
+    /// A zip without `kira-runtime.json`: a start script of its own opens in its own window, since
+    /// such scripts may ask questions.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub window: bool,
 }
 
 /// What a built-from-source runtime was built from.
@@ -227,6 +231,16 @@ fn known_start(folder: &Path, repo: &str, program: &str) -> Option<String> {
     Some(line)
 }
 
+/// An added build's repository page; a zip has none.
+fn repo_link(a: &Added) -> Option<String> {
+    (!a.zip).then(|| format!("https://github.com/{}", a.repo))
+}
+
+/// `url` is the repository page of an added build: a link its card shows.
+pub fn project_link(url: &str) -> bool {
+    list().iter().any(|a| repo_link(a).as_deref() == Some(url))
+}
+
 /// The Runtimes page's entry of an added build.
 pub fn status(a: &Added) -> Status {
     let id = id_of(&a.repo);
@@ -248,6 +262,7 @@ pub fn status(a: &Added) -> Status {
         added: true,
         zip: a.zip,
         fault: crate::fork_build::fault(&a.repo),
+        links: repo_link(a).into_iter().map(|url| runtimes::Link { label: "GitHub".to_owned(), url }).collect(), // i18n: name
         repo: (!a.zip).then_some(a.repo.clone()),
         start: a.start.clone(),
         guess: guess(&id, &a.program),
@@ -780,7 +795,7 @@ const FAMILY: [&str; 3] = ["darner.exe", "larp.exe", "victory.exe"];
 
 /// The program of a staged build: the one installed before when it is still there; else a known
 /// family's program; else the one named like the repo; else the shallowest.
-fn program_in(root: &Path, entry: &Added) -> Result<PathBuf, String> {
+pub(crate) fn program_in(root: &Path, entry: &Added) -> Result<PathBuf, String> {
     if let Some(before) = inside(&entry.program).filter(|p| root.join(p).is_file()) {
         return Ok(before);
     }
@@ -860,9 +875,10 @@ const SCRIPT_PREFIXES: [&str; 4] = ["play", "start", "run", "launch"];
 
 /// The package's own start script: a `play*`, else a `start*`, `run*` or `launch*` `.ps1`, `.cmd` or
 /// `.bat` in its top folder, `scripts\` or `bin\` (victory-bogdy: `scripts\PLAY_AMD.ps1`); with
-/// several of the best kind, the one naming this PC's card maker.
-fn play_script(root: &Path, maker: Option<Maker>) -> Option<PathBuf> {
-    let mut found: Vec<(usize, PathBuf)> = Vec::new();
+/// several of the best kind, the one naming this PC's card maker, else the plain one (`play.cmd`
+/// before `play-quick.cmd`).
+pub(crate) fn play_script(root: &Path, maker: Option<Maker>) -> Option<PathBuf> {
+    let mut found: Vec<(usize, bool, PathBuf)> = Vec::new();
     for sub in ["", "scripts", "bin"] {
         let Ok(entries) = std::fs::read_dir(root.join(sub)) else { continue };
         for entry in entries.flatten().filter(|e| e.path().is_file()) {
@@ -870,13 +886,15 @@ fn play_script(root: &Path, maker: Option<Maker>) -> Option<PathBuf> {
             let script = [".ps1", ".cmd", ".bat"].iter().any(|e| name.ends_with(e));
             let rank = SCRIPT_PREFIXES.iter().position(|p| name.starts_with(p));
             if let (true, Some(rank)) = (script, rank) {
-                found.push((rank, Path::new(sub).join(entry.file_name())));
+                let longer = name.rsplit_once('.').is_none_or(|(stem, _)| stem != SCRIPT_PREFIXES[rank]);
+                found.push((rank, longer, Path::new(sub).join(entry.file_name())));
             }
         }
     }
-    let best = found.iter().map(|(rank, _)| *rank).min()?;
-    let mut found: Vec<PathBuf> = found.into_iter().filter(|(rank, _)| *rank == best).map(|(_, p)| p).collect();
-    found.sort();
+    let best = found.iter().map(|(rank, ..)| *rank).min()?;
+    found.retain(|(rank, ..)| *rank == best);
+    found.sort_by(|a, b| (a.1, &a.2).cmp(&(b.1, &b.2)));
+    let found: Vec<PathBuf> = found.into_iter().map(|(.., p)| p).collect();
     if found.len() > 1
         && let Some((_, word)) = MAKER_WORDS.iter().find(|(m, _)| Some(*m) == maker)
         && let Some(own) = found.iter().find(|p| p.to_string_lossy().to_lowercase().contains(word))
@@ -1007,6 +1025,38 @@ pub fn command(folder: &Path, line: &str, game: &Path, console: &str) -> Result<
     ps.push(exe.display().to_string());
     ps.extend(args);
     Ok((crate::package::powershell(), ps))
+}
+
+/// Added build `id` starts by a script of a zip without a manifest: it gets its own window.
+pub fn own_window(id: &str) -> bool {
+    find(id).is_some_and(|a| a.window && a.start.as_deref().is_some_and(starts_a_script) && launcher_exe(id).is_none())
+}
+
+/// The start command `line` runs a script, not a program.
+fn starts_a_script(line: &str) -> bool {
+    let first = words(line).into_iter().next().unwrap_or_default().to_lowercase();
+    [".cmd", ".bat", ".ps1"].iter().any(|e| first.ends_with(e))
+}
+
+/// The file some packages' scripts read the game's folder from (their own setup writes it).
+const GAME_DIR_FILE: &str = "game-dir.txt";
+
+/// Writes `game-dir.txt` into `folder` when one of the package's scripts reads it, so the player does
+/// not have to run the package's own setup.
+pub fn write_game_dir(folder: &Path, game: &Path) -> Result<(), String> {
+    let reads = ["", "scripts", "bin"].iter().any(|sub| {
+        std::fs::read_dir(folder.join(sub)).into_iter().flatten().flatten().any(|e| {
+            let name = e.file_name().to_string_lossy().to_lowercase();
+            [".ps1", ".cmd", ".bat"].iter().any(|x| name.ends_with(x))
+                && std::fs::read_to_string(e.path()).is_ok_and(|text| text.contains(GAME_DIR_FILE))
+        })
+    });
+    let Some(dir) = game.parent().filter(|_| reads) else { return Ok(()) };
+    let dir = dir.display().to_string();
+    // Windows PowerShell reads a file without a byte-order mark as ANSI: mark it when the path needs it.
+    let mark = if dir.is_ascii() { "" } else { "\u{feff}" };
+    let file = folder.join(GAME_DIR_FILE);
+    std::fs::write(&file, format!("{mark}{dir}\r\n")).map_err(|e| file_error("err.write", &file, e))
 }
 
 /// The guess an installed added build takes as its start command: only while none is saved.
@@ -1215,6 +1265,47 @@ mod tests {
         let off = Added { test_releases: false, ..a };
         let found = check_from(VICTORYX, &off, Some(Maker::Amd));
         assert!(found.only_test && found.release.unwrap_err().contains("only as test releases"));
+    }
+
+    #[test]
+    fn a_card_links_its_repository_and_a_zip_has_no_link() {
+        let added = Added { repo: "m0rsec/vodka-amd".into(), ..Added::default() };
+        assert_eq!(repo_link(&added).as_deref(), Some("https://github.com/m0rsec/vodka-amd"));
+        let zip = Added { repo: "zip/gimzzylarp".into(), zip: true, ..Added::default() };
+        assert_eq!(repo_link(&zip), None);
+        for id in ["darner", "revictory"] {
+            let source = runtimes::source(id).unwrap();
+            assert!(source.links.iter().all(|(_, url)| url.ends_with("/releases") && runtimes::project_link(url)), "{id}");
+            assert_eq!(source.links.len(), 1, "{id}");
+        }
+    }
+
+    #[test]
+    fn the_plain_start_script_wins_over_its_variants() {
+        let root = std::env::temp_dir().join(format!("kira-added-test-{}-scripts", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        for name in ["play-quick.cmd", "play-safe.cmd", "play.cmd"] {
+            std::fs::write(root.join(name), "").unwrap();
+        }
+        assert_eq!(play_script(&root, Some(Maker::Amd)), Some(PathBuf::from("play.cmd")));
+        assert!(starts_a_script("\"play.cmd\"") && starts_a_script("play.ps1 -x") && !starts_a_script("\"a.exe\" run"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_game_folder_file_is_written_only_when_a_script_reads_it() {
+        let root = std::env::temp_dir().join(format!("kira-added-test-{}-game-dir", std::process::id()));
+        std::fs::create_dir_all(root.join("bin")).unwrap();
+        let file = root.join(GAME_DIR_FILE);
+        std::fs::write(root.join("play.cmd"), "rem nothing").unwrap();
+        write_game_dir(&root, Path::new(r"D:\GTA6\game.exe")).unwrap();
+        assert!(!file.exists());
+        std::fs::write(root.join("bin").join("launch.ps1"), "Join-Path $here 'game-dir.txt'").unwrap();
+        write_game_dir(&root, Path::new(r"D:\GTA6\game.exe")).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "D:\\GTA6\r\n");
+        write_game_dir(&root, Path::new("D:\\Spiele\\Gr\u{fc}n\\game.exe")).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "\u{feff}D:\\Spiele\\Gr\u{fc}n\r\n");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

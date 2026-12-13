@@ -74,7 +74,7 @@ pub const SOURCES: [Source; 6] = [
         layer_files: false,
         nvidia_asset: None,
         package: false,
-        links: &[],
+        links: &[("Releases", "https://git.gtahub.st/TrustNo1/Darner/releases")], // i18n: name
     },
     Source {
         id: "revictory",
@@ -87,7 +87,7 @@ pub const SOURCES: [Source; 6] = [
         layer_files: false,
         nvidia_asset: None,
         package: false,
-        links: &[],
+        links: &[("Releases", "https://github.com/ReTerryDavis/ReVIctory/releases")], // i18n: name
     },
     // LarpCity, a fork of CNF (gamingwithhomie/larp, then larpcity/larp on GitHub). Kira called it
     // "Original CNF" until its own posts said it is a fork (2026-12-07); id and folder stay "larp".

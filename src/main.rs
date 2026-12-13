@@ -775,7 +775,7 @@ async fn install_runtime_file(window: tauri::Window, state: tauri::State<'_, Sta
     Ok(true)
 }
 
-/// Installs a runtime from a zip the player picks (RU1): the zip holds `kira-runtime.json`. The player is
+/// Installs a runtime from a zip the player picks (RU1), with or without `kira-runtime.json`. The player is
 /// told what Kira read from it and that the program is unchecked; an older version than the installed one
 /// says so. `id` is the card an update was started from: another zip's runtime is refused there.
 #[tauri::command]
@@ -809,7 +809,7 @@ async fn install_zip_runtime(window: tauri::Window, state: tauri::State<'_, Stat
     Ok(true)
 }
 
-/// What Kira read from the zip's manifest, and the one question before it installs someone else's program.
+/// What Kira read from the zip, and the one question before it installs someone else's program.
 fn zip_accepted(window: &tauri::Window, peek: &zips::Peek) -> bool {
     let m = &peek.manifest;
     let before = zips::installed_before(peek);
@@ -1426,6 +1426,9 @@ fn added_start(id: &str, game: &Path, series_s: bool) -> Result<Start, String> {
         return Ok(own_launcher_start(&entry.repo, exe, folder, id));
     }
     let line = entry.start.ok_or_else(|| lang::tr("err.start.missing"))?;
+    if entry.zip {
+        added::write_game_dir(&folder, game)?;
+    }
     let (exe, args) = added::command(&folder, &line, game, if series_s { "series-s" } else { "series-x" })?;
     let env = starts::env_for(&entry.repo, &line, &entry.program, game);
     let said = format!("> [{}] {}", entry.repo, line);
@@ -2050,8 +2053,12 @@ fn play_now(state: &State, plain: bool) -> Result<u32, String> {
         if let Some(note) = start.note {
             lock(&state.lines).push(note);
         }
-        let started =
-            launch::start(&start.exe, &start.args, start.cwd.as_deref(), &start.env, start.watch, start.save, &state.lines)?;
+        let started = if added::own_window(choices.runtime()) {
+            lock(&state.lines).push(lang::tr("run.note.window"));
+            launch::start_in_window(&start.exe, &start.args, start.cwd.as_deref(), &start.env, &state.lines)?
+        } else {
+            launch::start(&start.exe, &start.args, start.cwd.as_deref(), &start.env, start.watch, start.save, &state.lines)?
+        };
         let profile = playing.as_ref().map(|(_, name)| name.clone());
         if let Some((id, name)) = playing
             && let Err(e) = profiles_root().and_then(|root| profiles::mark_playing(&root, id, &name))

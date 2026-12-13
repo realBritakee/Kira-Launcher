@@ -2,6 +2,17 @@
 
 All notable changes to the Kira Launcher. Newest first.
 
+## 1.4.6 - Install any runtime from a zip
+
+- "Install from zip" takes any zip; a `kira-runtime.json` inside it is no longer required. Without one, Kira takes
+  the name and version from the file name, finds the program and the package's start script (`play.cmd` or similar),
+  shows them and asks before it installs. Windows Defender scans the files first.
+- A runtime installed this way runs its start script in its own window, so you can answer its questions. When the
+  package reads the game's folder from `game-dir.txt`, Kira writes it.
+- A newer zip with the same name updates the runtime.
+- Darner and ReVIctory cards have a "Releases" button; builds you added from GitHub have a "GitHub" button.
+- Fixed: pages no longer scroll through behind the menu at the top.
+
 ## 1.4.5 - Change your keys in Kira
 
 - A runtime's settings have a "Keys" section: click a key and press the new one (keyboard, mouse buttons, and the

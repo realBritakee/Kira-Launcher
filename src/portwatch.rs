@@ -497,7 +497,7 @@ pub fn on_board(board: &Board, url: &str) -> bool {
 /// (PortWatch's board, BuildWatch's list or the two sites under the refresh button).
 pub fn open_link(url: &str) -> Result<(), String> {
     let on_pw = SHOWN.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|b| on_board(b, url));
-    let known = on_pw || SITES.contains(&url) || crate::buildwatch::shown(url) || crate::runtimes::project_link(url);
+    let known = on_pw || SITES.contains(&url) || crate::buildwatch::shown(url) || crate::runtimes::project_link(url) || crate::added::project_link(url);
     if web_link(url).is_none() || !known {
         return Err(tr("pw.err.link"));
     }

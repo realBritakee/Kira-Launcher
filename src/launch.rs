@@ -14,6 +14,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 /// No console window for kira.exe or taskkill (the launcher shows the output).
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
 /// Lines kept for the page; older ones are dropped.
 const KEEP: usize = 5_000;
 
@@ -106,23 +107,8 @@ pub fn start(
     save: Option<PathBuf>,
     lines: &Arc<Mutex<Lines>>,
 ) -> Result<Run, String> {
-    let mut cmd = Command::new(exe);
-    // No larp switch taken over from the shell Kira was started in (CNF's launch.ps1 clears them too):
-    // only the ones `env` names.
-    for (name, _) in std::env::vars_os() {
-        if name.to_string_lossy().to_ascii_uppercase().starts_with("LARP_") {
-            cmd.env_remove(&name);
-        }
-    }
-    cmd.args(args)
-        .envs(env.iter().map(|(k, v)| (k, v)))
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .creation_flags(CREATE_NO_WINDOW);
-    if let Some(dir) = cwd {
-        cmd.current_dir(dir);
-    }
+    let mut cmd = command(exe, args, cwd, env);
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).creation_flags(CREATE_NO_WINDOW);
     let file = match &save {
         Some(path) => Some(Arc::new(Mutex::new(open_log(path)?))),
         None => None,
@@ -141,6 +127,39 @@ pub fn start(
         follow_log(pid, watch, lines.clone(), log.clone());
     }
     Ok(Run { child, pid, log, stopped: false, noted: false, output_from, started: Instant::now(), ended_at: None, misfit_checked: false })
+}
+
+/// Starts `exe` in a console window of its own, for a script that asks the player questions. Kira
+/// does not read its output.
+pub fn start_in_window(
+    exe: &Path,
+    args: &[String],
+    cwd: Option<&Path>,
+    env: &[(String, String)],
+    lines: &Arc<Mutex<Lines>>,
+) -> Result<Run, String> {
+    let mut cmd = command(exe, args, cwd, env);
+    cmd.creation_flags(CREATE_NEW_CONSOLE);
+    let output_from = lines.lock().unwrap_or_else(|e| e.into_inner()).next();
+    let child = cmd.spawn().map_err(|e| file_error("err.start", exe, e))?;
+    let (pid, log) = (child.id(), Arc::new(Mutex::new(None)));
+    Ok(Run { child, pid, log, stopped: false, noted: false, output_from, started: Instant::now(), ended_at: None, misfit_checked: false })
+}
+
+fn command(exe: &Path, args: &[String], cwd: Option<&Path>, env: &[(String, String)]) -> Command {
+    let mut cmd = Command::new(exe);
+    // No larp switch taken over from the shell Kira was started in (CNF's launch.ps1 clears them too):
+    // only the ones `env` names.
+    for (name, _) in std::env::vars_os() {
+        if name.to_string_lossy().to_ascii_uppercase().starts_with("LARP_") {
+            cmd.env_remove(&name);
+        }
+    }
+    cmd.args(args).envs(env.iter().map(|(k, v)| (k, v)));
+    if let Some(dir) = cwd {
+        cmd.current_dir(dir);
+    }
+    cmd
 }
 
 impl Run {

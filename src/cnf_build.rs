@@ -35,6 +35,13 @@ pub struct Entry {
     time: u16,
 }
 
+impl Entry {
+    /// The day the zip carries for this file, as `2026-12-13`.
+    pub fn day(&self) -> String {
+        format!("{:04}-{:02}-{:02}", 1980 + (self.date >> 9), (self.date >> 5) & 15, self.date & 31)
+    }
+}
+
 #[cfg(test)]
 impl Entry {
     /// An entry with only a name, for tests that look at names.
