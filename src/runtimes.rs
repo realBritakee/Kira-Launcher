@@ -1311,6 +1311,17 @@ pub fn revictory_home() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("revictory"))
 }
 
+/// The save profile chosen in ReVIctory's own launcher (`save_profile=` in its `launcher.txt`), when it
+/// is not the default one: the game then saves there, not in the folder Kira's profile is linked to.
+pub fn revictory_own_profile() -> Option<String> {
+    own_profile(&std::fs::read_to_string(revictory_home()?.join("launcher.txt")).ok()?)
+}
+
+fn own_profile(launcher_txt: &str) -> Option<String> {
+    let name = launcher_txt.lines().find_map(|l| l.trim().strip_prefix("save_profile="))?.trim();
+    (!name.is_empty() && !name.eq_ignore_ascii_case(crate::profiles::DEFAULT)).then(|| name.to_owned())
+}
+
 /// ReVIctory's log folder (its launcher writes `play-<time>.log` there when logging is on).
 pub fn revictory_logs() -> Option<PathBuf> {
     revictory_home().map(|d| d.join("logs"))
@@ -1728,6 +1739,14 @@ mod tests {
            {"name":"larp-v1.3.0-amd-windows-amd-UPDATE.zip","size":18224564,"browser_download_url":"https://l/130-amd.zip"},
            {"name":"larp-v1.3.0-linux-linux-UPDATE.zip","size":18298467,"browser_download_url":"https://l/130-linux.zip"},
            {"name":"larp-v1.3.0-windows-UPDATE.zip","size":17728411,"browser_download_url":"https://l/130-nv.zip"}]}]"#;
+
+    #[test]
+    fn revictorys_own_save_profile_is_read_from_its_launcher_file() {
+        assert_eq!(own_profile("exe=x\nsave_profile=Second run \nkbm=1"), Some("Second run".into()));
+        assert_eq!(own_profile("save_profile=\nkbm=1"), None);
+        assert_eq!(own_profile("save_profile=default"), None);
+        assert_eq!(own_profile("kbm=1"), None);
+    }
 
     #[test]
     fn larpcity_comes_from_its_github_repository() {

@@ -19,11 +19,13 @@ Kira's own copies again.
 
 - **Setup**: on the first start a short setup finds the game on your drives, checks your PC, suggests and
   installs a runtime, and sets the main options. Settings > Launcher > "Run setup again" opens it later.
-- **Play**: start the game with the runtime you picked, with your save profile.
+- **Play**: start the game with the runtime you picked, with your save profile. LarpCity, CNF, Darner and ReVIctory
+  share the save profiles.
 - **Runtimes**: install, update and remove runtimes. CNF, Darner and ReVIctory are the main ones; other builds
   with releases can be added from the Watcher or from a [GitHub link](#add-from-a-github-link), or any runtime zip
-  installed ([how](#runtime-zip-layout)). Each runtime's settings can be changed in the launcher, with an
-  analysis that suggests values for your PC.
+  installed ([how](#runtime-zip-layout)).
+- **Settings per runtime**: LarpCity, CNF and Darner have a settings page in the launcher; for the CNF builds,
+  an analysis suggests values for your PC.
 - **Keys**: change a runtime's keys and mouse buttons by pressing them, in its settings. Kira writes into the
   runtime's own key file.
 - **Watcher**: how far the community projects are, from PortWatch's public data.

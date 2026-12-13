@@ -15,6 +15,10 @@ Kira installs runtimes made by others. They are their authors' work and under th
 - Darner by [TrustNo1](https://git.gtahub.st/TrustNo1/Darner)
 - ReVIctory by [ReTerryDavis](https://github.com/ReTerryDavis/ReVIctory)
 
+`ui/darner-icon.png` is Darner's program icon (`apps/darner/darner.ico`) and `ui/revictory-icon.png` is
+ReVIctory's (`apps/victory/assets/icon.ico`), both from GPL-3.0 projects and scaled to 64 px; they belong to
+their authors.
+
 The Watcher page reads [PortWatch](https://portwatch-vi.xyz)'s public tracker data.
 
 ## Fonts

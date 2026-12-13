@@ -877,14 +877,14 @@ fn tools_agreed(window: &tauri::Window, name: &str) -> bool {
     answer == rfd::MessageDialogResult::Ok
 }
 
-/// The CNF builds that have a settings page (L1c-1).
-const CNF_BUILDS: [&str; 3] = ["cnf", "larp", "cnf-amd"];
+/// The builds that have a settings page (L1c-1; Darner since DS2). ReVIctory reads no settings.ini.
+const SETTINGS_BUILDS: [&str; 4] = ["cnf", "larp", "cnf-amd", "darner"];
 
-fn cnf_folder(id: &str) -> Result<PathBuf, String> {
-    if !CNF_BUILDS.contains(&id) {
+fn settings_folder(id: &str) -> Result<PathBuf, String> {
+    if !SETTINGS_BUILDS.contains(&id) {
         return Err(lang::trf("err.no.settings.page", &[("id", &id)]));
     }
-    runtimes::source(id).and_then(runtimes::dir).ok_or_else(no_localappdata)
+    data_folder(id).ok_or_else(no_localappdata)
 }
 
 /// The variables Kira's own start sets for build `id`, without those a settings.ini row covers
@@ -904,7 +904,7 @@ struct Place {
 }
 
 fn settings_place(state: &State, id: &str) -> Result<Place, String> {
-    let build = cnf_folder(id)?;
+    let build = settings_folder(id)?;
     let root = profiles_root()?;
     if id == "larp" {
         for line in take_old_larp(&root)? {
@@ -925,6 +925,13 @@ fn settings_page(state: &State, id: &str) -> Result<settings::Page, String> {
     let place = settings_place(state, id)?;
     let mut page = settings::page(id, &place.dir, &place.undo, runtimes::exe(id).is_some(), &kira_env(id, &place.dir))?;
     page.profile = place.profile;
+    if id == "darner"
+        && let Some(home) = runtimes::darner_home()
+    {
+        // No file yet: the menu has saved nothing.
+        let saved = std::fs::read_to_string(home.join("darner-settings.txt")).unwrap_or_default();
+        settings::mark_menu(&mut page, &settings::menu_vars(&saved));
+    }
     Ok(page)
 }
 
@@ -1040,11 +1047,11 @@ async fn analyze_cnf_settings(state: tauri::State<'_, State>, id: String) -> Res
 #[tauri::command]
 fn apply_analysis(state: tauri::State<'_, State>, id: String, changes: Vec<settings::Change>) -> Result<settings::Page, String> {
     settings_free(&state)?;
-    cnf_folder(&id)?;
+    settings_folder(&id)?;
     let root = saves_free(&state)?;
     let current = lock(&state.choices).profile(&root);
     let (name, _) = profiles::analyzer_profile(&root, &current)?;
-    for (build, _, folder) in cnf_builds() {
+    for (build, _, folder) in save_builds() {
         profiles::fill_settings(&root, &name, build, &folder)?;
     }
     let (dir, undo) = (profiles::settings_dir(&root, &name, &id), profiles::undo_dir(&root, &name, &id));
@@ -1053,17 +1060,52 @@ fn apply_analysis(state: tauri::State<'_, State>, id: String, changes: Vec<setti
     settings_page(&state, &id)
 }
 
-/// The builds that share the save profiles (L1c-2): runtime id and label, CNF AMD first (its saves
+/// The builds that share the save profiles (L1c-2, DS1): runtime id and label, CNF AMD first (its saves
 /// become Default on first use).
-const SAVE_BUILDS: [(&str, &str); 4] =
-    [("cnf-amd", "CNF AMD"), ("larp", "LarpCity"), ("cnf", "CNF Original"), ("larp-neo", "LarpCity Neo")];
+const SAVE_BUILDS: [(&str, &str); 6] = [
+    ("cnf-amd", "CNF AMD"),
+    ("larp", "LarpCity"),
+    ("cnf", "CNF Original"),
+    ("larp-neo", "LarpCity Neo"),
+    ("darner", "Darner"),
+    ("revictory", "ReVIctory"),
+];
 
-/// Each build's id, label and folder.
-fn cnf_builds() -> Vec<(&'static str, &'static str, PathBuf)> {
+/// The builds that keep their data outside Kira's folder and can be started without Kira.
+const OWN_DATA: [&str; 2] = ["darner", "revictory"];
+
+/// The folder that holds build `id`'s `data\<title>`: the build's own data folder for Darner and
+/// ReVIctory, else its folder in Kira.
+fn data_folder(id: &str) -> Option<PathBuf> {
+    match id {
+        "darner" => runtimes::darner_home(),
+        "revictory" => runtimes::revictory_home(),
+        _ => runtimes::source(id).and_then(runtimes::dir),
+    }
+}
+
+/// Each build's id, label and data folder. Data outside Kira is touched only for a runtime installed
+/// through Kira.
+fn save_builds() -> Vec<(&'static str, &'static str, PathBuf)> {
     SAVE_BUILDS
         .iter()
-        .filter_map(|&(id, label)| Some((id, label, runtimes::source(id).and_then(runtimes::dir)?)))
+        .filter(|(id, _)| !OWN_DATA.contains(id) || runtimes::exe(id).is_some())
+        .filter_map(|&(id, label)| Some((id, label, data_folder(id)?)))
         .collect()
+}
+
+/// Darner's and ReVIctory's save links are pointed at the chosen profile again (`profiles::follow`).
+fn follow_profile(state: &State) {
+    let Ok(root) = profiles_root() else { return };
+    if !root.join(profiles::DEFAULT).is_dir() {
+        return;
+    }
+    let name = lock(&state.choices).profile(&root);
+    for (_, _, folder) in save_builds().into_iter().filter(|(id, ..)| OWN_DATA.contains(id)) {
+        if let Err(e) = profiles::follow(&root, &name, &folder) {
+            lock(&state.lines).push(e);
+        }
+    }
 }
 
 fn profiles_root() -> Result<PathBuf, String> {
@@ -1074,7 +1116,7 @@ fn profiles_root() -> Result<PathBuf, String> {
 /// line per thing it did.
 fn ready_profiles(root: &Path) -> Result<Vec<String>, String> {
     let mut did = take_old_larp(root)?;
-    let builds = cnf_builds();
+    let builds = save_builds();
     let fresh = !root.join(profiles::DEFAULT).is_dir();
     let labelled: Vec<(&str, PathBuf)> = builds.iter().map(|(_, label, folder)| (*label, folder.clone())).collect();
     did.extend(profiles::first_use(root, &labelled, profiles::old_kira().as_deref())?);
@@ -1116,7 +1158,7 @@ fn settle(state: &State, run: &mut Option<launch::Run>) {
     }
     let Ok(root) = profiles_root() else { return };
     let Some((id, name)) = profiles::playing(&root) else { return };
-    let folder = SAVE_BUILDS.iter().find(|(b, _)| *b == id).and_then(|_| runtimes::source(&id).and_then(runtimes::dir));
+    let folder = SAVE_BUILDS.iter().find(|(b, _)| *b == id).and_then(|_| data_folder(&id));
     let kept = match folder {
         Some(folder) => profiles::settings_out(&root, &name, &id, &folder),
         None => Err(lang::trf("line.not.cnf", &[("id", &id)])),
@@ -1185,12 +1227,16 @@ fn save_profiles(state: tauri::State<'_, State>, prepare: bool) -> Result<Saves,
 }
 
 fn choose_profile(state: &State, name: Option<String>) -> Result<(), String> {
-    let mut choices = lock(&state.choices);
-    choices.profile = name;
-    config::save_choices(&choices)
+    let saved = {
+        let mut choices = lock(&state.choices);
+        choices.profile = name;
+        config::save_choices(&choices)
+    };
+    follow_profile(state);
+    saved
 }
 
-/// The profile both CNF builds start with.
+/// The profile every build with shared saves starts with.
 #[tauri::command]
 fn set_profile(state: tauri::State<'_, State>, name: String) -> Result<Saves, String> {
     let root = saves_free(&state)?;
@@ -1206,7 +1252,7 @@ fn new_profile(state: tauri::State<'_, State>, name: String) -> Result<Saves, St
     let name = profiles::create(&root, &name)?;
     // The current settings: the chosen profile's copies, else the builds' own files.
     profiles::copy_settings(&root, &current, &name)?;
-    for (id, _, folder) in cnf_builds() {
+    for (id, _, folder) in save_builds() {
         profiles::fill_settings(&root, &name, id, &folder)?;
     }
     saves_overview(&state, Vec::new())
@@ -1307,13 +1353,16 @@ type Playing = Option<(&'static str, String)>;
 
 fn profile_in(choices: &config::Choices, runtime: &str) -> Result<(Vec<String>, Playing), String> {
     let Some(&(id, label)) = SAVE_BUILDS.iter().find(|(id, _)| *id == runtime) else { return Ok((Vec::new(), None)) };
-    let folder = runtimes::source(id).and_then(runtimes::dir).ok_or_else(no_localappdata)?;
+    let folder = data_folder(id).ok_or_else(no_localappdata)?;
     let root = profiles_root()?;
     let mut lines = ready_profiles(&root)?;
     let name = choices.profile(&root);
     lines.extend(profiles::link(&root, &name, &folder, label)?);
     lines.extend(profiles::settings_in(&root, &name, id, label, &folder)?);
-    lines.push(lang::trf("line.profile", &[("name", &name)]));
+    match runtimes::revictory_own_profile().filter(|_| id == "revictory") {
+        Some(own) => lines.push(lang::trf("line.revictory.profile", &[("name", &own)])),
+        None => lines.push(lang::trf("line.profile", &[("name", &name)])),
+    }
     Ok((lines, Some((id, name))))
 }
 
@@ -2059,7 +2108,9 @@ fn play_now(state: &State, plain: bool) -> Result<u32, String> {
         } else {
             launch::start(&start.exe, &start.args, start.cwd.as_deref(), &start.env, start.watch, start.save, &state.lines)?
         };
-        let profile = playing.as_ref().map(|(_, name)| name.clone());
+        // Under ReVIctory's own profile the time belongs to none of Kira's.
+        let elsewhere = choices.runtime() == "revictory" && runtimes::revictory_own_profile().is_some();
+        let profile = playing.as_ref().filter(|_| !elsewhere).map(|(_, name)| name.clone());
         if let Some((id, name)) = playing
             && let Err(e) = profiles_root().and_then(|root| profiles::mark_playing(&root, id, &name))
         {
@@ -2325,6 +2376,7 @@ fn main() {
     };
     update::check(&state.update, false);
     restore_vise(&state); // Kira was closed during a run without mods
+    follow_profile(&state); // Kira's data folder may have moved since the links were made
     let app = tauri::Builder::default()
         .manage(state)
         .setup(move |app| {
@@ -2589,10 +2641,10 @@ mod tests {
     #[test]
     fn larpcity_neo_starts_like_a_package_and_is_marked_experimental() {
         assert!(super::SAVE_BUILDS.iter().any(|(id, _)| *id == "larp-neo"), "Neo uses the save profiles");
-        assert!(!super::CNF_BUILDS.contains(&"larp-neo"), "no settings page for Neo yet");
+        assert!(!super::SETTINGS_BUILDS.contains(&"larp-neo"), "no settings page for Neo yet");
         let app = read(&Path::new(env!("CARGO_MANIFEST_DIR")).join("ui").join("app.js"));
         assert!(app.contains("const EXPERIMENTAL = ['larp-neo'];"));
-        assert!(app.contains("const SETTINGS_IDS = ['cnf', 'larp', 'cnf-amd'];"));
+        assert!(app.contains("const SETTINGS_IDS = ['cnf', 'larp', 'cnf-amd', 'darner'];"));
         let main = read(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("main.rs"));
         assert!(main.contains(r#""larp-neo" => package_start("larp-neo", "LarpCity Neo", lang::tr("run.note.neo"), game, series_s),"#));
         assert!(crate::lang::english(|| crate::lang::tr("run.note.neo")).contains("experimental"));

@@ -34,7 +34,8 @@ const OWN_SETTINGS = ['revictory', 'cnf', 'larp', 'larp-neo', 'cnf-amd', 'darner
 // The CNF page's builds, in its order; all start as the console chosen there or on PLAY, with the save profiles.
 const CNF_IDS = ['cnf', 'larp', 'larp-neo', 'cnf-amd'];
 // The builds with Kira's settings page. LarpCity Neo has none yet: its options.ini has other keys.
-const SETTINGS_IDS = ['cnf', 'larp', 'cnf-amd'];
+const SETTINGS_IDS = ['cnf', 'larp', 'cnf-amd', 'darner'];
+const ANALYZER_IDS = ['cnf', 'larp', 'cnf-amd']; // "Analyze for this PC" knows the CNF builds only
 // The runtimes whose key file Kira edits (KB, keys.json): a "Keys" section, for Darner the whole page.
 const KEY_IDS = ['cnf', 'cnf-amd', 'darner', 'larp', 'larp-neo', 'revictory'];
 // An added build has a "Keys" section when the backend knows its key file.
@@ -159,7 +160,7 @@ function showVersions(options) {
   const g = found && found.members.length > 1 ? found : null;
   $('kira-version-field').hidden = !g;
   $('console-field').hidden = (!CNF_IDS.includes(chosen) && chosen !== 'darner' && !addedOf(chosen)) || hasOwnLauncher(chosen); // {console} of a start command
-  $('profile-field').hidden = !CNF_IDS.includes(chosen);
+  $('profile-field').hidden = !CNF_IDS.includes(chosen) && chosen !== 'darner' && chosen !== 'revictory';
   $('open-settings').hidden = !hasSettings(chosen);
   showConsole();
   if (!g) return;
@@ -222,24 +223,27 @@ function showGameLogoTile(tile) {
   tile.replaceChildren(img);
 }
 
-// LarpCity's own logo (ui/larpcity-logo.svg, bundled): the icon of LarpCity and LarpCity Neo in the
-// sidebar, on their cards and on PLAY. Letters take over if the file is missing.
+// LarpCity's own logo (ui/larpcity-logo.svg, bundled): the icon of LarpCity, LarpCity Neo and the AMD
+// optimized fork in the sidebar, on their cards and on PLAY. Darner's and ReVIctory's program icons (from their repositories)
+// are bundled too, so they show before an install. Letters take over if a file is missing.
 const LARP_LOGO = 'larpcity-logo.svg';
-const LARP_LOGO_IDS = ['larp-group', 'larp', 'larp-neo'];
+const LARP_LOGO_IDS = ['larp-group', 'larp', 'larp-neo', 'cnf-amd'];
+const OWN_ICONS = { darner: 'darner-icon.png', revictory: 'revictory-icon.png' };
+const LOGOS = { ...Object.fromEntries(LARP_LOGO_IDS.map((id) => [id, LARP_LOGO])), ...OWN_ICONS };
 
-function larpLogo(onMissing) {
+function logoImg(src, onMissing) {
   const img = el('img');
-  img.src = LARP_LOGO;
+  img.src = src;
   img.alt = '';
   img.addEventListener('error', () => onMissing(img));
   return img;
 }
 
-function showLarpLogoTile(tile, id) {
-  if (tile.dataset.icon === 'larp-logo') return;
-  tile.dataset.icon = 'larp-logo';
+function showLogoTile(tile, id) {
+  if (tile.dataset.icon === LOGOS[id]) return;
+  tile.dataset.icon = LOGOS[id];
   tile.classList.add('has-icon', 'game-logo-tile');
-  tile.replaceChildren(larpLogo(() => {
+  tile.replaceChildren(logoImg(LOGOS[id], () => {
     tile.classList.remove('has-icon', 'game-logo-tile');
     tile.replaceChildren(RUNTIME_TILES[id] || 'LC');
   }));
@@ -253,7 +257,7 @@ function showPlayRuntime(pick) {
   const key = `${withLogo}:${name}`;
   if (holder.dataset.shown === key) return;
   holder.dataset.shown = key;
-  holder.replaceChildren(...(withLogo ? [larpLogo((img) => img.remove()), name] : [name]));
+  holder.replaceChildren(...(withLogo ? [logoImg(LARP_LOGO, (img) => img.remove()), name] : [name]));
   holder.classList.toggle('has-logo', withLogo);
 }
 
@@ -262,8 +266,8 @@ function showRuntimeIcon(tile, o) {
     showGameLogoTile(tile);
     return;
   }
-  if (o.id === 'larp-group') {
-    showLarpLogoTile(tile, o.id);
+  if (LOGOS[o.id]) {
+    showLogoTile(tile, o.id);
     return;
   }
   const key = o.ok ? `${o.icon}:${o.tag}` : '';
@@ -932,8 +936,8 @@ function runtimeCard(r) {
 
 // The tile shows the build's own program icon once the sidebar has loaded it.
 function showCnfTile(tile, r) {
-  if (LARP_LOGO_IDS.includes(r.id)) {
-    showLarpLogoTile(tile, r.id);
+  if (LOGOS[r.id]) {
+    showLogoTile(tile, r.id);
     return;
   }
   const url = r.installed ? iconFor[`${r.id}:${r.installed}`] : null;
@@ -1529,11 +1533,12 @@ function labRows(filter, by) {
   return rows.sort(labSorter(by));
 }
 
-// Kira's runtimes show their own program icon (when installed and loaded); others two letters.
+// Darner and ReVIctory show their bundled icon, Kira's other runtimes their program icon (when installed
+// and loaded); others two letters.
 function labTile(b) {
   const tile = el('span', 'lab-tile');
   const installed = b.runtime && runtimeList.find((r) => r.id === b.runtime && r.installed);
-  const url = installed ? iconFor[`${installed.id}:${installed.installed}`] : null;
+  const url = OWN_ICONS[b.runtime] || (installed ? iconFor[`${installed.id}:${installed.installed}`] : null);
   if (url) {
     const img = el('img');
     img.src = url;
@@ -2129,7 +2134,7 @@ function setNote() {
   if (!SETTINGS_IDS.includes(set.id)) return '';
   const p = set.page;
   if (!p) return t('set.failed');
-  if (!p.installed) return t('set.missing', { name: t(VERSIONS[set.id][1]) });
+  if (!p.installed) return t('set.missing', { name: setName(set.id) });
   if (!p.game_file) return t('set.nogame') + (p.options_file ? ` ${t('set.options.work')}` : '');
   return '';
 }
@@ -2214,7 +2219,7 @@ function freeControl(r) {
 function setTags(r) {
   const tags = el('div', 'set-tags');
   if (r.rebuild) tags.append(el('span', 'tag tag-warn', t('set.tag.rebuild')));
-  if (r.set_by) tags.append(el('span', 'tag', r.set_by_kira ? t('set.tag.kira') : t('set.tag.options')));
+  if (r.set_by) tags.append(el('span', 'tag', r.set_by_kira ? t('set.tag.kira') : t(r.set_by_menu ? 'set.tag.menu' : 'set.tag.options')));
   if (r.untested) tags.append(el('span', 'tag', t('set.tag.untested')));
   return tags;
 }
@@ -2312,6 +2317,7 @@ function showSetHelp(r) {
     extra.push(r.choices.length ? t('set.allowed.list', { list: r.choices.join(', '), free: r.free }) : t('set.allowed', { free: r.free }));
   }
   if (r.set_by && r.set_by_kira) extra.push(t('set.by.kira', { by: r.set_by }));
+  else if (r.set_by_menu) extra.push(r.set_by);
   else if (r.set_by) extra.push(t('set.by', { by: r.set_by }));
   if (r.rebuild) extra.push(t('set.rebuild'));
   $('set-help-text').textContent = [r.help || t('set.nohelp'), ...extra].join(' ');
@@ -2364,7 +2370,7 @@ function showSetBar(locked) {
   const state = $('set-state');
   state.classList.remove('is-bad');
   for (const id of ['set-save', 'set-discard']) $(id).hidden = ana.open;
-  $('set-analyze').hidden = ana.open || keys || !SETTINGS_IDS.includes(set.id);
+  $('set-analyze').hidden = ana.open || keys || !ANALYZER_IDS.includes(set.id);
   $('ana-back').hidden = !ana.open;
   $('ana-apply').hidden = !ana.open;
   const analyze = $('set-analyze');
@@ -3040,7 +3046,7 @@ async function loadCrash() {
 // The page that fixes a problem; the CNF settings open for the build chosen on PLAY (AMD optimized when it is not a CNF build).
 function openCrashFix(page) {
   if (page === 'cnfset') {
-    openSettings(SETTINGS_IDS.includes(chosen) ? chosen : 'cnf-amd');
+    openSettings(ANALYZER_IDS.includes(chosen) ? chosen : 'cnf-amd');
     return;
   }
   showPage(page);

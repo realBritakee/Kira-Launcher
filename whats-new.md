@@ -1,8 +1,9 @@
-# 1.4.7
+# 1.4.8
 
-## Fluxer and Ko-fi buttons, tidier Runtimes page
+## Shared save profiles and settings for Darner
 
-- "Join Fluxer" and "Support Kira" buttons at the bottom of the sidebar.
-- Darner and ReVIctory have their own headings on the Runtimes page.
-- The LarpCity build for Radeon cards is now called "LarpCity AMD optimized".
-- Fixed: LarpCity showed the same link twice on its Watcher card; it now has one "GitHub" button.
+- Darner and ReVIctory now use the same save profiles as LarpCity and CNF. Their old saves became profiles of their
+  own ("Darner saves", "ReVIctory saves").
+- Darner has a settings page. A value saved by its F1 menu is tagged and wins.
+- Darner and ReVIctory show their icons before they are installed, and "AMD optimized" shows the LarpCity logo.
+- Fixed: the buttons of the small sidebar sit in its middle.

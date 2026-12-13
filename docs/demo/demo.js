@@ -297,8 +297,10 @@
   // ---- CNF settings pages, the analyzer and save profiles ----
   function page(id) {
     const p = state.pages[id];
-    if (!p) throw `There is no settings page for "${id}".`;
     const r = runtime(id);
+    // Darner's page needs a settings.ini the demo has none of: it shows the "start the game once" note.
+    if (!p && id === 'darner') return { rows: [], installed: !!(r && r.installed), profile: state.saves.current, undo: false };
+    if (!p) throw `There is no settings page for "${id}".`;
     return { ...copy(p), installed: !!(r && r.installed), profile: state.saves.current, undo: !!state.undo[id] };
   }
 

@@ -48,6 +48,8 @@ pub struct Row {
     pub set_by: Option<String>,
     /// `set_by` is Kira's own start (a value in this row wins over it), not options.ini.
     pub set_by_kira: bool,
+    /// `set_by` is Darner's F1 menu (it wins over a value in this row).
+    pub set_by_menu: bool,
     #[serde(skip)]
     check: Check,
     #[serde(skip)]
@@ -249,7 +251,7 @@ fn comments_above(text: &str) -> HashMap<String, String> {
 fn opt_row(table: &'static [Opt], key: String, value: String, help: String) -> Row {
     let Some(o) = table.iter().find(|o| o.key == key) else {
         let free = Some(tr("set.free.unknown"));
-        return Row { file: "options", label: key.clone(), key, help, group: "advanced", untested: false, choices: Vec::new(), free, default: value.clone(), value, rebuild: false, set_by: None, set_by_kira: false, check: Check::Any, env: None, also: &[], sets: None };
+        return Row { file: "options", label: key.clone(), key, help, group: "advanced", untested: false, choices: Vec::new(), free, default: value.clone(), value, rebuild: false, set_by: None, set_by_kira: false, set_by_menu: false, check: Check::Any, env: None, also: &[], sets: None };
     };
     let (check, free) = match o.check {
         OptCheck::List => (Check::Choices, None),
@@ -261,7 +263,7 @@ fn opt_row(table: &'static [Opt], key: String, value: String, help: String) -> R
     if o.also.contains(&value.as_str()) {
         choices.push(value.clone());
     }
-    Row { file: "options", key, label: tr(o.label), help, group: o.group, untested: false, choices, free, value, default: o.default.to_owned(), rebuild: o.rebuild, set_by: None, set_by_kira: false, check, env: None, also: o.also, sets: o.sets }
+    Row { file: "options", key, label: tr(o.label), help, group: o.group, untested: false, choices, free, value, default: o.default.to_owned(), rebuild: o.rebuild, set_by: None, set_by_kira: false, set_by_menu: false, check, env: None, also: o.also, sets: o.sets }
 }
 
 fn hash_hint(prefixes: &[&str]) -> String {
@@ -320,9 +322,33 @@ fn values_of(line: &str) -> (Vec<String>, String) {
 
 /// The variable in "... LARP_X wins over it."
 fn env_of(text: &str) -> Option<String> {
-    let at = text.find("LARP_")?;
-    let name: String = text[at..].chars().take_while(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == '_').collect();
-    text[at + name.len()..].trim_start().starts_with("wins over it").then_some(name) // i18n: reads the build's comment
+    ["LARP_", "DARNER_"].iter().find_map(|prefix| {
+        let at = text.find(prefix)?;
+        let name: String = text[at..].chars().take_while(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == '_').collect();
+        text[at + name.len()..].trim_start().starts_with("wins over it").then_some(name) // i18n: reads the build's comment
+    })
+}
+
+/// The variables Darner's F1 menu saved (`darner-settings.txt`), which Darner applies at every start: the
+/// `DARNER_` lines with a value. The `DARNER_MENU_` lines are the menu's own picks, not variables a row names.
+pub fn menu_vars(text: &str) -> Vec<(String, String)> {
+    text.lines()
+        .filter_map(|l| l.trim().split_once('='))
+        .filter(|(k, v)| k.starts_with("DARNER_") && !k.starts_with("DARNER_MENU_") && !v.trim().is_empty())
+        .map(|(k, v)| (k.to_owned(), v.trim().to_owned()))
+        .collect()
+}
+
+/// Marks the settings.ini rows Darner's F1 menu overrides.
+pub fn mark_menu(page: &mut Page, vars: &[(String, String)]) {
+    for r in page.rows.iter_mut().filter(|r| r.file == "game") {
+        // The last line of a variable counts, as in Darner.
+        let by = r.env.as_ref().and_then(|env| vars.iter().rev().find(|(k, _)| k == env));
+        if let Some((var, value)) = by {
+            r.set_by = Some(trf("set.by.menu", &[("var", var), ("value", value)]));
+            r.set_by_menu = true;
+        }
+    }
 }
 
 /// A row from a key's comment block: "Label. What it does." and "Values: ...".
@@ -344,7 +370,7 @@ fn game_row(key: String, value: String, block: &[&str], untested: bool) -> Row {
     };
     let help = [about, effect.clone()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
     let group = if untested { "advanced" } else { game_group(&key) };
-    Row { file: "game", key, label, help, group, untested, choices, free, value, default: "default".to_owned(), rebuild: false, set_by: None, set_by_kira: false, check, env: env_of(&effect), also: &[], sets: None }
+    Row { file: "game", key, label, help, group, untested, choices, free, value, default: "default".to_owned(), rebuild: false, set_by: None, set_by_kira: false, set_by_menu: false, check, env: env_of(&effect), also: &[], sets: None }
 }
 
 /// settings.ini's rows, in the file's order.
@@ -537,6 +563,19 @@ mod tests {
 
     fn find<'a>(rows: &'a [Row], file: &str, key: &str) -> &'a Row {
         rows.iter().find(|r| r.file == file && r.key == key).unwrap()
+    }
+
+    #[test]
+    fn darners_f1_menu_marks_the_rows_it_overrides() {
+        let vars = menu_vars("# saved\r\nDARNER_UPSCALER=off\r\nDARNER_REFLEX=\r\nDARNER_MENU_DLSS=quality\r\nDARNER_UPSCALER=fsr\r\n");
+        assert_eq!(vars.len(), 2, "empty values and the menu's own picks are left out");
+        let ini = "[picture]\n; Upscaler. What upscales.\n; Values: default, off, fsr. Takes effect at once. DARNER_UPSCALER wins over it.\nupscaler = off\n\n; Reflex. Less lag.\n; Values: default, on. Takes effect at once. DARNER_REFLEX wins over it.\nreflex = default\n";
+        let mut page = Page { build: "darner".into(), installed: true, game_file: None, options_file: None, rows: game_rows(ini), undo: false, profile: None };
+        mark_menu(&mut page, &vars);
+        let upscaler = find(&page.rows, "game", "upscaler");
+        assert!(upscaler.set_by_menu && !upscaler.set_by_kira);
+        assert!(upscaler.set_by.as_ref().unwrap().contains("DARNER_UPSCALER=fsr"), "the last line counts");
+        assert_eq!(find(&page.rows, "game", "reflex").set_by, None);
     }
 
     #[test]

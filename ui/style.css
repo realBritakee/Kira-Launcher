@@ -112,17 +112,20 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .side-link small { font-size: 11px; opacity: 0.85; }
 .side-link strong, .side-link small { overflow: hidden; text-overflow: ellipsis; }
 .side-collapse {
-  margin-left: 26px; width: 36px; height: 36px; flex: none; display: grid; place-items: center;
+  margin-left: 30px; width: 36px; height: 36px; flex: none; display: grid; place-items: center;
   border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-2);
 }
 .side-collapse:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); }
-.side-is-small .side-logo, .side-is-small .side-heading, .side-is-small .rt-item { padding: 0 22px; }
+/* The small sidebar is 84px wide: the 40px logo sits at 22px, the 30px tiles and buttons at 27px, so all
+   share its middle with the 36px expand button at 24px. */
+.side-is-small .side-logo, .side-is-small .side-heading { padding: 0 22px; }
+.side-is-small .rt-item { padding: 0 27px; }
 .side-is-small .side-name, .side-is-small .rt-name, .side-is-small .side-label, .side-is-small .side-link .side-label { display: none; }
-.side-is-small .side-links { padding: 16px 22px 8px; }
+.side-is-small .side-links { padding: 16px 27px 8px; }
 .side-is-small .side-link { justify-content: center; width: 30px; height: 30px; padding: 0; }
 .side-is-small .side-link .i { width: 16px; height: 16px; }
 .side-is-small .side-heading { visibility: hidden; overflow: hidden; }
-.side-is-small .side-update { width: 30px; height: 30px; flex: none; margin: 18px 0 0 22px; padding: 0; justify-content: center; }
+.side-is-small .side-update { width: 30px; height: 30px; flex: none; margin: 18px 0 0 27px; padding: 0; justify-content: center; }
 .side-is-small .side-collapse { margin-left: 24px; transform: scaleX(-1); }
 
 /* main column and title bar */

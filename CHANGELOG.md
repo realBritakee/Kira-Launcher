@@ -2,6 +2,17 @@
 
 All notable changes to the Kira Launcher. Newest first.
 
+## 1.4.8 - Shared save profiles and settings for Darner
+
+- Darner and ReVIctory now use the same save profiles as LarpCity and CNF. At the first start their own saves become
+  profiles of their own ("Darner saves", "ReVIctory saves"); nothing is deleted. Play time counts per profile.
+- When ReVIctory's own launcher uses a save profile other than Default, Kira says that its own choice does not apply.
+- Darner has a settings page with the rows of its `settings.ini`, kept per save profile. A value saved by its F1 menu
+  is tagged "F1 menu" and wins. "Analyze for this PC" stays a CNF-only button.
+- Darner and ReVIctory show their icons before they are installed.
+- "LarpCity AMD optimized" shows the LarpCity logo instead of letters.
+- Fixed: the tiles and buttons of the small sidebar sit in its middle.
+
 ## 1.4.7 - Fluxer and Ko-fi buttons, tidier Runtimes page
 
 - "Join Fluxer" and "Support Kira" (Ko-fi) buttons at the bottom of the sidebar; in the small sidebar they are icons.

@@ -49,6 +49,9 @@ const PAGE: &[&str] = &[
     "img/gta-logo.png",
     // LarpCity's logo (a small SVG), the icon of LarpCity and LarpCity Neo.
     "larpcity-logo.svg",
+    // Darner's and ReVIctory's program icons, shown before either is installed (public/CREDITS.md).
+    "darner-icon.png",
+    "revictory-icon.png",
 ];
 
 /// Whether `rel` (a path inside `ui\`) may go into the exe.

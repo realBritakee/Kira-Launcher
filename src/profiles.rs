@@ -354,6 +354,23 @@ fn same_folder(a: &Path, b: &Path) -> bool {
     }
 }
 
+/// Points a link Kira made earlier at profile `name` again, after another profile was chosen, renamed or
+/// deleted, or Kira's data folder moved: a build that also starts without Kira must not be left with a
+/// save folder that leads nowhere. A save folder of the build's own, or a link elsewhere, stays.
+pub fn follow(root: &Path, name: &str, build: &Path) -> Result<(), String> {
+    let Ok(target) = std::fs::read_link(saves_of(build)) else { return Ok(()) };
+    // Kira's links end in `profiles\cnf\<name>\saves`, wherever its data folder was at the time.
+    let mut up = target.components().rev().map(|c| c.as_os_str().to_string_lossy().to_ascii_lowercase());
+    let ours = up.next().is_some_and(|c| c == "saves")
+        && up.next().is_some()
+        && up.next().is_some_and(|c| c == "cnf")
+        && up.next().is_some_and(|c| c == "profiles");
+    if ours {
+        link(root, name, build, "")?; // a link is only replaced, so the label is never used
+    }
+    Ok(())
+}
+
 /// Links profile `name` in as `build`'s save folder. A save folder of the build's own (not a link)
 /// with files first becomes a profile of its own, so nothing is lost; the line says so.
 pub fn link(root: &Path, name: &str, build: &Path, label: &str) -> Result<Option<String>, String> {
@@ -940,6 +957,31 @@ mod tests {
             assert!(check_entries(&list(&["saves/a/b", evil])).is_err(), "{evil}");
         }
         assert!(check_entries(&list(&["other/a", "Saves/b"])).is_err(), "no saves folder");
+    }
+
+    #[test]
+    fn a_kira_link_follows_the_chosen_profile_and_others_stay() {
+        let dir = temp("follow");
+        let (root, build, own, foreign) = (dir.join("profiles").join("cnf"), dir.join("darner"), dir.join("own"), dir.join("foreign"));
+        for name in [DEFAULT, "Old", "New"] {
+            std::fs::create_dir_all(root.join(name).join("saves")).unwrap();
+        }
+        link(&root, "Old", &build, "Darner").unwrap();
+        // The profile the link led to is gone, as after a rename: the link still is Kira's.
+        std::fs::remove_dir_all(root.join("Old")).unwrap();
+        follow(&root, "New", &build).unwrap();
+        assert!(same_folder(&saves_of(&build), &root.join("New").join("saves")));
+        // A save folder of the build's own stays a folder.
+        write(&saves_of(&own).join(SLOT).join("save"), "mine");
+        follow(&root, "New", &own).unwrap();
+        assert!(is_real_dir(&saves_of(&own)));
+        // Someone else's link stays where it leads.
+        let there = dir.join("elsewhere");
+        std::fs::create_dir_all(&there).unwrap();
+        std::fs::create_dir_all(saves_of(&foreign).parent().unwrap()).unwrap();
+        junction(&saves_of(&foreign), &there).unwrap();
+        follow(&root, "New", &foreign).unwrap();
+        assert!(same_folder(&saves_of(&foreign), &there));
     }
 
     #[test]
