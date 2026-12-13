@@ -1,0 +1,50 @@
+# ReVIctory keyboard and mouse bindings (VICTORY_KBM_GTA=1).
+#
+# One action per line: `action = key, key`. Every key after the `=` drives
+# the action, and the first is the key its prompt shows. `#` starts a
+# comment. Delete a line, or this file, for the built-in GTA V keys; a line
+# that does not read is logged once and skipped, never stopping the run.
+#
+# Keys: A-Z, 0-9, Mouse1-Mouse5 (the mouse buttons), Backspace, Tab, Enter,
+# Shift, Ctrl, Alt (either side; LShift, RShift, LCtrl, RCtrl, LAlt, RAlt
+# name one side), Esc, Space, Left, Up, Right, Down, or a Windows virtual-key
+# code such as 0xNN (hex).
+#
+# The F1 menu's Keyboard & Mouse page edits this file and applies it live;
+# the title's key-cap prompts use it from the next start.
+
+# Movement
+forward = W
+back = S
+left = A
+right = D
+
+# Camera
+look_up = I
+look_down = K
+look_left = J
+look_right = L
+camera = V
+look_behind = C, H, CapsLock, Mouse3
+
+# On foot & vehicle
+sprint = Shift, Enter
+jump = Space, X
+crouch = Ctrl
+enter_vehicle = F
+interact = E, Right
+reload = R, Backspace
+cover = Q
+weapon_wheel = Tab
+
+# D-pad
+phone = Up, M
+character_wheel = Down, Z
+throw = Left, G
+
+# Menus
+pause = Esc, P
+
+# Mouse
+aim = Mouse2
+shoot = Mouse1

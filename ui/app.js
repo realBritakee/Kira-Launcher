@@ -35,6 +35,11 @@ const OWN_SETTINGS = ['revictory', 'cnf', 'larp', 'larp-neo', 'cnf-amd', 'darner
 const CNF_IDS = ['cnf', 'larp', 'larp-neo', 'cnf-amd'];
 // The builds with Kira's settings page. LarpCity Neo has none yet: its options.ini has other keys.
 const SETTINGS_IDS = ['cnf', 'larp', 'cnf-amd'];
+// The runtimes whose key file Kira edits (KB, keys.json): a "Keys" section, for Darner the whole page.
+const KEY_IDS = ['cnf', 'cnf-amd', 'darner', 'larp', 'larp-neo', 'revictory'];
+// An added build has a "Keys" section when the backend knows its key file.
+const hasKeys = (id) => KEY_IDS.includes(id) || !!addedOf(id)?.keys;
+const hasSettings = (id) => SETTINGS_IDS.includes(id) || hasKeys(id);
 // Builds marked "Experimental" on their card and in PLAY's Version choice.
 const EXPERIMENTAL = ['larp-neo'];
 // Runtimes without a release page: installed from a file (CNF Original: the author's src.zip, built by Kira).
@@ -83,6 +88,7 @@ function showPage(name) {
     link.classList.toggle('is-active', link.dataset.page === name);
   }
   updateMedia();
+  if (name !== 'cnfset') Keys.stop(); // a waiting key row would take the other page's keys
   if (name === 'watcher' && watchSource === 'pw') loadBoard(false);
   if (name === 'watcher' && watchSource === 'bw') loadBuildWatch(false);
   // The Runtimes page asks Stats for the graphics card too: "Best for your card" follows it.
@@ -154,7 +160,7 @@ function showVersions(options) {
   $('kira-version-field').hidden = !g;
   $('console-field').hidden = (!CNF_IDS.includes(chosen) && chosen !== 'darner' && !addedOf(chosen)) || hasOwnLauncher(chosen); // {console} of a start command
   $('profile-field').hidden = !CNF_IDS.includes(chosen);
-  $('open-settings').hidden = !SETTINGS_IDS.includes(chosen);
+  $('open-settings').hidden = !hasSettings(chosen);
   showConsole();
   if (!g) return;
   const select = $('kira-version');
@@ -982,7 +988,7 @@ function showRuntimeCards(list) {
     if (chosen === id) tags.push(el('span', 'tag', t('cnf.chosen')));
     ui.tags.replaceChildren(...tags);
     ui.remove.hidden = !r.installed || working;
-    ui.settings.hidden = !SETTINGS_IDS.includes(id) || !r.installed || working;
+    ui.settings.hidden = !hasSettings(id) || !r.installed || working;
     ui.again.hidden = !(FROM_FILE.includes(id) || r.zip) || !r.installed || working;
     ui.again.disabled = last.running || busy;
     ui.remove.textContent = removeLabel(id);
@@ -2087,31 +2093,39 @@ const valueOf = (r) => (rowKey(r) in set.edits ? set.edits[rowKey(r)] : r.value)
 const fileOf = (r) => (r.file === 'options' ? 'options.ini' : 'settings.ini');
 const setLocked = () => last.running || busy;
 
+const setName = (id) => (VERSIONS[id] ? t(VERSIONS[id][1]) : (runtimeList.find((r) => r.id === id) || { name: id }).name);
+const pendingCount = () => Object.keys(set.edits).length + Keys.count();
+
 function openSettings(id) {
   if (pageNow !== 'cnfset') set.from = pageNow;
   if (set.id !== id) {
     set.edits = {};
-    set.group = 'display';
+    set.page = null;
+    set.group = SETTINGS_IDS.includes(id) ? 'display' : 'keys';
   }
   set.id = id;
   set.armed = '';
+  Keys.open(id);
   closeAnalysis();
-  $('set-title').textContent = t('set.title', { name: t(VERSIONS[id][1]) });
+  $('set-title').textContent = t('set.title', { name: setName(id) });
   showPage('cnfset');
   loadSettings();
 }
 
 async function loadSettings() {
+  const { id } = set;
   try {
-    set.page = await invoke('cnf_settings', { id: set.id });
+    set.page = SETTINGS_IDS.includes(id) ? await invoke('cnf_settings', { id }) : null;
   } catch (e) {
     set.page = null;
     showError(String(e));
   }
+  if (hasKeys(id)) await Keys.load().catch((e) => showError(String(e)));
   drawSettings();
 }
 
 function setNote() {
+  if (!SETTINGS_IDS.includes(set.id)) return '';
   const p = set.page;
   if (!p) return t('set.failed');
   if (!p.installed) return t('set.missing', { name: t(VERSIONS[set.id][1]) });
@@ -2125,26 +2139,39 @@ function drawSettings() {
   $('set-note').textContent = note;
   $('set-note').hidden = !note;
   const rows = p && p.installed ? p.rows : [];
-  $('set-layout').hidden = !rows.length || ana.open;
+  const keys = hasKeys(set.id);
+  if (keys && !rows.length) set.group = 'keys';
+  $('set-layout').hidden = !(rows.length || keys) || ana.open;
   $('ana').hidden = !ana.open;
-  $('set-bar').hidden = !rows.length && !(p && p.undo);
-  const profile = p && p.profile;
-  const name = t(VERSIONS[set.id][1]);
-  $('set-title').textContent = profile ? t('set.title.profile', { name, profile }) : t('set.title', { name });
-  const files = [p && p.options_file ? t('set.file.options') : '', p && p.game_file ? t('set.file.game') : '']
-    .filter(Boolean).join(t('set.and'));
-  let lead = profile ? t('set.lead.none.profile', { profile }) : t('set.lead.none');
-  if (files) lead = profile ? t('set.lead.files.profile', { profile, files }) : t('set.lead.files', { files });
-  $('set-lead').textContent = `${lead} ${t(profile ? 'set.lead.profile.end' : 'set.lead.end')}`;
-  if (rows.length && !rows.some((r) => r.group === set.group)) set.group = rows[0].group;
+  $('set-bar').hidden = !rows.length && !(p && p.undo) && !(keys && (Keys.exists() || Keys.canUndo()));
+  if (rows.length && set.group !== 'keys' && !rows.some((r) => r.group === set.group)) set.group = rows[0].group;
+  drawSetLead();
   drawSetMenu();
   drawSetRows();
   showSetState();
 }
 
+function drawSetLead() {
+  const p = set.page;
+  const profile = p && p.profile;
+  const name = setName(set.id);
+  $('set-title').textContent = profile ? t('set.title.profile', { name, profile }) : t('set.title', { name });
+  if (!SETTINGS_IDS.includes(set.id)) {
+    $('set-lead').textContent = t('keys.page.lead');
+    return;
+  }
+  const files = [p && p.options_file ? t('set.file.options') : '', p && p.game_file ? t('set.file.game') : '']
+    .filter(Boolean).join(t('set.and'));
+  let lead = profile ? t('set.lead.none.profile', { profile }) : t('set.lead.none');
+  if (files) lead = profile ? t('set.lead.files.profile', { profile, files }) : t('set.lead.files', { files });
+  $('set-lead').textContent = `${lead} ${t(profile ? 'set.lead.profile.end' : 'set.lead.end')}`;
+}
+
 function drawSetMenu() {
   const rows = set.page ? set.page.rows : [];
-  const items = SET_GROUPS.filter(([id]) => rows.some((r) => r.group === id)).map(([id, name]) => {
+  const groups = SET_GROUPS.filter(([id]) => rows.some((r) => r.group === id));
+  if (hasKeys(set.id)) groups.push(['keys', 'keys.title']);
+  const items = groups.map(([id, name]) => {
     const item = el('button', 'set-menu-item');
     item.type = 'button';
     item.dataset.group = id;
@@ -2222,8 +2249,43 @@ function setSection(title, rows) {
   return out;
 }
 
+// The CNF AMD keys only count while its "Mouse and keyboard (Darner)" option is not off.
+function keysNote() {
+  const row = (set.page ? set.page.rows : []).find((r) => r.key === 'darner_mouse');
+  return row && valueOf(row) === 'off' ? t('keys.mouse.off', { name: row.label }) : '';
+}
+
+function drawKeys() {
+  set.keysLocked = setLocked();
+  Keys.draw($('set-rows'), {
+    locked: set.keysLocked,
+    note: keysNote(),
+    changed: showSetState,
+    help: (name, text, where) => {
+      $('set-help-name').textContent = name;
+      $('set-help-text').textContent = text;
+      $('set-help-where').textContent = where;
+    },
+  });
+}
+
+// The side box starts with the section's own words; "Changed from default" has no meaning for keys.
+function drawSetSide(keys) {
+  $('set-changed').hidden = keys;
+  $('set-help-name').textContent = t(keys ? 'keys.title' : 'set.help.name');
+  $('set-help-text').textContent = t(keys ? 'keys.help' : 'set.help.text');
+  $('set-help-where').textContent = '';
+}
+
 function drawSetRows() {
   set.ui = {};
+  Keys.stop();
+  drawSetSide(set.group === 'keys');
+  if (set.group === 'keys') {
+    drawKeys();
+    showSetState();
+    return;
+  }
   const rows = (set.page ? set.page.rows : []).filter((r) => r.group === set.group);
   const name = (SET_GROUPS.find(([id]) => id === set.group) || ['', ''])[1];
   const opts = rows.filter((r) => r.file === 'options');
@@ -2268,7 +2330,8 @@ function showSetState() {
   const rows = set.page ? set.page.rows : [];
   const locked = setLocked();
   for (const item of $('set-menu').children) {
-    const n = rows.filter((r) => r.group === item.dataset.group && valueOf(r) !== r.default).length;
+    const off = rows.filter((r) => r.group === item.dataset.group && valueOf(r) !== r.default).length;
+    const n = item.dataset.group === 'keys' ? Keys.count() : off;
     const count = item.querySelector('.set-count');
     count.textContent = n ? String(n) : '';
     count.hidden = !n;
@@ -2279,6 +2342,7 @@ function showSetState() {
     reset.disabled = locked || valueOf(r) === r.default;
   }
   drawSetSummary(rows);
+  if (set.group === 'keys' && set.keysLocked !== locked) drawKeys();
   showSetBar(locked);
 }
 
@@ -2294,10 +2358,12 @@ function drawSetSummary(rows) {
 }
 
 function showSetBar(locked) {
-  const n = Object.keys(set.edits).length;
+  const n = pendingCount();
+  const keys = set.group === 'keys';
   const state = $('set-state');
   state.classList.remove('is-bad');
-  for (const id of ['set-save', 'set-discard', 'set-analyze']) $(id).hidden = ana.open;
+  for (const id of ['set-save', 'set-discard']) $(id).hidden = ana.open;
+  $('set-analyze').hidden = ana.open || keys || !SETTINGS_IDS.includes(set.id);
   $('ana-back').hidden = !ana.open;
   $('ana-apply').hidden = !ana.open;
   const analyze = $('set-analyze');
@@ -2315,7 +2381,7 @@ function showSetBar(locked) {
   $('set-save').disabled = locked || !n;
   $('set-save').textContent = rebuildAsked ? t('set.save.anyway') : t('common.save');
   $('set-discard').disabled = locked || !n;
-  $('set-undo').hidden = !(set.page && set.page.undo);
+  $('set-undo').hidden = !(keys ? Keys.canUndo() : set.page && set.page.undo); // the shown section's last save
   $('set-undo').disabled = locked;
 }
 
@@ -2334,16 +2400,26 @@ async function saveSettings() {
     showSetState();
     return;
   }
-  const page = await act('save_cnf_settings', { id: set.id, changes: setChanges() });
+  if (Object.keys(set.edits).length) {
+    const page = await act('save_cnf_settings', { id: set.id, changes: setChanges() });
+    set.armed = '';
+    if (!page) return showSetState();
+    set.page = page;
+    set.edits = {};
+  }
   set.armed = '';
-  if (!page) return showSetState();
-  set.page = page;
-  set.edits = {};
+  const saved = await Keys.save(act);
   drawSettings();
-  $('set-state').textContent = t('set.saved');
+  if (saved) $('set-state').textContent = t('set.saved');
 }
 
 async function undoSettings() {
+  if (set.group === 'keys') {
+    if (!(await Keys.undo(act))) return;
+    drawSettings();
+    $('set-state').textContent = t('set.undone');
+    return;
+  }
   const page = await act('undo_cnf_settings', { id: set.id });
   if (!page) return;
   set.page = page;
@@ -2358,6 +2434,7 @@ async function undoSettings() {
 async function refreshSettingsTexts() {
   const redraw = () => (ana.open ? drawAnalysis() : drawSettings());
   redraw();
+  if (!SETTINGS_IDS.includes(set.id)) return;
   try {
     set.page = await invoke('cnf_settings', { id: set.id });
     if (ana.open && ana.data) {
@@ -2372,7 +2449,7 @@ async function refreshSettingsTexts() {
 }
 
 function leaveSettings() {
-  const n = Object.keys(set.edits).length;
+  const n = pendingCount();
   if (n && set.armed !== 'leave') {
     set.armed = 'leave';
     showSetBar(setLocked());
@@ -2381,6 +2458,7 @@ function leaveSettings() {
   }
   set.armed = '';
   set.edits = {};
+  Keys.clear();
   closeAnalysis();
   showPage(set.from);
 }
@@ -3816,7 +3894,7 @@ function runtimeMenu(node) {
     },
     { text: () => t('menu.folder'), off: () => !installed, run: () => act('open_runtime_folder', { id }) },
   ];
-  if (SETTINGS_IDS.includes(id)) {
+  if (hasSettings(id)) {
     items.push({ text: () => t('common.settings'), off: () => !installed || working || locked(), run: () => openSettings(id) });
   }
   // open_link only opens the links a card shows (runtimes.rs `project_link`): the first one is the project page.
@@ -3991,7 +4069,9 @@ function wire() {
   $('set-discard').addEventListener('click', () => {
     set.edits = {};
     set.armed = '';
+    Keys.clear();
     drawSetRows();
+    showSetState();
   });
   $('set-undo').addEventListener('click', undoSettings);
   $('set-analyze').addEventListener('click', analyzeSettings);

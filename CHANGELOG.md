@@ -2,6 +2,16 @@
 
 All notable changes to the Kira Launcher. Newest first.
 
+## 1.4.5 - Change your keys in Kira
+
+- A runtime's settings have a "Keys" section: click a key and press the new one (keyboard, mouse buttons, and the
+  wheel where the runtime reads it), remove it or add another. A key used twice is marked, "Undo last save" takes a
+  change back, and nothing is written while the game runs.
+- For CNF, CNF AMD, Darner, LarpCity, LarpCity Neo and ReVIctory, and for added builds with a `bindings.ini` or
+  `controls.ini` (VODKA, ReVictory-RDNA3 and others). Only the changed lines of the runtime's own file are rewritten.
+- Mouse sensitivity and "invert up and down" are there too, where the runtime has them.
+- In LarpCity, a changed key sets its profile to "custom", so its Classic PC preset does not take the change back.
+
 ## 1.4.4 - Runtimes from a GitHub link
 
 - Runtimes page: "Add from GitHub link" takes a repository's address. With a Windows release it installs like a

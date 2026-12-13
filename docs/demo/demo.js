@@ -138,6 +138,61 @@
     return r;
   }
 
+  // ---- Settings > Keys: a sample key file per runtime ----
+  // Codes are Windows key codes, as keys.js takes them.
+  const sampleKeys = () => ({
+    rows: [
+      ['MoveUp', [87]], ['MoveDown', [83]], ['MoveLeft', [65]], ['MoveRight', [68]], ['RT', [1]], ['LT', [2]],
+      ['A', [16, 13]], ['B', [82, 8]], ['X', [32]], ['Y', [70]], ['LB', [9]], ['RB', [81]], ['LS', [17]],
+      ['RS', [4]], ['Menu', [27]], ['View', [86]], ['DpadUp', [38]], ['DpadDown', [40]], ['DpadLeft', [37]],
+      ['DpadRight', [39]],
+    ].map(([action, keys]) => ({ action, keys, single: false })),
+    settings: [{ name: 'Sensitivity', value: '0.135' }],
+  });
+  // LarpCity's and ReVIctory's files name actions, not only controller buttons.
+  const actionKeys = (list, settings) => ({ rows: list.map(([action, keys]) => ({ action, keys, single: false })), settings });
+  const ownKeys = {
+    larp: () => actionKeys([
+      ['move_up', [87]], ['move_down', [83]], ['move_left', [65]], ['move_right', [68]], ['walk', [71]],
+      ['sprint', [32]], ['jump', [66]], ['crouch', [16]], ['reload', [17]], ['enter_vehicle', [70, 69]],
+      ['weapon_wheel', [9]], ['cover', [81, 4]],
+    ], [{ name: 'Sensitivity', value: '1.00' }, { name: 'InvertY', value: '0' }]),
+    revictory: () => actionKeys([
+      ['forward', [87]], ['back', [83]], ['left', [65]], ['right', [68]], ['shoot', [1]], ['aim', [2]],
+      ['sprint', [16, 13]], ['jump', [32, 88]], ['crouch', [17]], ['enter_vehicle', [70]], ['reload', [82, 8]],
+      ['cover', [81]], ['weapon_wheel', [9]],
+    ], []),
+  };
+  // LarpCity Neo reads LarpCity's file.
+  ownKeys['larp-neo'] = ownKeys.larp;
+  const KEY_FILES = {
+    darner: '%LOCALAPPDATA%\\darner\\bindings.ini',
+    revictory: '%LOCALAPPDATA%\\revictory\\bindings.txt',
+    larp: `${HOME}\\runtimes\\larp\\controls.ini`,
+  };
+  // The letters and digits, as the launcher gets them from the player's keyboard.
+  const KEY_CHARS = Object.fromEntries([...'0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map((c) => [c.charCodeAt(0), c]));
+  const keyFiles = {};
+  const keyUndo = {};
+
+  function keysPage(id) {
+    const file = keyFiles[id] || (keyFiles[id] = (ownKeys[id] || sampleKeys)());
+    return copy({
+      installed: true, exists: true, wheel: !['cnf-amd', 'larp', 'larp-neo'].includes(id), refused: [], chars: KEY_CHARS,
+      format: ownKeys[id] ? id.replace('-neo', '') : 'pad', lowest: id.startsWith('larp') ? 0.05 : 0.001,
+      file: KEY_FILES[id] || `${HOME}\\runtimes\\${id}\\${id === 'larp-neo' ? 'controls' : 'bindings'}.ini`,
+      rows: file.rows, settings: file.settings, undo: !!keyUndo[id],
+    });
+  }
+
+  function saveKeys(id, changes, settings) {
+    keysPage(id);
+    keyUndo[id] = copy(keyFiles[id]);
+    for (const c of changes) keyFiles[id].rows.find((r) => r.action === c.action).keys = c.keys;
+    for (const s of settings) keyFiles[id].settings.find((x) => x.name === s.name).value = s.value;
+    return keysPage(id);
+  }
+
   // ---- PLAY: a sample run with log lines; "the game" runs until Stop ----
   function addLines(lines) {
     state.lines.push(...lines);
@@ -504,6 +559,18 @@
       state.pages[id] = state.undo[id];
       delete state.undo[id];
       return page(id);
+    },
+    keys_page({ id }) {
+      return keysPage(id);
+    },
+    save_keys({ id, changes, settings }) {
+      return saveKeys(id, changes, settings);
+    },
+    undo_keys({ id }) {
+      if (!keyUndo[id]) throw 'There is no earlier save to go back to.';
+      keyFiles[id] = keyUndo[id];
+      delete keyUndo[id];
+      return keysPage(id);
     },
     async analyze_cnf_settings({ id }) {
       await wait(700);

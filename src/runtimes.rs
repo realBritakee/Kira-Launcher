@@ -542,6 +542,8 @@ pub struct Status {
     pub own_launcher: bool,
     /// The launcher file Kira found beside an added build's program.
     pub launcher: Option<String>,
+    /// Kira knows an added build's key file: it has a "Keys" page (KB).
+    pub keys: bool,
     /// GitHub's limit for this PC is used up until then (unix seconds); the release shown is the
     /// last known one (G1, `github.rs`).
     pub limited_until: Option<u64>,
@@ -1293,14 +1295,23 @@ pub fn darner_args(game: &Path, series_s: bool) -> Vec<String> {
 
 /// Darner's log folder: `DARNER_HOME\logs`, else `%LOCALAPPDATA%\darner\logs` (darner-core `home`).
 pub fn darner_logs() -> Option<PathBuf> {
+    Some(darner_home()?.join("logs"))
+}
+
+/// Darner's data folder: `DARNER_HOME`, else `%LOCALAPPDATA%\darner`.
+pub fn darner_home() -> Option<PathBuf> {
     let named = std::env::var_os("DARNER_HOME").filter(|v| !v.is_empty()).map(PathBuf::from);
-    let home = named.or_else(|| std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("darner")))?;
-    Some(home.join("logs"))
+    named.or_else(|| std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("darner")))
+}
+
+/// ReVIctory's data folder: `%LOCALAPPDATA%\revictory`.
+pub fn revictory_home() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("revictory"))
 }
 
 /// ReVIctory's log folder (its launcher writes `play-<time>.log` there when logging is on).
 pub fn revictory_logs() -> Option<PathBuf> {
-    std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("revictory").join("logs"))
+    revictory_home().map(|d| d.join("logs"))
 }
 
 /// larp's command line for the game, as its own `docs/launchers/3-Play-SeriesX-KBM.bat` (branch

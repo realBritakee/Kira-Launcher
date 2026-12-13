@@ -177,6 +177,21 @@ pub fn launcher_exe(id: &str) -> Option<PathBuf> {
     Some(folder.join(found.unwrap_or(program))).filter(|p| p.is_file())
 }
 
+/// Added build `id`'s key file and its folder, when Kira knows how it is written (KB).
+pub fn key_file(id: &str) -> Option<(crate::keys::Runtime, PathBuf)> {
+    let a = find(id)?;
+    let program = exe(id)?;
+    let folder = program.parent()?;
+    let mut folders = vec![folder.to_path_buf()];
+    if folder.file_name().is_some_and(|n| n.eq_ignore_ascii_case("bin")) && folder != dir(id)? {
+        folders.extend(folder.parent().map(Path::to_path_buf));
+    }
+    // A start that names the game's folder runs the game straight; anything else opens the build's own launcher.
+    let launches = launcher_exe(id).is_some() || a.start.as_ref().is_none_or(|s| !s.contains("{game"));
+    let shared = launches.then(crate::runtimes::revictory_home).flatten();
+    crate::keys::added(&a.repo, &folders, shared.as_deref())
+}
+
 /// The player's tick wins; without one a launcher beside the program decides.
 fn effective_launcher(tick: Option<bool>, found: bool) -> bool {
     tick.unwrap_or(found)
@@ -236,6 +251,7 @@ pub fn status(a: &Added) -> Status {
         repo: (!a.zip).then_some(a.repo.clone()),
         start: a.start.clone(),
         guess: guess(&id, &a.program),
+        keys: key_file(&id).is_some(),
         id,
         ..Status::default()
     }
@@ -641,6 +657,7 @@ pub fn install(shared: &Shared, id: &str) -> Result<(), String> {
                     s.launcher = now.launcher;
                     s.start = now.start;
                     s.guess = now.guess;
+                    s.keys = now.keys;
                 }
             }
             Err(e) => {

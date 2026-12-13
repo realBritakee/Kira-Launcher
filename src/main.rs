@@ -21,6 +21,8 @@ mod game;
 mod github;
 mod gpu;
 mod icons;
+// The key file reader and writer; the Settings page uses it next.
+mod keys;
 mod lab;
 mod lang;
 mod launch;
@@ -960,6 +962,56 @@ fn undo_cnf_settings(state: tauri::State<'_, State>, id: String) -> Result<setti
     let place = settings_place(&state, &id)?;
     settings::undo(&place.dir, &place.undo)?;
     settings_page(&state, &id)
+}
+
+/// Runtime `id`'s key file and its Undo folder (KB).
+fn keys_place(id: &str) -> Result<(keys::Runtime, PathBuf, PathBuf), String> {
+    let (runtime, dir) = match keys::runtime(id) {
+        Some(runtime) => {
+            let dir = match runtime.place.as_str() {
+                "darner" => runtimes::darner_home(),
+                "revictory" => runtimes::revictory_home(),
+                _ => runtimes::source(id).and_then(runtimes::dir),
+            };
+            (runtime, dir.ok_or_else(no_localappdata)?)
+        }
+        // An added build's, found in its folder.
+        None => added::key_file(id).ok_or_else(|| lang::trf("err.no.settings.page", &[("id", &id)]))?,
+    };
+    let mut file = dir.join(&runtime.file);
+    if let Some(other) = runtime.fallback.as_ref().map(|f| dir.join(f)).filter(|f| !file.is_file() && f.is_file()) {
+        file = other;
+    }
+    let undo = keys::undo_dir(id).ok_or_else(no_localappdata)?;
+    Ok((runtime, file, undo))
+}
+
+fn keys_page_of(id: &str) -> Result<keys::Page, String> {
+    let (runtime, file, undo) = keys_place(id)?;
+    keys::page(&runtime, &file, &undo, runtimes::exe(id).is_some(), keys::WINDOWS)
+}
+
+/// The "Keys" section of a runtime's settings.
+#[tauri::command]
+fn keys_page(state: tauri::State<'_, State>, id: String) -> Result<keys::Page, String> {
+    settle(&state, &mut lock(&state.run));
+    keys_page_of(&id)
+}
+
+#[tauri::command]
+fn save_keys(state: tauri::State<'_, State>, id: String, changes: Vec<keys::Change>, settings: Vec<keys::Setting>) -> Result<keys::Page, String> {
+    settings_free(&state)?;
+    let (runtime, file, undo) = keys_place(&id)?;
+    keys::save(&runtime, &file, &undo, &changes, &settings, keys::WINDOWS)?;
+    keys_page_of(&id)
+}
+
+#[tauri::command]
+fn undo_keys(state: tauri::State<'_, State>, id: String) -> Result<keys::Page, String> {
+    settings_free(&state)?;
+    let (runtime, file, undo) = keys_place(&id)?;
+    keys::undo(&runtime, &file, &undo)?;
+    keys_page_of(&id)
 }
 
 /// The settings analyzer (L1c-3): suggestions for the page's rows from this PC's details. Changes
@@ -2332,6 +2384,9 @@ fn main() {
             undo_cnf_settings,
             analyze_cnf_settings,
             apply_analysis,
+            keys_page,
+            save_keys,
+            undo_keys,
             save_profiles,
             set_profile,
             new_profile,
@@ -2466,9 +2521,9 @@ mod tests {
     /// The command names app.js, changelog.js, console.js and setup.js pass as text to `invoke`, `act` or `profAct`.
     fn page_calls() -> Vec<String> {
         let mut found = Vec::new();
-        for script in ["app.js", "changelog.js", "console.js", "datafolder.js", "fps.js", "setup.js"] {
+        for script in ["app.js", "changelog.js", "console.js", "datafolder.js", "fps.js", "keys.js", "setup.js"] {
             let text = read(&Path::new(env!("CARGO_MANIFEST_DIR")).join("ui").join(script));
-            for call in ["invoke('", "act('", "profAct('"] {
+            for call in ["invoke('", "act('", "profAct('", "send('"] {
                 for (at, _) in text.match_indices(call) {
                     let rest = &text[at + call.len()..];
                     if let Some(end) = rest.find('\'') {

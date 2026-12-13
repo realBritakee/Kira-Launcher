@@ -604,6 +604,20 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .set-reset:hover:not(:disabled) { color: var(--text); background: rgba(255, 255, 255, 0.06); }
 .set-reset:disabled { visibility: hidden; }
 .set-fold { margin-top: 22px; border-top: 1px solid var(--line); }
+/* Keys (KB): one chip per bound key with its remove cross, "+" for another. */
+.set-control.key-control { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; min-height: 36px; }
+.key-chip { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: rgba(22, 23, 26, 0.85); overflow: hidden; }
+.key-cap, .key-x, .key-add { border: 0; background: none; color: var(--text); font: inherit; font-weight: 700; }
+.key-cap { min-width: 40px; height: 34px; padding: 0 12px; }
+.key-x { width: 28px; height: 34px; border-left: 1px solid var(--line); color: var(--text-3); }
+.key-add { width: 36px; height: 36px; border: 1px dashed var(--line-strong); border-radius: var(--r-sm); color: var(--text-2); }
+.key-cap:hover:not(:disabled), .key-x:hover:not(:disabled), .key-add:hover:not(:disabled) { color: var(--text); background: rgba(255, 255, 255, 0.08); }
+.key-cap:disabled, .key-x:disabled, .key-add:disabled { opacity: 0.5; }
+.key-wait { color: var(--accent); font-weight: 700; font-size: 13px; }
+.key-none, .key-lead { color: var(--text-3); font-size: 13px; }
+.key-lead { margin-top: 6px; max-width: 900px; }
+.key-note { font-size: 12px; color: #f5d38a; }
+.key-note.is-bad { color: var(--err-text); }
 .set-fold > summary { padding: 14px 8px; cursor: pointer; color: var(--text-2); font-weight: 700; list-style: none; display: flex; align-items: center; gap: 8px; }
 .set-fold > summary::-webkit-details-marker { display: none; }
 .set-fold > summary::before { content: ''; width: 6px; height: 6px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform 0.15s ease; }

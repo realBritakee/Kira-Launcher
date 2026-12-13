@@ -24,6 +24,8 @@ Kira's own copies again.
   with releases can be added from the Watcher or from a [GitHub link](#add-from-a-github-link), or a finished zip
   installed ([layout](#runtime-zip-layout)). Each runtime's settings can be changed in the launcher, with an
   analysis that suggests values for your PC.
+- **Keys**: change a runtime's keys and mouse buttons by pressing them, in its settings. Kira writes into the
+  runtime's own key file.
 - **Watcher**: how far the community projects are, from PortWatch's public data.
 - **Stats**: playtime per build, a PC check (graphics card, Resizable BAR, GPU scheduling, memory speed, drive,
   page file) and live PC details. With "Measure fps" on (Settings, off by default), each session also shows average

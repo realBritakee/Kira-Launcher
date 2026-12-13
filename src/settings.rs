@@ -468,7 +468,7 @@ pub fn game_overrides(dir: &Path) -> Vec<String> {
     game_rows(&text).into_iter().filter(|r| r.value != r.default).filter_map(|r| r.env).collect()
 }
 
-fn write_atomic(path: &Path, text: &str) -> Result<(), String> {
+pub(crate) fn write_atomic(path: &Path, text: &str) -> Result<(), String> {
     let tmp = path.with_extension("ini.kira-new");
     std::fs::write(&tmp, text).map_err(|e| file_error("err.write", &tmp, e))?;
     std::fs::rename(&tmp, path).map_err(|e| file_error("err.replace", path, e))
