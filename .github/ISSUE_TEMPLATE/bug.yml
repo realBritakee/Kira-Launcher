@@ -1,4 +1,4 @@
-# Bug report form for GitHub. GTAHub uses .forgejo/issue_template/bug.yaml.
+# Bug report form, for GitHub and GTAHub (Forgejo reads .github too).
 name: Bug report
 description: Something in the launcher does not work as it should.
 title: "[Bug] "

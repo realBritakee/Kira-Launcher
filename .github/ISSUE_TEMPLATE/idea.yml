@@ -1,4 +1,4 @@
-# Idea form for GitHub. GTAHub uses .forgejo/issue_template/idea.yaml.
+# Idea form, for GitHub and GTAHub (Forgejo reads .github too).
 name: Idea
 description: Suggest something the launcher should do.
 title: "[Idea] "
