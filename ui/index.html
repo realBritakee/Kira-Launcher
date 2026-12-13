@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Kira Launcher</title>
-  <link rel="stylesheet" href="style.css?v=60">
+  <link rel="stylesheet" href="style.css?v=63">
 </head>
 <body>
   <aside class="side" id="side">
@@ -12,14 +12,26 @@
       <img class="logo" src="img/logo.png" alt="" width="40" height="40">
       <span class="side-name">Kira <span class="side-version" id="version">-</span></span>
     </div>
-    <p class="side-heading" data-i18n="side.runtimes">Runtimes</p>
-    <nav class="rt-list" id="rt-list" aria-label="Runtimes" data-i18n-label="side.runtimes"></nav>
-    <p class="side-heading side-heading-added" id="added-heading" data-i18n="side.added" hidden>Added</p>
-    <nav class="rt-list" id="rt-added" aria-label="Added builds" data-i18n-label="side.added.label"></nav>
+    <div class="side-lists">
+      <p class="side-heading" data-i18n="side.runtimes">Runtimes</p>
+      <nav class="rt-list" id="rt-list" aria-label="Runtimes" data-i18n-label="side.runtimes"></nav>
+      <p class="side-heading side-heading-added" id="added-heading" data-i18n="side.added" hidden>Added</p>
+      <nav class="rt-list" id="rt-added" aria-label="Added builds" data-i18n-label="side.added.label"></nav>
+    </div>
     <a class="side-update" id="side-update" href="#settings" data-page="settings" hidden>
       <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
       <span class="side-label" id="side-update-text" data-i18n="update.ready">Update ready</span>
     </a>
+    <div class="side-links">
+      <button class="side-link side-link-fluxer" type="button" data-url="https://fluxer.gg/oAMTSUhJ" title="Join Fluxer" data-i18n-title="side.fluxer">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z"/><path d="M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1"/></svg>
+        <span class="side-label"><strong data-i18n="side.fluxer">Join Fluxer</strong><small data-i18n="side.fluxer.sub">Kira community</small></span>
+      </button>
+      <button class="side-link side-link-support" type="button" data-url="https://ko-fi.com/britakee" title="Support Kira" data-i18n-title="side.support">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2v2"/><path d="M14 2v2"/><path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1"/><path d="M6 2v2"/></svg>
+        <span class="side-label"><strong data-i18n="side.support">Support Kira</strong><small data-i18n="side.support.sub">Buy me a Ko-fi</small></span>
+      </button>
+    </div>
     <button class="side-collapse" id="side-collapse" type="button" aria-label="Make the sidebar smaller" title="Make the sidebar smaller" data-i18n-label="side.smaller" data-i18n-title="side.smaller">
       <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/></svg>
     </button>
@@ -179,10 +191,16 @@
           <div class="cnf-cards" id="larp-cards"></div>
         </section>
 
-        <section class="rt-group" id="rt-group-other">
-          <h3 class="section-title section-next" data-i18n="rt.other">Other runtimes</h3>
-          <p class="row-desc" data-i18n="rt.other.desc">To compare them with CNF on this PC.</p>
-          <div class="cnf-cards" id="other-cards"></div>
+        <section class="rt-group" id="rt-group-darner">
+          <h3 class="section-title section-next">Darner</h3>
+          <p class="row-desc" data-i18n="rt.darner.desc">TrustNo1's official runtime, installed from its own releases. Choose Darner in the sidebar to play it.</p>
+          <div class="cnf-cards" id="darner-cards"></div>
+        </section>
+
+        <section class="rt-group" id="rt-group-revictory">
+          <h3 class="section-title section-next">ReVIctory</h3>
+          <p class="row-desc" data-i18n="rt.revictory.desc">ReTerryDavis's runtime with its own launcher, installed from its releases. Choose ReVIctory in the sidebar to play it.</p>
+          <div class="cnf-cards" id="revictory-cards"></div>
         </section>
 
         <section class="rt-group" id="rt-group-added" hidden>
@@ -861,6 +879,6 @@
   <script src="datafolder.js?v=1"></script>
   <script src="fps.js?v=1"></script>
   <script src="keys.js?v=1"></script>
-  <script src="app.js?v=84"></script>
+  <script src="app.js?v=86"></script>
 </body>
 </html>

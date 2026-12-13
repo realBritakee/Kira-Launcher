@@ -28,7 +28,7 @@ const RUNTIME_HINTS = {
   'cnf-amd': 'play.hint.cnfamd',
   'larp-neo': 'play.hint.neo',
 };
-const RUNTIME_TILES = { darner: 'D', revictory: 'RV', cnf: 'C', larp: 'LC', 'larp-neo': 'LN', 'cnf-amd': 'CA', 'cnf-group': 'C', 'larp-group': 'LC' };
+const RUNTIME_TILES = { darner: 'D', revictory: 'RV', cnf: 'C', larp: 'LC', 'larp-neo': 'LN', 'cnf-amd': 'LA', 'cnf-group': 'C', 'larp-group': 'LC' };
 // Runtimes that take their settings from their own menu, not from Kira's presets.
 const OWN_SETTINGS = ['revictory', 'cnf', 'larp', 'larp-neo', 'cnf-amd', 'darner'];
 // The CNF page's builds, in its order; all start as the console chosen there or on PLAY, with the save profiles.
@@ -884,7 +884,7 @@ const sourceOf = (r) => {
   if (r.zip) return t('rt.zip.source');
   return r.repo ? `github.com/${r.repo}` : r.page.replace(/^https?:\/\//, '').replace(/\/$/, '');
 };
-const pageGroupOf = (r) => (r.added ? 'added' : ({ cnf: 'cnf', larp: 'larp', 'larp-neo': 'larp', 'cnf-amd': 'larp' })[r.id] || 'other');
+const pageGroupOf = (r) => (r.added ? 'added' : ({ cnf: 'cnf', larp: 'larp', 'larp-neo': 'larp', 'cnf-amd': 'larp' })[r.id] || r.id); // Darner, ReVIctory: their own
 
 function runtimeCard(r) {
   const text = CNF_TEXT[r.id];
@@ -1011,7 +1011,7 @@ function showRuntimeCards(list) {
 // RC: the Runtimes page's Search, Filter and Style. Filter and Style are kept between starts, the search is not
 // (a kept search would hide cards the next time without saying why).
 const RT_FILTERS = ['all', 'installed', 'missing', 'amd', 'nvidia', 'own', 'added'];
-const RT_GROUPS = ['cnf', 'larp', 'other', 'added'];
+const RT_GROUPS = ['cnf', 'larp', 'darner', 'revictory', 'added'];
 const OWN_LAUNCHER_IDS = ['revictory']; // opens its own launcher on Play; an added build says so itself (OL)
 const rtStored = localStorage.getItem('kira.rt-filter');
 const rtView = { query: '', filter: RT_FILTERS.includes(rtStored) ? rtStored : 'all', compact: localStorage.getItem('kira.rt-style') === 'compact' };
@@ -1707,10 +1707,11 @@ function sameBuild(a, b) {
   return a.links.some((x) => b.links.some((y) => x.url === y.url));
 }
 
-// Own links first, then the twin's links that are not there yet.
+// Own links first, then the twin's links that are not there yet; never two buttons with the same label.
 function withTwin(own, twin) {
   if (!twin) return own.links;
-  return [...own.links, ...twin.links.filter((t) => !own.links.some((l) => l.url === t.url))];
+  const there = (x) => own.links.some((l) => l.url === x.url || l.label === x.label);
+  return [...own.links, ...twin.links.filter((x) => !there(x))];
 }
 
 const labEntry = (b) => ({ name: b.name, links: [b.url && { label: codeLabel(b.url), url: b.url }, b.site].filter(Boolean) });
@@ -4100,6 +4101,7 @@ function wire() {
   $('lab-sort').addEventListener('change', () => { if (board) showLab(); });
   $('pw-back').addEventListener('click', closeArticle);
   wireWatchActions();
+  for (const button of document.querySelectorAll('.side-link')) button.addEventListener('click', () => openLink(button.dataset.url));
   for (const button of document.querySelectorAll('#watch-tabs [data-source]')) {
     button.addEventListener('click', () => setWatchSource(button.dataset.source));
   }

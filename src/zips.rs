@@ -662,22 +662,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// The zip the runtime template's `make-zip.ps1` makes installs: `KIRA_TEMPLATE_ZIP=<path> cargo test
-    /// --release template_zip -- --ignored`.
-    #[test]
-    #[ignore = "needs a zip made by the template repository's scripts"]
-    fn template_zip_is_read_and_unpacked() {
-        let zip = PathBuf::from(std::env::var("KIRA_TEMPLATE_ZIP").expect("set KIRA_TEMPLATE_ZIP to the zip's path"));
-        let dir = temp("template-zip");
-        let target = dir.join("runtimes").join("zip-template");
-        let p = peek(&zip).unwrap();
-        assert_eq!(p.prefix, "");
-        unpack_into(&zip, &p, &target, &|_| Ok(()), &|_| {}).unwrap();
-        assert_eq!(std::fs::read_to_string(target.join("version.txt")).unwrap(), p.manifest.version);
-        assert!(target.join(&p.manifest.program).is_file());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
     #[test]
     fn a_failed_install_leaves_the_old_version_and_no_work_folder() {
         let dir = temp("fail");

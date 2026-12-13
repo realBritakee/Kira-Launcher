@@ -438,7 +438,7 @@ mod tests {
 
     /// Names and codes that stay as they are in every language (brands, products, examples).
     const AS_IS: &[&str] = &[
-        "Kira", "PortWatch", "BuildWatch", "LarpCity", "Windows", "Linux", "Xbox Series X", "Xbox Series S",
+        "Kira", "PortWatch", "BuildWatch", "LarpCity", "Darner", "ReVIctory", "Windows", "Linux", "Xbox Series X", "Xbox Series S",
         "Grand Theft Auto VI", "Escape", "Enter", "Tab", "Node", "Intl", "English", "Deutsch", "Polski", "0xC0000005",
     ];
 

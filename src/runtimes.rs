@@ -287,9 +287,11 @@ pub fn shown_run(stored: &str) -> String {
     {
         return a.name.trim().to_owned();
     }
+    // Kira up to 1.4.6 showed the LarpCity fork for Radeon cards as "CNF AMD optimized".
+    let stored_as = if stored == "CNF AMD optimized" { "CNF AMD" } else { stored }; // i18n: data
     SOURCES
         .iter()
-        .find(|s| s.name == stored || crate::lang::english(|| tr(s.key)) == stored)
+        .find(|s| s.name == stored_as || crate::lang::english(|| tr(s.key)) == stored_as)
         .map_or_else(|| stored.to_owned(), shown_name)
 }
 
@@ -1507,10 +1509,11 @@ mod tests {
         }
         let de = |stored: &str| crate::lang::within("de", || shown_run(stored));
         assert_eq!(de("Darner (official)"), "Darner (offiziell)");
-        assert_eq!(de("CNF AMD"), "CNF AMD-optimiert", "the start name stored before");
-        assert_eq!(de("CNF AMD optimized"), "CNF AMD-optimiert", "PLAY's English name");
+        assert_eq!(de("CNF AMD"), "LarpCity AMD-optimiert", "the start name stored before");
+        assert_eq!(de("CNF AMD optimized"), "LarpCity AMD-optimiert", "PLAY's English name up to 1.4.6");
+        assert_eq!(de("LarpCity AMD optimized"), "LarpCity AMD-optimiert", "PLAY's English name");
         assert_eq!(de("someone/larp-fork"), "someone/larp-fork", "an added build keeps its repository");
-        assert_eq!(crate::lang::english(|| shown_run("CNF AMD")), "CNF AMD optimized", "the same name as on PLAY");
+        assert_eq!(crate::lang::english(|| shown_run("CNF AMD")), "LarpCity AMD optimized", "the same name as on PLAY");
         let larp = source("larp").unwrap();
         let note = crate::lang::within("de", || only_test_note(larp, Some(Maker::Nvidia)));
         assert_eq!(note, "Den NVIDIA-Build von LarpCity gibt es nur als Test-Release: Schalte Test-Releases ein, um ihn zu bekommen.");

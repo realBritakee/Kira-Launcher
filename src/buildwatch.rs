@@ -288,14 +288,10 @@ fn build(p: &Value) -> Option<Build> {
     if name.is_empty() {
         return None;
     }
-    let main = p.get("url").and_then(Value::as_str).and_then(|u| link(u, false));
-    let releases = p.get("releasesUrl").and_then(Value::as_str).and_then(|u| link(u, true));
+    let said = |key| p.get(key).and_then(Value::as_str).map(|u| crate::portwatch::current_home(u.trim().to_owned()));
+    let main = said("url").and_then(|u| link(&u, false));
+    let releases = said("releasesUrl").and_then(|u| link(&u, true));
     let repo = main.as_ref().and_then(|l| github_repo(&l.url)).map(|r| r.to_lowercase());
-    // A repo that left GitHub (portwatch.rs `moved`): code and releases from its new home.
-    let (main, releases) = match repo.as_deref().and_then(crate::portwatch::moved) {
-        Some(home) => (link(home, false), link(&format!("{home}/releases"), true)),
-        None => (main, releases),
-    };
     let (kira, runtime) = crate::lab::kira_build(&name.to_lowercase(), repo.as_deref()).unzip();
     let metrics = p.get("metrics").unwrap_or(&Value::Null);
     Some(Build {
@@ -523,17 +519,12 @@ mod tests {
     }
 
     #[test]
-    fn larpcitys_github_links_point_to_its_own_site() {
-        let p: Value = serde_json::from_str(r#"{"name": "LarpCity", "score": 80, "url": "https://github.com/larpcity/larp",
-            "releasesUrl": "https://github.com/larpcity/larp/releases"}"#).unwrap();
+    fn larpcitys_old_address_shows_as_github() {
+        let p: Value = serde_json::from_str(r#"{"name": "larpcity", "score": 80, "url": "https://git.larpcity.xyz/"}"#).unwrap();
         let b = build(&p).unwrap();
         let links: Vec<(&str, &str)> = b.links.iter().map(|l| (l.label.as_str(), l.url.as_str())).collect();
-        assert_eq!(links, [
-            ("Code (git.larpcity.xyz)", "https://git.larpcity.xyz/larpcity/larp"),
-            ("Releases (git.larpcity.xyz)", "https://git.larpcity.xyz/larpcity/larp/releases"),
-            ("Website", "https://larpcity.xyz"),
-        ]);
-        assert_eq!(b.runtime.as_deref(), Some("larp"), "still known as Kira's LarpCity by its old repo");
+        assert_eq!(links, [("GitHub", "https://github.com/larpcity/larp"), ("Website", "https://larpcity.xyz")]);
+        assert_eq!(b.runtime.as_deref(), Some("larp"));
     }
 
     #[test]

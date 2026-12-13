@@ -89,15 +89,40 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .side-update .i { color: var(--accent); }
 .side-update:hover { border-color: var(--accent); }
 .side-update[hidden] { display: none; }
+/* The runtime lists scroll when a small window has many added builds, so the buttons below stay in view. */
+.side-lists { flex: 0 1 auto; min-height: 0; overflow: hidden auto; }
+.side-lists::-webkit-scrollbar { width: 6px; }
+@media (max-height: 800px) {
+  .side-lists .side-heading { margin-top: 24px; }
+  .side-lists .side-heading-added { margin-top: 12px; }
+  .side-lists .rt-item { height: 42px; }
+}
+/* "Join Fluxer" and "Support Kira": their own violet and blue (DESIGN.md, the one exception to the accent). */
+.side-links { margin-top: auto; padding: 16px 24px 8px; display: flex; flex-direction: column; gap: 8px; }
+.side-link {
+  display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 14px; flex: none;
+  border: 0; border-radius: var(--r-md); color: #fff; text-align: left; white-space: nowrap;
+}
+.side-link-fluxer { background: #4641d9; }
+.side-link-support { background: #1e9fd6; }
+.side-link:hover { filter: brightness(1.12); }
+.side-link .i { width: 20px; height: 20px; }
+.side-link .side-label { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.side-link strong { font-size: 13px; }
+.side-link small { font-size: 11px; opacity: 0.85; }
+.side-link strong, .side-link small { overflow: hidden; text-overflow: ellipsis; }
 .side-collapse {
-  margin-top: auto; margin-left: 26px; width: 36px; height: 36px; display: grid; place-items: center;
+  margin-left: 26px; width: 36px; height: 36px; flex: none; display: grid; place-items: center;
   border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-2);
 }
 .side-collapse:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); }
 .side-is-small .side-logo, .side-is-small .side-heading, .side-is-small .rt-item { padding: 0 22px; }
-.side-is-small .side-name, .side-is-small .rt-name, .side-is-small .side-label { display: none; }
-.side-is-small .side-heading { visibility: hidden; }
-.side-is-small .side-update { margin: 18px 22px 0; justify-content: center; }
+.side-is-small .side-name, .side-is-small .rt-name, .side-is-small .side-label, .side-is-small .side-link .side-label { display: none; }
+.side-is-small .side-links { padding: 16px 22px 8px; }
+.side-is-small .side-link { justify-content: center; width: 30px; height: 30px; padding: 0; }
+.side-is-small .side-link .i { width: 16px; height: 16px; }
+.side-is-small .side-heading { visibility: hidden; overflow: hidden; }
+.side-is-small .side-update { width: 30px; height: 30px; flex: none; margin: 18px 0 0 22px; padding: 0; justify-content: center; }
 .side-is-small .side-collapse { margin-left: 24px; transform: scaleX(-1); }
 
 /* main column and title bar */

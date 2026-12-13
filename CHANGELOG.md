@@ -2,6 +2,16 @@
 
 All notable changes to the Kira Launcher. Newest first.
 
+## 1.4.7 - Fluxer and Ko-fi buttons, tidier Runtimes page
+
+- "Join Fluxer" and "Support Kira" (Ko-fi) buttons at the bottom of the sidebar; in the small sidebar they are icons.
+- Darner and ReVIctory have their own headings on the Runtimes page; the "Other runtimes" category is gone.
+- The LarpCity fork for Radeon cards is now called "LarpCity AMD optimized" (before: "CNF AMD optimized"). Play time
+  and crash entries from before show the new name.
+- Fixed: LarpCity showed the same link twice on its Watcher card. LarpCity releases on GitHub again, so there is one
+  "GitHub" button.
+- In small windows the sidebar's list is tighter and scrolls when many builds are added.
+
 ## 1.4.6 - Install any runtime from a zip
 
 - "Install from zip" takes any zip; a `kira-runtime.json` inside it is no longer required. Without one, Kira takes

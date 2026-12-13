@@ -80,7 +80,7 @@
   "runtimes.alt": "A página Runtimes com um cartão por runtime",
   "settings.h": "Configurações",
   "settings.p": "Cada opção de um runtime com o seu padrão, um desfazer do último salvamento e uma análise para o seu PC. A página Configurações guarda o arquivo do jogo, os perfis de salvamento e a biblioteca de jogos salvos, a sua própria música do launcher, as atualizações e as pastas. O launcher se atualiza sozinho e confere cada download.",
-  "settings.alt": "As configurações de um runtime, aqui CNF AMD optimized",
+  "settings.alt": "As configurações de um runtime, aqui LarpCity AMD optimized",
   "watcher.h": "Watcher",
   "watcher.p": "Até onde os projetos da comunidade chegaram, a partir dos dados públicos de acompanhamento do PortWatch, mais as versões listadas no BuildWatch. Um botão Atualizar busca os dois de novo.",
   "watcher.alt": "A página Watcher, aba PortWatch",

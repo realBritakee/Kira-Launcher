@@ -3,7 +3,7 @@
 'use strict';
 window.KIRA_DEMO_SAMPLES = {
  "info": {
-  "version": "1.4.6",
+  "version": "1.4.7",
   "game": "C:\\Games\\Grand Theft Auto VI\\game\\game_scarlett_master.exe",
   "game_found": true,
   "suggested_runtime": "cnf-amd",
@@ -2498,7 +2498,7 @@ window.KIRA_DEMO_SAMPLES = {
      "name": "larp-amd",
      "repo": "iceboerg00/larp-amd",
      "url": "https://github.com/iceboerg00/larp-amd",
-     "kira": "CNF AMD optimized, on Runtimes",
+     "kira": "LarpCity AMD optimized, on Runtimes",
      "runtime": "cnf-amd",
      "site": null,
      "best": "off",
@@ -7979,7 +7979,7 @@ window.KIRA_DEMO_SAMPLES = {
    },
    {
     "id": "cnf-amd",
-    "name": "CNF AMD",
+    "name": "LarpCity AMD optimized",
     "page": "github.com/iceboerg00/larp-amd/releases",
     "folder": "C:\\Users\\Player\\AppData\\Local\\kira\\runtimes\\cnf-amd",
     "phase": "checked",

@@ -38,11 +38,11 @@
   const playtime = {
     on: true,
     sessions: [
-      { start: NOW - 6 * DAY, secs: 5400, runtime: 'cnf-amd', label: 'CNF AMD optimized', profile: 'Default' },
-      { start: NOW - 3 * DAY, secs: 7500, runtime: 'cnf-amd', label: 'CNF AMD optimized', profile: 'Default' },
+      { start: NOW - 6 * DAY, secs: 5400, runtime: 'cnf-amd', label: 'LarpCity AMD optimized', profile: 'Default' },
+      { start: NOW - 3 * DAY, secs: 7500, runtime: 'cnf-amd', label: 'LarpCity AMD optimized', profile: 'Default' },
       { start: NOW - 2 * DAY, secs: 1800, runtime: 'larp', label: 'LarpCity', profile: 'Default', fps: { avg: 44, low: 27, frame_gen: { on: 2 } } },
-      { start: NOW - DAY - 7200, secs: 11400, runtime: 'cnf-amd', label: 'CNF AMD optimized', profile: 'Default', fps: { avg: 41, low: 29, frame_gen: 'off' } },
-      { start: NOW - 5400, secs: 3900, runtime: 'cnf-amd', label: 'CNF AMD optimized', profile: 'Default', fps: { avg: 39, low: 26, frame_gen: 'off' } },
+      { start: NOW - DAY - 7200, secs: 11400, runtime: 'cnf-amd', label: 'LarpCity AMD optimized', profile: 'Default', fps: { avg: 41, low: 29, frame_gen: 'off' } },
+      { start: NOW - 5400, secs: 3900, runtime: 'cnf-amd', label: 'LarpCity AMD optimized', profile: 'Default', fps: { avg: 39, low: 26, frame_gen: 'off' } },
     ],
   };
 
@@ -251,12 +251,12 @@
   const crashSample = (ago, run, code, log) => ({ at: Math.floor(Date.now() / 1000) - ago, run, ...crashMeaning(code), log });
   const CRASH_PROBLEMS = [
     { title: 'Crash on a Radeon card', signs: 'The game ends on entering the world, in a cutscene or in the gun shop; the code is often 0x887A0005 (device removed) or 0xC0000005.', fix: 'Keep "AMD crash fix (heap first lane)" on default in the build\'s settings; "Analyze" there names what to change.', page: 'cnfset', page_name: 'CNF settings' },
-    { title: 'CNF Original closes on a Radeon card', signs: 'It stops while the AMD driver prepares the shaders.', fix: 'CNF Original is for NVIDIA cards. On a Radeon card use CNF AMD optimized.', page: 'runtimes', page_name: 'Runtimes' },
+    { title: 'CNF Original closes on a Radeon card', signs: 'It stops while the AMD driver prepares the shaders.', fix: 'CNF Original is for NVIDIA cards. On a Radeon card use LarpCity AMD optimized.', page: 'runtimes', page_name: 'Runtimes' },
     { title: 'Crash after installing a mod', signs: 'The game ran before the mod and ends now, or does not reach the menu.', fix: 'Press "Without mods" on PLAY to check. If it runs, turn the newest mod off on the Mods page.', page: 'mods', page_name: 'Mods' },
     { title: 'Out of memory in long sessions', signs: 'The game ends after a while, often with 0xC0000017.', fix: 'Give Windows a pagefile of 32 GB or more; the PC details show the one you have.', page: 'stats', page_name: 'Stats' },
     { title: 'The game does not start or ends at once', signs: 'The log stays short or empty.', fix: 'Read the PC check: Resizable BAR, graphics driver, free space and the game on an SSD. Reinstall the build if a file is named missing.', page: 'stats', page_name: 'Stats' },
   ];
-  const crashes = [crashSample(3 * 3600, 'CNF AMD optimized', 3221225477, 'play.log'), crashSample(30 * 3600, 'CNF AMD optimized', 2289696773, 'play.log')];
+  const crashes = [crashSample(3 * 3600, 'LarpCity AMD optimized', 3221225477, 'play.log'), crashSample(30 * 3600, 'LarpCity AMD optimized', 2289696773, 'play.log')];
 
   // Measuring fps (SS): nothing is downloaded or changed in the demo.
   const fps = { on: false, downloaded: false, member: false };
@@ -509,7 +509,7 @@
     },
     install_zip_runtime() {
       runtimeFree();
-      tell('Kira would ask for a runtime zip that holds kira-runtime.json, show what it read from it and install it; the demo skips that.');
+      tell('Kira would ask for a runtime zip, show what it found in it and install it; the demo skips that.');
       return false;
     },
     remove_runtime({ id }) {

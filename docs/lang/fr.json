@@ -80,7 +80,7 @@
   "runtimes.alt": "La page Runtimes avec une carte par runtime",
   "settings.h": "Paramètres",
   "settings.p": "Chaque option d'un runtime avec sa valeur par défaut, une annulation de la dernière sauvegarde et une analyse pour votre PC. La page Paramètres contient votre fichier de jeu, les profils de sauvegarde et la bibliothèque de sauvegardes, votre propre musique du lanceur, les mises à jour et les dossiers. Le lanceur se met à jour tout seul et vérifie chaque téléchargement.",
-  "settings.alt": "Les paramètres d'un runtime, ici CNF AMD optimized",
+  "settings.alt": "Les paramètres d'un runtime, ici LarpCity AMD optimized",
   "watcher.h": "Watcher",
   "watcher.p": "Où en sont les projets de la communauté, d'après les données publiques de suivi de PortWatch, plus les builds listés sur BuildWatch. Un bouton Actualiser recharge les deux.",
   "watcher.alt": "La page Watcher, onglet PortWatch",

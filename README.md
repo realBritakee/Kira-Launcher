@@ -90,31 +90,7 @@ Nothing has to be added to the zip. Kira takes the name and version from the fil
 the program, and uses the package's own start script (`play.cmd` or similar) when it has one. Such a script runs in
 its own window, so you can answer its questions. A newer zip with the same name updates the runtime.
 
-Runtime makers can add a file named `kira-runtime.json` at the zip's top, or in the one folder at its top, to set
-these things themselves:
-
-```json
-{
-  "format": 1,
-  "id": "my-runtime",
-  "name": "My runtime",
-  "version": "1.2.0",
-  "program": "bin/my.exe",
-  "start": "\"bin\\my.exe\" run \"{game}\" --console {console} --execute",
-  "own_launcher": false
-}
-```
-
-- `format`: always `1`.
-- `id`: 3 to 40 characters, `a-z`, `0-9` and `-`. Kira's runtime id is `zip-` plus this id; the same id again updates it.
-- `name` and `version`: shown on the card. A zip with the same id and a lower version asks before it replaces
-  the installed one.
-- `program`: an `.exe` inside the zip, relative to the manifest's folder.
-- `start` (optional): the start command, as for a build added from the Watcher. `{game}` is the game's program,
-  `{game_dir}` its folder and `{console}` is `series-x` or `series-s`. Without it Kira suggests one the first time.
-- `own_launcher` (optional): `true` when the program opens its own launcher, so Play opens that instead.
-
-An update keeps the start command the player saved and the files the runtime made itself (settings, caches).
+An update keeps the start command you saved and the files the runtime made itself (settings, caches).
 
 ## Roadmap
 

@@ -80,7 +80,7 @@
   "runtimes.alt": "Die Runtimes-Seite mit einer Karte pro Runtime",
   "settings.h": "Einstellungen",
   "settings.p": "Jede Option einer Runtime mit ihrem Standardwert, ein Rückgängig für das letzte Speichern und eine Analyse für deinen PC. Die Seite Einstellungen enthält deine Spieldatei, Spielstandprofile und Spielstandbibliothek, deine eigene Launcher-Musik, Updates und Ordner. Der Launcher aktualisiert sich selbst und prüft jeden Download.",
-  "settings.alt": "Die Einstellungen einer Runtime, hier CNF AMD optimized",
+  "settings.alt": "Die Einstellungen einer Runtime, hier LarpCity AMD optimized",
   "watcher.h": "Watcher",
   "watcher.p": "Wie weit die Community-Projekte sind, aus den öffentlichen Tracker-Daten von PortWatch, dazu die auf BuildWatch gelisteten Builds. Ein Knopf Aktualisieren lädt beides neu.",
   "watcher.alt": "Die Watcher-Seite, Reiter PortWatch",

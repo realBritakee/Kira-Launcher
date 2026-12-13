@@ -32,6 +32,8 @@ const LAB_MAX_AGE: Duration = Duration::from_secs(15 * 60);
 pub const REFRESH_GAP: Duration = Duration::from_secs(30);
 /// The sites the WATCHER page links to under its refresh button; `open_link` opens these too.
 pub const SITES: [&str; 2] = ["https://portwatch-vi.xyz", "https://buildwatch.online"];
+/// The sidebar's "Join Fluxer" and "Support Kira" buttons.
+pub const SIDE_LINKS: [&str; 2] = ["https://fluxer.gg/oAMTSUhJ", "https://ko-fi.com/britakee"];
 /// When the player last refreshed the board.
 static LAST_REFRESH: Mutex<Option<Instant>> = Mutex::new(None);
 
@@ -200,22 +202,25 @@ fn link(v: &Value, key: &str) -> Option<String> {
     web_link(v.get(key)?.as_str()?)
 }
 
-/// GitHub repos (lower case) whose code lives elsewhere now, with that home: LarpCity's GitHub account
-/// was suspended on 2026-12-10 and its team names git.larpcity.xyz as the only place. PortWatch, the
-/// Lab and BuildWatch still name GitHub.
-const MOVED: [(&str, &str); 2] = [
-    ("larpcity/larp", "https://git.larpcity.xyz/larpcity/larp"),
-    ("gamingwithhomie/larp", "https://git.larpcity.xyz/larpcity/larp"),
+/// Addresses a list may still name for a project that is back on GitHub, with its address there:
+/// LarpCity used its own site git.larpcity.xyz from 2026-12-10 and releases on GitHub again since
+/// 2026-12-11. LarpCity Neo stays on that site, so only these addresses are replaced.
+const RETURNED: [(&str, &str); 4] = [
+    ("https://github.com/gamingwithhomie/larp", "https://github.com/larpcity/larp"), // the account's old name
+    ("https://git.larpcity.xyz", "https://github.com/larpcity/larp"),
+    ("https://git.larpcity.xyz/larpcity/larp", "https://github.com/larpcity/larp"),
+    ("https://git.larpcity.xyz/larpcity/larp/releases", "https://github.com/larpcity/larp/releases"),
 ];
 
-/// The new home of GitHub repo `owner/name`, when it moved.
-pub fn moved(repo: &str) -> Option<&'static str> {
-    MOVED.iter().find(|(r, _)| r.eq_ignore_ascii_case(repo)).map(|(_, home)| *home)
+/// `url`, or its address on GitHub when the project came back there.
+pub fn current_home(url: String) -> String {
+    let asked = url.trim_end_matches('/');
+    RETURNED.iter().find(|(old, _)| old.eq_ignore_ascii_case(asked)).map_or(url, |(_, now)| (*now).to_owned())
 }
 
-/// The code link of GitHub repo `owner/name`: its new home when it moved, else its GitHub page.
+/// The code link of GitHub repo `owner/name`.
 pub fn repo_link(repo: &str) -> Option<String> {
-    web_link(&moved(repo).map_or_else(|| format!("https://github.com/{repo}"), str::to_owned))
+    web_link(&format!("https://github.com/{repo}")).map(current_home)
 }
 
 fn stability(v: Option<&Value>) -> f64 {
@@ -493,11 +498,12 @@ pub fn on_board(board: &Board, url: &str) -> bool {
     links(board).any(|l| l == url)
 }
 
-/// Opens `url` in the default browser, when it is one of the links the WATCHER page shows
-/// (PortWatch's board, BuildWatch's list or the two sites under the refresh button).
+/// Opens `url` in the default browser, when it is one of the links Kira shows (PortWatch's board,
+/// BuildWatch's list, the sites under the refresh button, the sidebar's buttons, a runtime's pages).
 pub fn open_link(url: &str) -> Result<(), String> {
     let on_pw = SHOWN.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|b| on_board(b, url));
-    let known = on_pw || SITES.contains(&url) || crate::buildwatch::shown(url) || crate::runtimes::project_link(url) || crate::added::project_link(url);
+    let fixed = SITES.contains(&url) || SIDE_LINKS.contains(&url);
+    let known = on_pw || fixed ||crate::buildwatch::shown(url) || crate::runtimes::project_link(url) || crate::added::project_link(url);
     if web_link(url).is_none() || !known {
         return Err(tr("pw.err.link"));
     }
@@ -528,11 +534,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_moved_repo_links_to_its_new_home() {
-        assert_eq!(repo_link("LarpCity/Larp").as_deref(), Some("https://git.larpcity.xyz/larpcity/larp"));
-        assert_eq!(repo_link("gamingwithhomie/larp").as_deref(), Some("https://git.larpcity.xyz/larpcity/larp"));
-        assert_eq!(repo_link("ReTerryDavis/ReVIctory").as_deref(), Some("https://github.com/ReTerryDavis/ReVIctory"));
-        assert!(moved("iceboerg00/larp-amd").is_none());
+    fn a_project_back_on_github_links_there() {
+        let home = |url: &str| current_home(url.to_owned());
+        assert_eq!(home("https://git.larpcity.xyz/"), "https://github.com/larpcity/larp");
+        assert_eq!(home("https://git.larpcity.xyz/larpcity/larp/releases"), "https://github.com/larpcity/larp/releases");
+        let neo = "https://git.larpcity.xyz/larpcity/larpcity-neo/releases";
+        assert_eq!(home(neo), neo, "Neo stays on LarpCity's own site");
+        assert_eq!(repo_link("larpcity/larp").as_deref(), Some("https://github.com/larpcity/larp"));
+    }
+
+    #[test]
+    fn the_sidebars_links_are_web_links() {
+        assert!(SIDE_LINKS.iter().all(|url| web_link(url).as_deref() == Some(*url)));
     }
 
     /// The real file's field shapes (2026-12-05), trimmed, with odd entries added on purpose.

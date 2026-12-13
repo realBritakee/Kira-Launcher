@@ -198,7 +198,7 @@ fn off_github(repo: &str) -> Option<String> {
     if !fits {
         return None;
     }
-    web_link(&format!("https://{repo}"))
+    web_link(&format!("https://{repo}")).map(crate::portwatch::current_home)
 }
 
 fn build(id: &str, b: &Value, gone: &[String]) -> Option<Build> {
@@ -335,7 +335,7 @@ mod tests {
         assert_eq!(de(|| step_of("someday")), (0, "Noch nicht erreicht".to_owned()));
         assert_eq!(crate::lang::english(|| step_of("complete")), (6, "Complete".to_owned()));
         let (said, runtime) = crate::lang::within("de", || kira_build("x", Some("iceboerg00/larp-amd"))).unwrap();
-        assert_eq!((said.as_str(), runtime.as_deref()), ("CNF AMD-optimiert, unter Runtimes", Some("cnf-amd")));
+        assert_eq!((said.as_str(), runtime.as_deref()), ("LarpCity AMD-optimiert, unter Runtimes", Some("cnf-amd")));
         let bad = crate::lang::within("de", || parse("{}", &[])).unwrap_err();
         assert_eq!(bad, "Die Datei von PortWatch Lab enthält keine Builds.");
     }
@@ -346,8 +346,7 @@ mod tests {
         assert_eq!(by_id(&lab, "darner").kira.as_deref(), Some("Darner, on Runtimes"));
         assert_eq!(by_id(&lab, "darner").runtime.as_deref(), Some("darner"));
         assert_eq!(by_id(&lab, "cnf").runtime.as_deref(), Some("larp"));
-        // LarpCity left GitHub (2026-12-10): its code link and website are its own site's.
-        assert_eq!(by_id(&lab, "cnf").url.as_deref(), Some("https://git.larpcity.xyz/larpcity/larp"));
+        assert_eq!(by_id(&lab, "cnf").url.as_deref(), Some("https://github.com/larpcity/larp"));
         assert!(by_id(&lab, "darner").url.is_none() && by_id(&lab, "rtonly").kira.is_none());
         assert_eq!(by_id(&lab, "darner").site.as_ref().map(|s| s.label.as_str()), Some("Website"));
         assert_eq!(by_id(&lab, "cnf").site.as_ref().map(|s| s.url.as_str()), Some("https://larpcity.xyz"));
@@ -357,12 +356,12 @@ mod tests {
 
     #[test]
     fn a_repo_off_github_is_read_with_its_host() {
-        // community.json on 2026-12-10: the Lab's "cnf" entry is LarpCity on its own site.
+        // community.json on 2026-12-10: the Lab's "cnf" entry is LarpCity on its own site, back on GitHub since.
         let b = serde_json::json!({"name": "LarpCity", "repo": "git.larpcity.xyz/larpcity/larp", "status": "testing",
             "lab": {"score": 90.7, "reached": "playable", "playable": true}, "testers": 636});
         let lab = build("cnf", &b, &[]).unwrap();
         assert_eq!(lab.runtime.as_deref(), Some("larp"), "LarpCity, not the author's CNF Original");
-        assert_eq!(lab.url.as_deref(), Some("https://git.larpcity.xyz/larpcity/larp"));
+        assert_eq!(lab.url.as_deref(), Some("https://github.com/larpcity/larp"));
         assert!(lab.repo.is_none(), "no GitHub repo to add as a build");
         assert_eq!(off_github("larpcity/larp"), None);
         assert_eq!(off_github("a/b/c"), None, "the first part must be a host");

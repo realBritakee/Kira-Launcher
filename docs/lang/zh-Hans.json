@@ -80,7 +80,7 @@
   "runtimes.alt": "每个 Runtime 一张卡片的 Runtime 页面",
   "settings.h": "设置",
   "settings.p": "Runtime 的每个选项都有默认值，可撤销上一次保存，还有针对你电脑的分析。“设置”页面包含你的游戏文件、存档配置和存档库、你自己的启动器音乐、更新和文件夹。启动器会自行更新，并校验每次下载。",
-  "settings.alt": "某个 Runtime 的设置，这里是 CNF AMD optimized",
+  "settings.alt": "某个 Runtime 的设置，这里是 LarpCity AMD optimized",
   "watcher.h": "Watcher",
   "watcher.p": "社区项目进展到哪一步，数据来自 PortWatch 的公开追踪，另有 BuildWatch 上列出的构建。“刷新”按钮会重新获取两者。",
   "watcher.alt": "Watcher 页面，PortWatch 标签",
