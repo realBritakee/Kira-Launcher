@@ -35,6 +35,7 @@ mod zips;
 mod portwatch;
 mod profiles;
 mod runtimes;
+mod servers;
 mod settings;
 mod setup;
 mod sound;
@@ -477,6 +478,23 @@ async fn portwatch(refresh: Option<bool>) -> Result<portwatch::Board, String> {
 async fn buildwatch(refresh: Option<bool>) -> Result<buildwatch::Watch, String> {
     let refresh = refresh.unwrap_or(false);
     tauri::async_runtime::spawn_blocking(move || buildwatch::watch(refresh)).await.map_err(|e| failed("err.buildwatch", e))?
+}
+
+/// AmericasM's public servers for the SERVERS page (fetched again only when the kept copy is a minute old;
+/// `refresh` fetches now, once per 30 s).
+#[tauri::command]
+async fn servers(refresh: Option<bool>) -> Result<servers::List, String> {
+    let refresh = refresh.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || servers::list(refresh)).await.map_err(|e| failed("err.servers", e))?
+}
+
+/// Opens the installed AmericasM on a server; not while Kira's own run of the game is on.
+#[tauri::command]
+fn join_server(state: tauri::State<'_, State>, id: String) -> Result<(), String> {
+    if game_running(&mut lock(&state.run)) {
+        return Err(lang::tr("err.game.running"));
+    }
+    servers::join(&id)
 }
 
 /// Opens one of the Watcher page's links in the default browser.
@@ -2483,6 +2501,8 @@ fn main() {
             save_dxdiag,
             portwatch,
             buildwatch,
+            servers,
+            join_server,
             open_link,
             changelog,
             update_feed,
@@ -2580,7 +2600,7 @@ mod tests {
     /// The command names app.js, changelog.js, console.js and setup.js pass as text to `invoke`, `act` or `profAct`.
     fn page_calls() -> Vec<String> {
         let mut found = Vec::new();
-        for script in ["app.js", "changelog.js", "console.js", "datafolder.js", "fps.js", "keys.js", "setup.js"] {
+        for script in ["app.js", "changelog.js", "console.js", "datafolder.js", "fps.js", "keys.js", "servers.js", "setup.js"] {
             let text = read(&Path::new(env!("CARGO_MANIFEST_DIR")).join("ui").join(script));
             for call in ["invoke('", "act('", "profAct('", "send('"] {
                 for (at, _) in text.match_indices(call) {

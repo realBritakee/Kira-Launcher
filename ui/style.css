@@ -537,6 +537,22 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .waiting > summary:hover { color: var(--text); }
 .lab-empty { padding: 20px 0; color: var(--text-2); font-size: 13px; }
 
+/* SERVERS: one card per server: players, what the owner writes, Join. */
+.sv-bar { margin-top: 18px; }
+.sv-bar .btn { margin-left: auto; }
+.sv-missing { margin-top: 18px; padding: 16px 20px; border: 1px solid rgba(255, 164, 0, 0.45); border-radius: var(--r-md); background: var(--panel); }
+.sv-missing[hidden] { display: none; }
+.sv-list { display: flex; flex-direction: column; gap: 12px; margin-top: 18px; }
+.sv-card { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 14px 20px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); }
+.sv-players { text-align: center; }
+.sv-players b { display: block; font-family: var(--f-brand); font-size: 26px; line-height: 1.1; color: var(--accent); }
+.sv-players.is-low b { color: var(--text-3); }
+.sv-players span { font-size: 12px; color: var(--text-2); }
+.sv-body { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.sv-name { display: flex; align-items: center; gap: 8px; }
+.sv-name .tag { flex: none; }
+.sv-desc { font-size: 13px; color: var(--text-2); overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; user-select: text; }
+
 /* WATCHER: source switch (PortWatch / BuildWatch) above each source's own tabs */
 .source-tabs { margin-top: 18px; display: flex; gap: 28px; border-bottom: 1px solid var(--line); }
 .source-tab {
@@ -667,10 +683,16 @@ body.side-is-small .set-bar { left: var(--side-small); }
 .page[hidden] .set-bar { display: none; }
 .set-state { margin-right: auto; font-size: 13px; color: var(--text-2); }
 .set-state.is-bad { color: var(--err-text); }
-@media (max-width: 1350px) {
-  /* Longer page names (German "EINSTELLUNGEN") must fit beside the sidebar at the smallest window. */
+/* Longer page names (German "EINSTELLUNGEN") must fit beside the sidebar down to the smallest window. */
+@media (max-width: 1500px) {
   .top-nav { gap: 24px; }
   .top-item { font-size: 15px; }
+}
+@media (max-width: 1240px) {
+  .top-nav { gap: 16px; }
+  .top-item { font-size: 14px; letter-spacing: 0.06em; }
+}
+@media (max-width: 1350px) {
   .set-layout { grid-template-columns: 180px minmax(0, 1fr); }
   .set-side { grid-column: 1 / -1; position: static; flex-direction: row; }
   .set-side .set-box { flex: 1; }
@@ -736,6 +758,8 @@ body.side-is-small .set-bar { left: var(--side-small); }
   #lab-builds .lab-card, #lab-waiting-list .lab-card, #bw-builds .lab-card { margin-bottom: 0; }
   #lab-builds > .lab-empty, #bw-builds > .lab-empty { grid-column: 1 / -1; }
   #pw-ports, #bw-low-list, #pw-press, #pw-dmca { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; }
+  .sv-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .sv-list > .lab-empty { grid-column: 1 / -1; }
   .news-grid { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
   .split-2 { max-width: 2100px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; align-items: start; }
   .column-set, .ana { max-width: 2100px; }

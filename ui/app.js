@@ -45,7 +45,7 @@ const hasSettings = (id) => SETTINGS_IDS.includes(id) || hasKeys(id);
 const EXPERIMENTAL = ['larp-neo'];
 // Runtimes without a release page: installed from a file (CNF Original: the author's src.zip, built by Kira).
 const FROM_FILE = ['cnf'];
-const PAGES = ['play', 'runtimes', 'watcher', 'stats', 'settings', 'cnfset', 'profiles', 'mods', 'crash'];
+const PAGES = ['play', 'runtimes', 'watcher', 'stats', 'settings', 'cnfset', 'profiles', 'mods', 'crash', 'servers'];
 let pageNow = 'play';
 // Settings > Folders > Kira's data folder (datafolder.js), mounted once the page is wired.
 let dataFolder = null;
@@ -99,6 +99,7 @@ function showPage(name) {
   if (name === 'settings' && dataFolder) dataFolder.refresh();
   if (name === 'mods') openMods();
   if (name === 'crash') loadCrash();
+  if (name === 'servers') Servers.open();
   if (['runtimes', 'watcher'].includes(name) && !runtimesChecked) {
     runtimesChecked = true;
     act('check_runtimes');
@@ -4028,6 +4029,7 @@ function wire() {
   wireMenus();
   wireMods();
   wireCrash();
+  Servers.wire();
   dataFolder = DataFolder.mount($('data-folder'), () => act('check_runtimes'));
   fpsSwitch = Fps.mount($('fps-switch'), $('fps-box'));
   $('kira-version').addEventListener('change', () => chooseRuntime($('kira-version').value));

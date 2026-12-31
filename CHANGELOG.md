@@ -2,6 +2,11 @@
 
 All notable changes to the Kira Launcher. Newest first.
 
+## Unreleased
+
+- New "Servers" page: the public servers of AmericasM, a multiplayer program of its own, with players, tags and a
+  search. "Join" opens the installed AmericasM on that server; Kira does not download it.
+
 ## 1.4.8 - Shared save profiles and settings for Darner
 
 - Darner and ReVIctory now use the same save profiles as LarpCity and CNF. At the first start their own saves become
