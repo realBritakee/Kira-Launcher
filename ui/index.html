@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Kira Launcher</title>
-  <link rel="stylesheet" href="style.css?v=63">
+  <link rel="stylesheet" href="style.css?v=64">
 </head>
 <body>
   <aside class="side" id="side">
@@ -55,6 +55,7 @@
         <a class="top-item" href="#runtimes" data-page="runtimes" data-i18n="side.runtimes">Runtimes</a>
         <a class="top-item" href="#mods" data-page="mods" data-i18n="nav.mods">Mods</a>
         <a class="top-item" href="#watcher" data-page="watcher" data-i18n="nav.watcher">Watcher</a>
+        <a class="top-item" href="#servers" data-page="servers" data-i18n="nav.servers">Servers</a>
         <a class="top-item" href="#stats" data-page="stats" data-i18n="nav.stats">Stats</a>
         <a class="top-item" href="#crash" data-page="crash" data-i18n="nav.crash">Crash</a>
         <a class="top-item" href="#settings" data-page="settings" data-i18n="common.settings">Settings</a>
@@ -458,6 +459,33 @@
           </section>
           <p class="pw-credit" data-i18n="bw.credit">Data from BuildWatch (buildwatch.online), a fan-made site, fetched at most every hour. Not part of Kira.</p>
         </div>
+      </div>
+    </div>
+
+    <div class="page page-rows" id="page-servers" hidden>
+      <div class="column column-wide">
+        <h2 class="page-title" data-i18n="nav.servers">Servers</h2>
+        <p class="page-lead" data-i18n="sv.lead">The public servers of AmericasM, a multiplayer program of its own. Join opens AmericasM on that server.</p>
+        <p class="pw-when" id="sv-when" data-i18n="sv.loading">Loading the servers...</p>
+        <div class="rt-bar sv-bar">
+          <div class="field rt-search">
+            <label class="field-label" for="sv-search" data-i18n="rt.search">Search</label>
+            <input class="set-input" id="sv-search" type="search" spellcheck="false" autocomplete="off" placeholder="Name, tag or language" data-i18n-ph="sv.search.ph">
+          </div>
+          <button class="btn" id="sv-refresh" type="button" title="Fetches the servers again now. Possible once every 30 seconds." data-i18n-title="sv.refresh.title">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+            <span id="sv-refresh-text" data-i18n="watch.refresh">Refresh</span>
+          </button>
+        </div>
+        <div class="row sv-missing" id="sv-missing" hidden>
+          <div class="row-text">
+            <span class="row-name" data-i18n="sv.missing">AmericasM is not installed.</span>
+            <span class="row-desc" data-i18n="sv.missing.desc">Kira does not download it: the button opens its download page in your browser. Press Refresh once it is installed.</span>
+          </div>
+          <div class="row-actions"><button class="btn btn-accent" id="sv-get" type="button" data-i18n="sv.get">Get AmericasM</button></div>
+        </div>
+        <div class="sv-list" id="sv-list"></div>
+        <p class="pw-credit" data-i18n="sv.credit">AmericasM starts the game with its own settings: the runtime, preset and save profile chosen in Kira are not used. Server data from americasm.tech, fetched when this page opens, at most once a minute. Not part of Kira.</p>
       </div>
     </div>
 
@@ -879,6 +907,7 @@
   <script src="datafolder.js?v=1"></script>
   <script src="fps.js?v=1"></script>
   <script src="keys.js?v=1"></script>
-  <script src="app.js?v=86"></script>
+  <script src="servers.js?v=1"></script>
+  <script src="app.js?v=87"></script>
 </body>
 </html>

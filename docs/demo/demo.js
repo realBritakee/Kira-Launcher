@@ -745,6 +745,21 @@
     buildwatch() {
       return copy(S.watch);
     },
+    servers() {
+      // Sample servers: the website asks AmericasM for nothing.
+      const server = (digit, name, desc, tags, players, max, whitelist) => ({ id: `cta:${digit.repeat(32)}`, name, desc, tags, players, max, whitelist });
+      return {
+        fetched: Math.floor(Date.now() / 1000), note: null, installed: true,
+        servers: [
+          server('1', 'Sample Roleplay', 'Sample entry: jobs, vehicles and voice chat.', ['rp', 'english'], 42, 128, false),
+          server('2', 'Sample Freeroam', 'Sample entry: drive around together.', ['freeroam', 'cross-play'], 7, 64, false),
+          server('3', 'Sample Crew', 'Sample entry: a server for invited players.', ['rp', 'deutsch'], 0, 32, true),
+        ],
+      };
+    },
+    join_server() {
+      throw new Error('the demo joins no server');
+    },
     open_link({ url }) {
       return openLink(url);
     },

@@ -499,10 +499,10 @@ pub fn on_board(board: &Board, url: &str) -> bool {
 }
 
 /// Opens `url` in the default browser, when it is one of the links Kira shows (PortWatch's board,
-/// BuildWatch's list, the sites under the refresh button, the sidebar's buttons, a runtime's pages).
+/// BuildWatch's list, the sites under the refresh button, the sidebar's buttons, AmericasM's download page, a runtime's pages).
 pub fn open_link(url: &str) -> Result<(), String> {
     let on_pw = SHOWN.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|b| on_board(b, url));
-    let fixed = SITES.contains(&url) || SIDE_LINKS.contains(&url);
+    let fixed = SITES.contains(&url) || SIDE_LINKS.contains(&url) || url == crate::servers::DOWNLOAD;
     let known = on_pw || fixed ||crate::buildwatch::shown(url) || crate::runtimes::project_link(url) || crate::added::project_link(url);
     if web_link(url).is_none() || !known {
         return Err(tr("pw.err.link"));

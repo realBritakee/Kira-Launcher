@@ -29,6 +29,9 @@ Kira's own copies again.
 - **Keys**: change a runtime's keys and mouse buttons by pressing them, in its settings. Kira writes into the
   runtime's own key file.
 - **Watcher**: how far the community projects are, from PortWatch's public data.
+- **Servers**: the public servers of [AmericasM](https://americasm.tech), a multiplayer program of its own. "Join"
+  opens the installed AmericasM on that server; Kira does not bundle or download it. The list is fetched from
+  americasm.tech only when the page is open.
 - **Stats**: playtime per build, a PC check (graphics card, Resizable BAR, GPU scheduling, memory speed, drive,
   page file) and live PC details. With "Measure fps" on (Settings, off by default), each session also shows average
   fps and 1 % low, measured with Intel's PresentMon after one download and one Windows permission.
